@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { describe, expect, test } from 'vitest'
+import { replaces } from '../../../src/plugins/github/superseded.js'
 import { FORGE_METHODS } from '../../../src/protocol/forge.js'
 import {
   ACTIVITY, API, DIFF, fakeGitHub, fixture, freshness, HEAD, MAIN, permission, prIn, REPO, valueOf, type Json,
@@ -280,6 +281,14 @@ describe('a newer PR that replaces this one', () => {
     ['that only names it', { body: 'Builds on #7' }],
     ['without a text', { body: '' }],
   ])('not one %s', async (_, over) => expect(await supersededBy({ ...NEWER, ...over })).toBeNull())
+  test.each(['Replaces: #7', 'Superseding\r\n\r\n#7', 'replaces : #7'])('written as %j', async (body) =>
+    expect(await supersededBy({ ...NEWER, body })).toBe(12))
+  test('a long run of spaces takes no time, also from an author with write access', () => {
+    const start = performance.now()
+    expect(replaces({ title: '', body: `replaces${' '.repeat(65_000)}` }, REPO, 7)).toBe(false)
+    expect(replaces({ title: '', body: 'replaces  '.repeat(6_500) }, REPO, 7)).toBe(false)
+    expect(performance.now() - start).toBeLessThan(1000)
+  })
   test('on any page', async () => {
     const gh = fakeGitHub()
     const first = fixture('references')

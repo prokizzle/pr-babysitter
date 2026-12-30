@@ -49,6 +49,14 @@ const outcome = (s: MergeState, how: Merge['how']): ActResult | null => {
     : done(`auto-merge was already turned on by ${enabledBy?.login ?? 'somebody else'}`)
 }
 
+// With a merge queue, `gh pr merge` turns auto-merge on also without `--auto`. Its time must be kept whatever was
+// asked for, or the program's own arming would later look like one by the owner.
+const armedSince = (before: MergeState, s: MergeState): number | null => {
+  if (s.state !== 'OPEN' || s.autoMergeRequest === null) return null
+  const { enabledAt, enabledBy } = s.autoMergeRequest
+  return enabledBy?.login === s.viewer && enabledAt !== before.autoMergeRequest?.enabledAt ? enabledAt : null
+}
+
 const complaintOf = async (command: Promise<unknown>): Promise<string | null> => {
   try {
     await command
@@ -70,7 +78,10 @@ export const merge = async (gh: Gh, ref: PrRef, { how, method, sha }: Merge): Pr
   const complaint = await complaintOf(
     gh.command([...target, `--${method}`, '--match-head-commit', sha, ...HOW[how]]),
   )
-  return outcome(await readMergeState(gh, ref), how) ?? notDone(complaint ?? 'GitHub did not merge the PR')
+  const after = await readMergeState(gh, ref)
+  const armedAt = armedSince(before, after)
+  if (armedAt !== null) return done('auto-merge is on', armedAt)
+  return outcome(after, how) ?? notDone(complaint ?? 'GitHub did not merge the PR')
 }
 
 const isArmed = (s: MergeState): boolean =>
