@@ -12,7 +12,8 @@
     "babysit": "dist/cli/main.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "vendor"
   ],
   "scripts": {
     "test": "vitest run",

@@ -1,0 +1,51 @@
+[
+ {
+  "id": 4000000005,
+  "pull_request_review_id": 6000000001,
+  "user": {
+   "login": "Copilot",
+   "id": 175728472,
+   "type": "Bot"
+  },
+  "body": "This loop never ends when the list is empty.",
+  "path": "src/app.ts",
+  "line": null,
+  "commit_id": "2145ace7740728ce4d899ca3dd53d7f82d5085f1",
+  "created_at": "2026-12-14T18:03:10Z",
+  "updated_at": "2026-12-14T18:03:13Z",
+  "author_association": "CONTRIBUTOR"
+ },
+ {
+  "id": 4000000006,
+  "pull_request_review_id": 6000000002,
+  "in_reply_to_id": 4000000005,
+  "user": {
+   "login": "Copilot",
+   "id": 198982749,
+   "type": "Bot"
+  },
+  "body": "Fixed: the loop now stops.",
+  "path": "src/list.ts",
+  "line": 632,
+  "commit_id": "5e203c98d1773222a2311fc2f61078f5ebc4a42d",
+  "created_at": "2026-12-14T18:28:35Z",
+  "updated_at": "2026-12-14T18:28:35Z",
+  "author_association": "CONTRIBUTOR"
+ },
+ {
+  "id": 4000000007,
+  "pull_request_review_id": 6000000003,
+  "user": {
+   "login": "rita",
+   "id": 1002,
+   "type": "User"
+  },
+  "body": "Please rename this function. Edited: also its test.",
+  "path": "src/button.ts",
+  "line": 239,
+  "commit_id": "5e203c98d1773222a2311fc2f61078f5ebc4a42d",
+  "created_at": "2026-12-18T17:02:14Z",
+  "updated_at": "2026-12-18T17:20:31Z",
+  "author_association": "COLLABORATOR"
+ }
+]

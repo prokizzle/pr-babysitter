@@ -1,0 +1,28 @@
+{
+ "data": {
+  "repository": {
+   "pullRequest": {
+    "reviewRequests": {
+     "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": "Y3Vyc29yOnYyOpHO_NCflA=="
+     },
+     "nodes": [
+      {
+       "requestedReviewer": {
+        "__typename": "User",
+        "login": "tomas"
+       }
+      },
+      {
+       "requestedReviewer": {
+        "__typename": "User",
+        "login": "uma"
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}

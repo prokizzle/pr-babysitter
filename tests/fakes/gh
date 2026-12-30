@@ -1,0 +1,43 @@
+#!/usr/bin/env node
+// Stands in for `gh`. Answers from $FAKE_GH/answers.json, and adds each call to $FAKE_GH/calls.jsonl.
+// An answer's key is `GET <path>` (or another method) for `gh api`, `graphql <query name>`, also followed by
+// ` after=<cursor>` or ` id=<id>`, and else the first words of the command, such as `pr view`.
+// A list gives one answer after the other, and then its last one again. No answer is an error.
+import { execFileSync } from 'node:child_process'
+import { appendFileSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const args = process.argv.slice(2)
+const folder = process.env.FAKE_GH
+const valueOf = (...names) => args[args.findIndex((a) => names.includes(a)) + 1]
+const has = (...names) => args.some((a) => names.includes(a))
+const WITH_VALUE = ['-H', '--header', '-X', '--method', '--input', '-q', '--jq', '--hostname']
+
+const stdin = valueOf('--input') === '-' && has('--input') ? readFileSync(0, 'utf8') : ''
+
+const apiKeys = () => {
+  const path = args.slice(1).find((a, i) => !a.startsWith('-') && !WITH_VALUE.includes(args[i]))
+  if (path !== 'graphql') return [`${has('-X', '--method') ? valueOf('-X', '--method') : 'GET'} ${path}`]
+  const { query, variables } = JSON.parse(stdin)
+  const name = `graphql ${/(?:query|mutation) (\w+)/.exec(query)[1]}`
+  const exact = ['after', 'id'].filter((v) => variables[v]).map((v) => `${name} ${v}=${variables[v]}`)
+  return [...exact, name]
+}
+const keys = args[0] === 'api' ? apiKeys() : [args.slice(0, 3).join(' '), args.slice(0, 2).join(' ')]
+
+const answers = JSON.parse(readFileSync(join(folder, 'answers.json'), 'utf8'))
+const key = keys.find((k) => k in answers) ?? keys[0]
+const earlier = readFileSync(join(folder, 'calls.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+const { NO_COLOR, CLICOLOR_FORCE } = process.env
+appendFileSync(join(folder, 'calls.jsonl'), `${JSON.stringify({ key, args, stdin, env: { NO_COLOR, CLICOLOR_FORCE } })}\n`)
+
+const list = [answers[key] ?? { status: 404, error: `the fake gh has no answer for ${key}` }].flat()
+const answer = list[Math.min(earlier.filter((c) => c.key === key).length, list.length - 1)]
+const { json, text, pages, status = 200, error, code = error === undefined ? 0 : 1, headers = {} } = answer
+
+if (has('-i', '--include'))
+  process.stdout.write(`HTTP/2.0 ${status}\r\n${Object.entries(headers).map((h) => `${h.join(': ')}\r\n`).join('')}\r\n`)
+const body = pages !== undefined ? JSON.stringify(pages) : (text ?? (json === undefined ? '' : JSON.stringify(json)))
+process.stdout.write(has('-q', '--jq') ? execFileSync('jq', ['-r', valueOf('-q', '--jq')], { input: body }) : body)
+if (error !== undefined) process.stderr.write(`gh: ${error}${args[0] === 'api' && status !== 200 ? ` (HTTP ${status})` : ''}\n`)
+process.exitCode = code

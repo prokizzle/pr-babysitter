@@ -1,0 +1,37 @@
+{
+ "data": {
+  "repository": {
+   "pullRequest": {
+    "timelineItems": {
+     "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": "Y3Vyc29yOnYyOpPPAAABosYNmnACqzM2MDU0OTkzMzQz"
+     },
+     "nodes": [
+      {
+       "source": {
+        "__typename": "PullRequest",
+        "number": 12,
+        "state": "OPEN",
+        "title": "feat: add a better button",
+        "body": "Replaces #7.",
+        "author": {
+         "__typename": "User",
+         "login": "rita"
+        },
+        "repository": {
+         "nameWithOwner": "octo/app"
+        }
+       }
+      },
+      {
+       "source": {
+        "__typename": "Issue"
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}

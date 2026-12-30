@@ -1,0 +1,113 @@
+{
+ "data": {
+  "viewer": {
+   "login": "owner"
+  },
+  "repository": {
+   "squashMergeAllowed": true,
+   "rebaseMergeAllowed": true,
+   "mergeCommitAllowed": true,
+   "mergeQueue": null,
+   "pullRequests": {
+    "nodes": [
+     {
+      "statusCheckRollup": {
+       "contexts": {
+        "totalCount": 50
+       }
+      },
+      "reviews": {
+       "nodes": [
+        {
+         "author": {
+          "__typename": "Bot",
+          "login": "copilot-pull-request-reviewer",
+          "databaseId": 175728472
+         }
+        },
+        {
+         "author": {
+          "__typename": "Bot",
+          "login": "copilot-pull-request-reviewer",
+          "databaseId": 175728472
+         }
+        },
+        {
+         "author": {
+          "__typename": "User",
+          "login": "stranger"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "statusCheckRollup": {
+       "contexts": {
+        "totalCount": 1
+       }
+      },
+      "reviews": {
+       "nodes": [
+        {
+         "author": {
+          "__typename": "Bot",
+          "login": "copilot-pull-request-reviewer",
+          "databaseId": 175728472
+         }
+        }
+       ]
+      }
+     },
+     {
+      "statusCheckRollup": {
+       "contexts": {
+        "totalCount": 1
+       }
+      },
+      "reviews": {
+       "nodes": []
+      }
+     }
+    ]
+   },
+   "object": {
+    "entries": [
+     {
+      "name": "ci.yml",
+      "object": {
+       "text": "name: CI\non:\n  push:\n    branches: [main]\n  pull_request:\njobs: {}\n",
+       "isTruncated": false
+      }
+     },
+     {
+      "name": "scripts",
+      "object": {}
+     }
+    ]
+   },
+   "defaultBranchRef": {
+    "rules": {
+     "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": "Mg"
+     },
+     "nodes": [
+      {
+       "parameters": null
+      },
+      {
+       "parameters": {
+        "allowedMergeMethods": [
+         "MERGE",
+         "SQUASH",
+         "REBASE"
+        ]
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}
