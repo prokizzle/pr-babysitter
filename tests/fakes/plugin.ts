@@ -54,6 +54,8 @@ const methods = (heard: () => readonly Message[]): Record<string, (m: Message) =
   error: ({ id, params }) => write(`${JSON.stringify({ id, error: params })}\n`),
   nothing: ({ id }) => write(`{"id":${id}}\n`),
   silent: () => {},
+  // Its process lives, but does nothing any more.
+  hang: () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LIFE_MS) },
   crash: () => process.exit(3),
   child: async ({ id }) => answer(id, { self: process.pid, child: await startChild(false) }),
   stubbornChild: async ({ id }) => answer(id, { self: process.pid, child: await startChild(true) }),

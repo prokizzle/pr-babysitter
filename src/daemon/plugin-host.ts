@@ -88,6 +88,8 @@ const readHello = (answer: unknown): Greeting => {
 
 type Child = ChildProcessWithoutNullStreams
 
+const isTimeout = (error: unknown): boolean => error instanceof PluginError && error.code === 'timeout'
+
 class PluginHost implements PluginHandle {
   readonly name: string
   readonly #spec: PluginSpec
@@ -97,6 +99,8 @@ class PluginHost implements PluginHandle {
   readonly #stopping = new AbortController()
   #phase: Phase = { is: 'waiting' }
   #child: Child | null = null
+  // The one that is asked whether it still answers.
+  #asked: Child | null = null
   // Crashes since the plugin last ran for a healthy minute.
   #crashes = 0
   // Ends with the last process and everything it started.
@@ -132,7 +136,12 @@ class PluginHost implements PluginHandle {
     if (phase.is === 'refused') throw this.#error('refused', `refused: ${phase.why}`)
     if (phase.is === 'stopped') throw this.#error('stopped', 'it was stopped')
     if (phase.is === 'waiting') throw this.#error('down', 'it is down')
-    return this.#calls.send(method, params, options, phase.is === 'up')
+    try {
+      return await this.#calls.send(method, params, options, phase.is === 'up')
+    } catch (error) {
+      if (isTimeout(error)) void this.#checkLife(this.#child)
+      throw error
+    }
   }
 
   stop(): Promise<void> {
@@ -199,6 +208,21 @@ class PluginHost implements PluginHandle {
       this.#calls.release()
     } catch (error) {
       this.#crashed(child, `gave no hello (${String(error)})`)
+    }
+  }
+
+  // After a call without an answer. A plugin answers a hello also beside other work, so one that does not has stopped to
+  // work, and would never come back by itself.
+  async #checkLife(child: Child | null): Promise<void> {
+    if (child === null || this.#phase.is !== 'up' || this.#asked === child) return
+    this.#asked = child
+    try {
+      await this.#calls.send('hello', { protocol: PROTOCOL_VERSION }, { timeoutMs: this.#options.helloTimeoutMs }, true)
+    } catch (error) {
+      // An error is an answer too.
+      if (isTimeout(error)) this.#crashed(child, 'does not answer')
+    } finally {
+      if (this.#asked === child) this.#asked = null
     }
   }
 

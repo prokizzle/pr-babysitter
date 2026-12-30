@@ -71,7 +71,9 @@ Rules:
 - **When its standard input ends, the plugin stops its work and exits.** That is how it learns that babysit has ended or
   was killed. A plugin that stays would go on alone. When babysit itself stops a plugin, it ends the plugin and all in its process
   group: first with SIGTERM, and after 5 seconds with SIGKILL.
-- The first request is always `hello`. Answer it within 30 seconds, with the version that you speak.
+- The first request is always `hello`. Answer it within 30 seconds, with the version that you speak. After a request that
+  got no answer in time, `hello` comes again. If that gets none either, babysit ends the plugin and starts it again. So
+  keep reading while you work.
 - Several requests can be open at once. Answers may come in any order.
 - A cancelled request needs no answer. End what you started for it.
 - Other lines on standard output are ignored. They and standard error go to the log, where
