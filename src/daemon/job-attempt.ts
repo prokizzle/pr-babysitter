@@ -9,16 +9,15 @@ import { watchGit } from './git-watch.js'
 import { basisOf, type JobEnd } from './given-up.js'
 import { logIn, markIn } from './job-folder.js'
 import { beginJob, finishJob, type JobId } from './job-record.js'
-import { notEndedKey } from './job-recovery.js'
+import { notEndedKey, type JobProblems } from './job-problems.js'
 import { isUnsandboxed, runJob, type Ran, type RunDeps, type Work } from './job-run.js'
 import { discardWorktree } from './job-start.js'
 import { waits, type EndedJob, type JobDeps, type JobOutcome, type JobToRun } from './job-types.js'
-import type { Problems } from './problems.js'
 import { guardWorktree } from './worktree-guard.js'
 
 export interface AttemptDeps {
   readonly deps: JobDeps
-  readonly problems: Problems
+  readonly problemsOf: JobProblems
   readonly choice: AgentChoice
 }
 
@@ -93,7 +92,7 @@ const createRecord = ({ deps, choice }: AttemptDeps, job: JobToRun, at: Place) =
 }
 
 export const attemptJob = async (d: AttemptDeps, job: JobToRun, place: Place): Promise<JobOutcome> => {
-  const { deps: { journal, log }, problems, choice } = d
+  const { deps: { journal, log }, problemsOf, choice } = d
   const at: Place = { ...place, worktree: place.worktree === null ? null : watchGit(journal, job.clone.repo, job.facts.number, place.worktree) }
   const { kind, problem } = job.request
   const basis = basisOf(job.settings, d.deps.global().agents)
@@ -101,7 +100,7 @@ export const attemptJob = async (d: AttemptDeps, job: JobToRun, place: Place): P
   const ran = await runJob(workOf(d, job, at), record.runDeps)
   if (ran.is === 'not_ended') {
     const { repo, pr } = idOf(job)
-    problems.report(notEndedKey(job.id), pr, `a job of ${repo}#${pr} may still run: ${ran.detail}`)
+    problemsOf(repo).report(notEndedKey(job.id), pr, `a job of ${repo}#${pr} may still run: ${ran.detail}`)
     return ran
   }
   const { isBegun, total } = record.soFar()

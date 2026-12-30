@@ -5,9 +5,9 @@ import type { Journal } from '../journal/journal.js'
 import { endJob } from '../sandbox/end-job.js'
 import { reasonOf } from './context.js'
 import { markIn, removeJobFolder } from './job-folder.js'
+import { notEndedKey, notStoredKey, type JobProblems } from './job-problems.js'
 import { finishJob, unfinishedJobs, type BegunJob, type UnfinishedJob } from './job-record.js'
 import type { Log } from './plugin-host.js'
-import type { Problems } from './problems.js'
 
 // It is a failed attempt.
 export interface LostJob {
@@ -21,16 +21,15 @@ export interface LostJob {
 
 export interface RecoveryDeps {
   readonly journal: Journal
-  readonly problems: Problems
+  readonly problemsOf: JobProblems
   readonly log: Log
   isRunning(id: string): boolean
   discard(worktree: string): Promise<void>
 }
 
-export const notEndedKey = (id: string): string => `job ${id}`
-
 const recoverOne = async (d: RecoveryDeps, { id, repo, pr }: UnfinishedJob, job: BegunJob, store: (lost: LostJob) => void): Promise<void> => {
-  const { journal, problems } = d
+  const { journal } = d
+  const problems = d.problemsOf(repo)
   const key = notEndedKey(id)
   // A job that could not be ended was counted when that was told.
   const count = () => { if (!problems.isOpen(key)) journal.addSpend(repo, job.day, job.limitUsd, true) }
@@ -56,11 +55,21 @@ const recoverOne = async (d: RecoveryDeps, { id, repo, pr }: UnfinishedJob, job:
   await removeJobFolder(job.folder).catch((error: unknown) => d.log(`the folder ${job.folder} cannot be removed: ${reasonOf(error)}`))
 }
 
+// One job that cannot be finished must not stop the others. Its PR stays closed to all jobs, and it is tried again.
 export const recoverJobs = async (d: RecoveryDeps, store: (lost: LostJob) => void): Promise<void> => {
   for (const unfinished of unfinishedJobs(d.journal)) {
     const { id, repo, pr, job } = unfinished
     if (d.isRunning(id)) continue
-    if (job === null) d.problems.report(notEndedKey(id), pr, `the journal's entry for a job of ${repo}#${pr} cannot be read. The PR waits`)
-    else await recoverOne(d, unfinished, job, store)
+    const problems = d.problemsOf(repo)
+    if (job === null) {
+      problems.report(notEndedKey(id), pr, `the journal's entry for a job of ${repo}#${pr} cannot be read. The PR waits`)
+      continue
+    }
+    try {
+      await recoverOne(d, unfinished, job, store)
+      problems.isOver(notStoredKey(id))
+    } catch (error) {
+      problems.report(notStoredKey(id), pr, `a job of ${repo}#${pr} cannot be finished, so the PR waits: ${reasonOf(error)}`)
+    }
   }
 }

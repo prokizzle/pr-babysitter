@@ -57,7 +57,7 @@ describe('the end of a job', () => {
     // Only the look before the job.
     expect(guard.guardWorktree).toHaveBeenCalledOnce()
     expect(history(w).runningJob).toMatchObject({ jobId: 'job-1' })
-    expect(w.events('program.problem')).toMatchObject([{ reason: expect.stringContaining('one is left') }])
+    expect(w.events('repo.problem')).toMatchObject([{ reason: expect.stringContaining('one is left') }])
     expect(await w.run('decide')).toMatchObject({ is: 'waits', why: 'busy' })
     // It cost something all the same.
     expect(w.spent().usd).toBe(0.5)
@@ -191,7 +191,7 @@ describe('after a crash of the program', () => {
     expect(existsSync(w.w.tree)).toBe(true)
     expect(history(w).runningJob).not.toBeNull()
     expect(w.journal.unfinished()).toHaveLength(1)
-    expect(w.events('program.problem')).toHaveLength(1)
+    expect(w.events('repo.problem')).toHaveLength(1)
   })
   test('a job without a sandbox has no mark to look for', async () => {
     const w = crashed({ isSandboxed: false, worktree: null })
@@ -215,7 +215,7 @@ describe('after a crash of the program', () => {
   test('an entry that cannot be read is told', async () => {
     const w = crashed({ folder: 5 })
     await w.jobs.recover(vi.fn())
-    expect(w.events('program.problem')).toHaveLength(1)
+    expect(w.events('repo.problem')).toHaveLength(1)
     expect(endJob).not.toHaveBeenCalled()
   })
   test('only a folder of a job is ever deleted', async () => {

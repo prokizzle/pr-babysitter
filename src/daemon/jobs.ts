@@ -6,6 +6,7 @@ import { createAgentChoice } from './agent-choice.js'
 import { attemptJob, type AttemptDeps } from './job-attempt.js'
 import { emptyPlaceIn, makeJobFolder, removeJobFolder } from './job-folder.js'
 import { createJobLimits } from './job-limits.js'
+import { createJobProblems } from './job-problems.js'
 import { unfinishedJobs } from './job-record.js'
 import { recoverJobs, type LostJob } from './job-recovery.js'
 import { discardWorktree, prepare, worktreeFor } from './job-start.js'
@@ -36,6 +37,7 @@ const runIn = async (d: AttemptDeps, job: JobToRun, limitUsd: number, folder: st
 export const createJobs = (deps: JobDeps): Jobs => {
   const { journal, clock, log } = deps
   const problems = createProblems('', journal, clock, log, 'program.problem')
+  const problemsOf = createJobProblems(journal, clock, log, problems)
   const choice = createAgentChoice({ journal, problems, clock, global: deps.global })
   const limits = createJobLimits(deps)
   return {
@@ -50,7 +52,7 @@ export const createJobs = (deps: JobDeps): Jobs => {
       if (!place.ok) return waits(place.why, place.why === 'limit' ? 'the limit of today is reached' : 'other jobs run', place.retryAt)
       const folder = makeJobFolder()
       try {
-        return await runIn({ deps, problems, choice }, job, place.limitUsd, folder)
+        return await runIn({ deps, problemsOf, choice }, job, place.limitUsd, folder)
       } finally {
         limits.free(job.id)
         // Without a result, something of it may still run, and `recover` needs its mark.
@@ -58,6 +60,6 @@ export const createJobs = (deps: JobDeps): Jobs => {
       }
     },
     recover: (store) =>
-      recoverJobs({ journal, problems, log, isRunning: limits.isRunning, discard: (path) => discardWorktree(path, log) }, store),
+      recoverJobs({ journal, problemsOf, log, isRunning: limits.isRunning, discard: (path) => discardWorktree(path, log) }, store),
   }
 }
