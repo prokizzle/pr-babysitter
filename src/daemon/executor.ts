@@ -5,6 +5,7 @@ import { failureLine, nameOf } from '../core/status.js'
 import { afterFailure, attempt, blocked, failuresOf, type Attempt, type Next } from './attempts.js'
 import type { RepoContext } from './context.js'
 import { actOnForge } from './forge-action.js'
+import { giveUp } from './given-up.js'
 import { startJob } from './job-action.js'
 import { lookAt, type Look } from './look.js'
 import { doStep } from './work-steps.js'
@@ -93,6 +94,8 @@ export const execute = async (ctx: RepoContext, first: Look, path: 'fast' | 'ful
   const waits = waitForEnd(ctx, look)
   if (waits !== null) return waits
   if (ctx.current().watchOnly && isSeenByOthers(action)) return noteInstead(ctx, look)
+  const over = giveUp(ctx, look)
+  if (over !== null) return over
   const failures = failuresOf(ctx, look)
   if (failures !== null && failures.retryAt > ctx.clock.now())
     return afterFailure(failureLine(nameOf(action), failures.detail), failures.retryAt)

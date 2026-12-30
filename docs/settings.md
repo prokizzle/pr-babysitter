@@ -117,7 +117,7 @@ The short name `[repo."app"]` works too, unless you watch two repos with that na
 | `dependency_updates` | `"minor"`, `"all"` or `"approve"` | `"minor"` | For PRs by Dependabot and Renovate. `"minor"`: small updates merge, and major ones are a question. `"all"`: major ones merge too. `"approve"`: each commit needs an approval by somebody with write access |
 | `check_command` | a command for the shell | none | Runs before a change by an agent is pushed. See [below](#the-check-command) |
 | `daily_limit_usd` | a number from 0 | `25` | What agents may cost in this repo on one day. At the limit no new agent job starts. Everything without an agent goes on |
-| `job_limit_usd` | a number from 0 | `5` | What one job may cost |
+| `job_limit_usd` | a number from 0 | `5` | What one job may cost. A job that only reads and used all of it is not repeated: the PR is blocked until it or your settings change. After another failure that cost money, that is so the second time |
 | `settle_minutes` | a number from 0 | `10` | No merge until so long after the last push, or after the PR was opened or left draft |
 | `bot_review_wait_minutes` | a number from 0 | `30` | How long after a push the PR waits for the review of a bot that usually reviews here |
 | `sandbox` | `true` or `false` | `true` | Whether jobs that change code, and the check command, run in a sandbox. See [below](#without-a-sandbox) |

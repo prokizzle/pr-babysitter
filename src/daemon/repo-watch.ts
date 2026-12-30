@@ -4,7 +4,7 @@ import type { PrSummary, RepoProfile } from '../core/facts.js'
 import type { Overview } from '../core/ports.js'
 import { isExhausted, isMoving, nextCheck } from '../core/schedule.js'
 import { resolveSettings } from '../core/settings.js'
-import type { RepoSettings } from '../core/settings-schema.js'
+import type { GlobalSettings, RepoSettings } from '../core/settings-schema.js'
 import { signature, skipGate, type LastPass, type Path } from '../core/skip-gate.js'
 import type { RepoProblem, RepoStatus } from '../core/status.js'
 import { noteHealth } from './branch-health.js'
@@ -75,7 +75,7 @@ export class RepoWatch {
   hasNewRules(): boolean {
     const { mode, paused } = this.#watched()
     const before = this.#rules
-    this.#rules = JSON.stringify([mode, paused, this.#settings()])
+    this.#rules = JSON.stringify([mode, paused, this.#settings(), this.#agents()])
     return this.#rules !== before
   }
 
@@ -155,6 +155,10 @@ export class RepoWatch {
     const found = this.#deps.config.current().repos.find((r) => r.repo === this.repo)
     // It was just removed, and its last check still runs.
     return found ?? { repo: this.repo, path: this.#path, mode: 'watch-only', paused: true }
+  }
+
+  #agents(): GlobalSettings['agents'] {
+    return this.#deps.config.current().owner.global.agents
   }
 
   #settings(): RepoSettings {
@@ -281,7 +285,7 @@ export class RepoWatch {
       problems: this.#problems,
       current: () => {
         const { paused, mode } = this.#watched()
-        return { settings: this.#settings(), paused, watchOnly: mode === 'watch-only' }
+        return { settings: this.#settings(), agents: this.#agents(), paused, watchOnly: mode === 'watch-only' }
       },
       isForgotten: (pr) => this.#forgotten.has(pr),
       onEnd: (pr) => {

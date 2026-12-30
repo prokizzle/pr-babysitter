@@ -1,7 +1,7 @@
 // What the parts of the engine share while they work on one repo.
 import type { RepoProfile } from '../core/facts.js'
 import type { Clone, Forge } from '../core/ports.js'
-import type { RepoSettings } from '../core/settings-schema.js'
+import type { GlobalSettings, RepoSettings } from '../core/settings-schema.js'
 import type { Outcome } from '../core/skip-gate.js'
 import type { PrLine } from '../core/status.js'
 import type { Journal } from '../journal/journal.js'
@@ -34,6 +34,7 @@ export interface RepoContext extends Omit<EngineDeps, 'config' | 'zone' | 'agent
   // As they are now: the owner can change them during a pass.
   current(): {
     readonly settings: RepoSettings
+    readonly agents: GlobalSettings['agents']
     readonly paused: boolean
     readonly watchOnly: boolean
   }

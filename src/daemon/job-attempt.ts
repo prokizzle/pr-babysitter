@@ -6,6 +6,7 @@ import type { AgentChoice } from './agent-choice.js'
 import { startAgent } from './agents.js'
 import { sharedGitOf } from './git-data.js'
 import { watchGit } from './git-watch.js'
+import { basisOf, type JobEnd } from './given-up.js'
 import { logIn, markIn } from './job-folder.js'
 import { beginJob, finishJob, type JobId } from './job-record.js'
 import { notEndedKey } from './job-recovery.js'
@@ -93,6 +94,7 @@ export const attemptJob = async (d: AttemptDeps, job: JobToRun, place: Place): P
   const { deps: { journal, log }, problems, choice } = d
   const at: Place = { ...place, worktree: place.worktree === null ? null : watchGit(journal, job.clone.repo, job.facts.number, place.worktree) }
   const { kind, problem } = job.request
+  const basis = basisOf(job.settings, d.deps.global().agents)
   const record = createRecord(d, job, at)
   const ran = await runJob(workOf(d, job, at), record.runDeps)
   if (ran.is === 'not_ended') {
@@ -106,9 +108,8 @@ export const attemptJob = async (d: AttemptDeps, job: JobToRun, place: Place): P
   const outcome = outcomeOf(d, job, at, ran, isGone)
   if (!isBegun) return outcome
   // A job that failed and is asked for again in the same way waits, each time longer.
-  const data = {
-    kind, problem, agent: outcome.is === 'done' ? outcome.agent : null, usd: total, headSha: job.facts.headSha, delays: outcome.is !== 'cancelled',
-  }
+  const end: JobEnd = { kind, usd: total, basis, failed: outcome.is === 'failed' ? outcome.why : null }
+  const data = { ...end, problem, agent: outcome.is === 'done' ? outcome.agent : null, headSha: job.facts.headSha, delays: outcome.is !== 'cancelled' }
   finishJob(journal, idOf(job), { ok: outcome.is === 'done', detail: detailOf(outcome), data }, () => job.store(outcome))
   return outcome
 }
