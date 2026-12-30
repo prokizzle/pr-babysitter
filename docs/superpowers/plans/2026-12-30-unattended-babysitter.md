@@ -672,6 +672,24 @@ runCheck(o: { command: string; cwd: string; sandbox: boolean; limitMs: number })
 - [ ] **Step 5: Run, see FAIL, implement, run again.** Expected: PASS.
 - [ ] **Step 6: Commit** `feat: check agent work before it is used`
 
+### Task 13b: Points left by Task 13
+
+**Files:**
+- Modify: `src/daemon/{worktree-guard,worktree-actions,commit,git,check-command}.ts`, `src/core/{weakening,config-lists}.ts`, `src/sandbox/{credential-paths,seatbelt}.ts`, `tests/core/irreversible.test.ts`, and files beside them where needed
+- Test: the tests beside them
+
+**Interfaces:**
+- `runCheck` also takes `extraWritable: readonly string[]`, for package caches. `commitWork` takes `expectedGitFile: string` and runs the guard itself. Its other inputs and its result stay the same.
+
+- [ ] **Step 1: Failing tests, a process that outlives the job.** A check command starts a process that leaves its process group with `setsid` and keeps trying to plant a `.git` with `core.fsmonitor`, and to change files, after the command has ended. Afterwards no planted program runs outside the sandbox, whenever the change comes, and what is committed is what was checked. It must not depend on being faster than the process. Two ways that may work: end every process that still runs in that job's sandbox and verify that none is left; or move the worktree to a path which the job's sandbox profile does not allow, and look at it only there. Pick one by experiment and record it in `docs/experiments/2026-12-sandbox.md`. The way must also fit the agents of Tasks 14 and 15, whose sandboxes are their own. If neither works for a kind of job, say so in the report.
+- [ ] **Step 2: Failing tests, the guard.** A folder without permissions does not stop the clean-up. The walk does not block the event loop: a timer still fires on time during the walk of a tree with 50,000 files.
+- [ ] **Step 3: Failing tests, weakening.**
+  - Found: an entry that moves from `include` to `exclude`; a raised `threshold` in a codecov file, where it is the drop that is allowed; a removed job that calls a reusable workflow with `uses`, at any indent.
+  - Not found: a new version of a coverage package in a manifest; a changed comment between a job's name and its `runs-on`.
+- [ ] **Step 4: Failing tests, the rest.** `extraWritable` folders can be written, and a credential path inside one stays closed. `.bash_login` is in `CREDENTIAL_PATHS`. The time test in `irreversible.test.ts` no longer depends on the load of the machine, and still catches a slow regular expression.
+- [ ] **Step 5: Run, see FAIL, implement, run again.** Expected: PASS.
+- [ ] **Step 6: Commit** `fix: close the points left by the check of agent work`
+
 ### Task 14: Claude plugin
 
 **Files:**
