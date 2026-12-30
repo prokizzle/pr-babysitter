@@ -28,10 +28,11 @@ const received = (): Received | null => (existsSync(at('home/given.json')) ? JSO
 // What the profile on the command line says. Without one, everything is open.
 const limitsIn = (args: readonly string[]) => {
   const text = args.find((a) => a.startsWith(FILESYSTEM))?.slice(FILESYSTEM.length)
-  if (text === undefined) return { closed: [], canWrite: true, isSandboxed: false }
+  if (text === undefined) return { closed: [], open: [], canWrite: true, isSandboxed: false }
   const { v } = parse(`v = ${text}`) as { readonly v: Readonly<Record<string, unknown>> }
   return {
     closed: Object.keys(v).filter((path) => v[path] === 'deny'),
+    open: Object.keys(v).filter((path) => v[path] === 'write'),
     canWrite: JSON.stringify(v).includes('"write"'),
     isSandboxed: !args.includes('--sandbox'),
   }
@@ -64,6 +65,14 @@ describe('the program', () => {
       expect([got['TMPDIR'], got['ZDOTDIR'], w.cwd]).not.toContain(dirname(file))
     }
     expect(readdirSync(at('tmp'))).toEqual([])
+  })
+  // Tests often need one. Where zsh starts, and where the answer is, stays closed.
+  test.each([true, false])('may write in its own temporary folder only if it may write at all: %s', async (writable) => {
+    const w = world('answer')
+    await agentClient(w.handle).run(aRun(w.cwd, { writable }))
+    const { args = [], env: got = {} } = received() ?? {}
+    expect(got['TMPDIR']).toMatch(new RegExp(`^${at('tmp')}/.`))
+    expect(limitsIn(args).open).toEqual(writable ? [got['TMPDIR']] : [])
   })
   // The program refuses a folder that is reached through a link.
   test('gets the real path of a worktree', async () => {

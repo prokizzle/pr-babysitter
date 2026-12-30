@@ -17,6 +17,8 @@ const UNUSABLE = /[*?[\]\p{Cc}]/u
 export interface CodexFiles {
   readonly schema: string
   readonly answer: string
+  // The temporary folder of this run.
+  readonly temporary: string
 }
 
 const setting = (key: string, value: string): readonly string[] => ['-c', `${key}=${value}`]
@@ -28,10 +30,10 @@ const checkPath = (path: string): void => {
 
 const isInside = (path: string, folder: string): boolean => !/^\.\.(?:\/|$)/.test(relative(folder, path))
 
-const filesystemFor = ({ cwd, writable, denyRead, extraWritable }: AgentRun): string => {
+const filesystemFor = ({ cwd, writable, denyRead, extraWritable }: AgentRun, temporary: string): string => {
   const closed = [...new Set(denyRead)]
-  const open = writable ? [...new Set(extraWritable)] : []
-  for (const path of [...closed, ...extraWritable]) checkPath(path)
+  const open = writable ? [...new Set([temporary, ...extraWritable])] : []
+  for (const path of [...closed, temporary, ...extraWritable]) checkPath(path)
   // Then a rule of the owner that allows a command would also take it out of the sandbox.
   if (closed.length === 0) throw new Error('a job in the sandbox needs at least one path that it may not read')
   // The more exact path wins.
@@ -43,22 +45,22 @@ const filesystemFor = ({ cwd, writable, denyRead, extraWritable }: AgentRun): st
 }
 
 // Either the profile or `--sandbox`. With both, Codex ignores what may not be read, without a warning.
-const limitsFor = (run: AgentRun): readonly string[] =>
+const limitsFor = (run: AgentRun, temporary: string): readonly string[] =>
   // A job that only reads never needs to be without it.
   run.writable && !run.sandbox
     ? ['--sandbox', 'danger-full-access']
     : [
         ...setting('default_permissions', `"${PROFILE}"`),
-        ...setting(`permissions.${PROFILE}.filesystem`, filesystemFor(run)),
+        ...setting(`permissions.${PROFILE}.filesystem`, filesystemFor(run, temporary)),
         // Through its proxy. The direct network would open every unix socket too.
         ...setting('features.network_proxy', 'true'),
         ...setting(`permissions.${PROFILE}.network`, NETWORK),
       ]
 
 // Without the prompt, which goes through standard input. `cwd` has to be a real path. Codex has no limit in dollars.
-export const buildCodexArgs = (run: AgentRun, { schema, answer }: CodexFiles): readonly string[] => [
+export const buildCodexArgs = (run: AgentRun, { schema, answer, temporary }: CodexFiles): readonly string[] => [
   'exec', '--json', '--ephemeral', '--ignore-user-config', '--output-schema', schema, '-o', answer, '-C', run.cwd,
-  ...limitsFor(run),
+  ...limitsFor(run, temporary),
   ...setting('skills.include_instructions', 'false'),
   ...EXTRAS_OFF.flatMap((feature) => ['--disable', feature]),
   // The owner's plan decides which models there are, so none is named here.

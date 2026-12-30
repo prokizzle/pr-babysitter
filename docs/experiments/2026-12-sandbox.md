@@ -210,8 +210,9 @@ again, also in a job that only reads.**
 
 - **A job that only reads has a shell all the same.** The probe ran in it, and could write nowhere: not in the worktree, not in `TMPDIR`, not in
   the folder that zsh starts in. `npm view` fails there, because it has no folder for its cache.
-- **`TMPDIR` cannot be written in a job that writes either.** The profile opens only the worktree and the folders in `extraWritable`. A test
-  that needs a temporary folder fails.
+- **`TMPDIR` could not be written in a job that writes either**, so a test that needs a temporary folder failed. The plugin has opened the
+  temporary folder of the run since then, only for a job that writes. The folders of the schema, the answer and `ZDOTDIR` stay closed. That was
+  not run again with Codex itself.
 - **Codex takes a schema that names its draft**, unlike Claude.
 - **A folder that is in no git repo is refused**: `Not inside a trusted directory and --skip-git-repo-check was not specified`. A linked worktree
   is fine. Its `.git` file, and its data in the clone, could not be written.

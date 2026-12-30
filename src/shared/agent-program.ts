@@ -15,9 +15,15 @@ const GRACE_MS = 2000
 const LAST_OUTPUT_MS = 1000
 const MOST_KEPT = 16 * 1024 * 1024
 
+// The folders of one run.
+export interface RunFolders {
+  // Holds `files` and the answer.
+  readonly files: string
+  readonly temporary: string
+}
+
 export interface AgentProgram {
-  // The function gets the folder that holds `files`.
-  readonly command: readonly string[] | ((folder: string) => readonly string[])
+  readonly command: readonly string[] | ((folders: RunFolders) => readonly string[])
   // Their names and texts. They are there while it runs, in a folder that is not its temporary one.
   readonly files?: Readonly<Record<string, string>>
   // The name of a file that it writes beside them.
@@ -38,9 +44,7 @@ export interface Ended {
   readonly answer: string | null
 }
 
-interface Folders {
-  readonly files: string
-  readonly temporary: string
+interface Folders extends RunFolders {
   readonly zsh: string
 }
 
@@ -101,7 +105,7 @@ const readAnswer = (path: string): string | null => {
 const wasNotFound = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === 'ENOENT'
 
 const runIn = async ({ command, answerFile, cwd, input, limitMs }: AgentProgram, folders: Folders, signal: AbortSignal): Promise<Ended> => {
-  const [program = '', ...args] = typeof command === 'function' ? command(folders.files) : command
+  const [program = '', ...args] = typeof command === 'function' ? command(folders) : command
   const child = spawn(program, args, { cwd: cwd ?? folders.temporary, env: environment(folders), stdio: 'pipe', detached: true })
   if (child.pid !== undefined) leaders = new Set([...leaders, child.pid])
   const [stdout, stderr] = [collect(child.stdout), collect(child.stderr)]

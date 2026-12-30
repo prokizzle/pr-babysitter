@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { AGENT_USES, mayUse } from '../../src/core/agent-use.js'
+import { AGENT_USES, mayUse, onlyReads } from '../../src/core/agent-use.js'
 import { JOB_KINDS } from '../../src/core/history.js'
 
 test('there are three uses', () => expect(AGENT_USES).toEqual(['off', 'second-opinion', 'everything']))
@@ -10,3 +10,8 @@ test.each([
   ['everything', JOB_KINDS],
 ] as const)('an agent for %s may do %j', (use, kinds) =>
   expect(JOB_KINDS.filter((kind) => mayUse(use, kind))).toEqual(kinds))
+
+test('only a job that changes files may write', () =>
+  expect(JOB_KINDS.filter((kind) => !onlyReads(kind))).toEqual(['change', 'refactor']))
+test.each(['check_decision', 'review_change', 'read_comments', 'diagnose_ci', 'decide', 'assess_irreversible'] as const)('%s only reads', (kind) =>
+  expect(onlyReads(kind)).toBe(true))

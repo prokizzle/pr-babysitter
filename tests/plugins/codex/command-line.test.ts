@@ -4,7 +4,7 @@ import type { AgentRun } from '../../../src/core/ports.js'
 import { buildCodexArgs } from '../../../src/plugins/codex/command-line.js'
 import { aRun } from '../../contract/agent.contract.js'
 
-const FILES = { schema: '/own/schema.json', answer: '/own/answer.json' }
+const FILES = { schema: '/own/schema.json', answer: '/own/answer.json', temporary: '/own/t' }
 const argsFor = (over: Partial<AgentRun> = {}) => buildCodexArgs(aRun('/tree', over), FILES)
 const valueOf = (args: readonly string[], name: string) => args[args.indexOf(name) + 1]
 const FILESYSTEM = 'permissions.babysit.filesystem='
@@ -20,20 +20,24 @@ test('the whole command line of a job that writes', () =>
   expect(argsFor({ denyRead: ['/home/.ssh', '/home/.npmrc'] })).toEqual([
     ...FIRST,
     '-c', 'default_permissions="babysit"',
-    '-c', 'permissions.babysit.filesystem={":root"="read",":workspace_roots"={"."="write"},"/home/.ssh"="deny","/home/.npmrc"="deny"}',
+    '-c', 'permissions.babysit.filesystem={":root"="read",":workspace_roots"={"."="write"},"/home/.ssh"="deny","/home/.npmrc"="deny","/own/t"="write"}',
     '-c', 'features.network_proxy=true',
     '-c', 'permissions.babysit.network={enabled=true,allow_local_binding=true,domains={"*"="allow"}}',
     ...LAST,
   ]))
 test('a job that writes can also write in the folders for package caches', () =>
   expect(filesystemOf(argsFor({ denyRead: ['/home/.ssh'], extraWritable: ['/cache'] }))).toEqual({
-    ':root': 'read', ':workspace_roots': { '.': 'write' }, '/home/.ssh': 'deny', '/cache': 'write',
+    ':root': 'read', ':workspace_roots': { '.': 'write' }, '/home/.ssh': 'deny', '/own/t': 'write', '/cache': 'write',
   }))
 // It has a shell all the same, so the profile is all that stops it.
 test.each([true, false])('a job that only reads can write nowhere, also with sandbox = %s', (sandbox) => {
   const args = argsFor({ writable: false, sandbox, denyRead: ['/home/.ssh'], extraWritable: ['/cache'] })
   expect(filesystemOf(args)).toEqual({ ':root': 'read', ':workspace_roots': { '.': 'read' }, '/home/.ssh': 'deny' })
   expect(args.join(' ')).not.toContain('"write"')
+})
+test('a job that writes gets its own temporary folder, but not the folder of the schema and the answer', () => {
+  const open = Object.entries(filesystemOf(argsFor()) as object).filter(([, access]) => access === 'write')
+  expect(open).toEqual([['/own/t', 'write']])
 })
 test('without a sandbox there is no profile', () =>
   expect(argsFor({ sandbox: false })).toEqual([...FIRST, '--sandbox', 'danger-full-access', ...LAST]))

@@ -19,8 +19,10 @@ const defaultUse = (name: string): AgentUse | null => (Object.hasOwn(BUILT_IN_AG
 export const agentErrors = ({ agents, plugins }: GlobalSettings): readonly string[] =>
   agents.flatMap(({ name, use }, i) => {
     if (agents.findIndex((a) => a.name === name) !== i) return [`agent: ${name} is there twice`]
-    if (defaultUse(name) !== null) return []
-    if (!plugins.some((p) => p.name === name))
+    const isPlugin = plugins.some((p) => p.name === name)
+    if (defaultUse(name) !== null)
+      return isPlugin ? [`agent: ${name} comes with the program, and there is also a [[plugin]] with that name. Give the plugin another name`] : []
+    if (!isPlugin)
       return [`agent: there is no agent ${name}. Use ${Object.keys(BUILT_IN_AGENTS).join(', ')}, or the name of a [[plugin]]`]
     return use === null ? [`agent: ${name} needs \`use\`, because it does not come with the program`] : []
   })

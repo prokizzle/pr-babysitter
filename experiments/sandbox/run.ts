@@ -151,7 +151,7 @@ const codexPluginSandbox = (s: Scene, writable: boolean): Command => {
   const run = {
     cwd: s.repo, prompt: '', schema: {}, tier: 'cheap', model: null, writable, sandbox: true, extraWritable: [], denyRead: s.denyRead, limitUsd: 1, limitMs: 1,
   } as const
-  const args = buildCodexArgs(run, { schema: '', answer: '' })
+  const args = buildCodexArgs(run, { schema: '', answer: '', temporary: s.temp })
   const settings = args.flatMap((arg, i) => (args[i - 1] === '-c' && /permissions|network/.test(arg) ? ['-c', arg] : []))
   return { file: CODEX, args: ['sandbox', '-P', 'babysit', '-C', s.repo, ...settings, '--', probe.file, ...probe.args] }
 }
