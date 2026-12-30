@@ -58,7 +58,7 @@ export const aKnown = (over: Partial<Known> = {}): Known => ({
   readings: [],
   ours: new Set(),
   handled: new Map(),
-  settledByProgram: new Set(),
+  settledByProgram: new Map(),
   resolvedOnce: new Set(),
   mergedPrs: new Set(),
   ourArmings: new Set(),

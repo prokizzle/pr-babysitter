@@ -151,6 +151,17 @@ describe('holds', () => {
     const f = { ...withComments(comment), autoMerge }
     expect(openHolds(f, aKnown({ readings: [reading], ...over }))).toHaveLength(settled ? 0 : 1)
   })
+
+  test('a hold edited after a person turned auto-merge on stays open', () => {
+    const open = (editedAt: number) => {
+      const version = new Date(editedAt).toISOString()
+      const { comment, reading } = asked('hold', { version }, { version })
+      const f = { ...withComments(comment), autoMerge: { at: ASKED_AT + MINUTE, by: writer('wim') } }
+      return openHolds(f, aKnown({ readings: [reading] }))
+    }
+    expect(open(ASKED_AT)).toEqual([])
+    expect(commentIds(open(ASKED_AT + 2 * MINUTE))).toEqual(['first'])
+  })
 })
 
 describe('questions', () => {
@@ -171,7 +182,17 @@ describe('questions', () => {
   test('are settled by the program’s stored decision, not by its comment', () => {
     const { f, k } = settledBy('question', { markerId: 'ours-1' })
     expect(openQuestions(f, k)).toHaveLength(1)
-    expect(openQuestions(f, { ...k, settledByProgram: new Set(['first']) })).toEqual([])
+    expect(openQuestions(f, { ...k, settledByProgram: new Map([['first', 'v1']]) })).toEqual([])
+  })
+  test('open again when edited after the program answered', () => {
+    const { comment, reading } = asked('question', { version: 'v2' }, { version: 'v2' })
+    const open = (answered: string) =>
+      openQuestions(
+        withComments(comment),
+        aKnown({ readings: [reading], settledByProgram: new Map([['first', answered]]) }),
+      )
+    expect(commentIds(open('v1'))).toEqual(['first'])
+    expect(open('v2')).toEqual([])
   })
   test('are not settled by auto-merge', () => {
     const { comment, reading } = asked('question')

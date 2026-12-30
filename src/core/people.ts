@@ -7,8 +7,8 @@ export interface Known {
   readonly ours: ReadonlySet<string>
   // Comment ID to the version that was dealt with.
   readonly handled: ReadonlyMap<string, string>
-  // IDs of the questions that the program's stored decision answered.
-  readonly settledByProgram: ReadonlySet<string>
+  // Comment ID to the version of the question that the program's stored decision answered.
+  readonly settledByProgram: ReadonlyMap<string, string>
   // Values of resolutionKey, written when the program resolves a thread.
   readonly resolvedOnce: ReadonlySet<string>
   readonly mergedPrs: ReadonlySet<number>
@@ -109,7 +109,7 @@ export const openHolds = (f: PrFacts, k: Known): readonly OpenWords[] => {
 export const openQuestions = (f: PrFacts, k: Known): readonly OpenWords[] => {
   if (!f.comments.ok) return unreadableWords(f.comments.reason)
   return open('question', f.comments.value, k)
-    .filter(({ comment }) => !k.settledByProgram.has(comment.id))
+    .filter(({ comment }) => k.settledByProgram.get(comment.id) !== comment.version)
     .map(words)
 }
 
