@@ -154,12 +154,15 @@ describe('a command that is no longer wanted', () => {
     const folder = join(w.root, 'bsc-lost')
     const { closed } = markJob(join(folder, 'm'))
     const profile = seatbeltProfile({ writable: [w.cwd], denyRead: [closed] })
-    const child = spawn('/usr/bin/sandbox-exec', ['-p', profile, '/bin/sh', '-c', 'echo up; sleep 60'], { cwd: w.cwd, detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
-    const exited = once(child, 'exit')
-    await once(child.stdout, 'data')
+    // The numbers of the shell and of what it started.
+    const command = 'sleep 60 & echo $$ $!; wait'
+    const child = spawn('/usr/bin/sandbox-exec', ['-p', profile, '/bin/sh', '-c', command], { cwd: w.cwd, detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    const [printed] = await once(child.stdout, 'data')
+    const pids = String(printed).trim().split(' ').map(Number)
+    expect(pids.map(isAlive)).toEqual([true, true])
     await endLostCheck(folder)
-    await exited
-    expect(child.signalCode).toBe('SIGKILL')
+    // Not how the shell ended: once what it waits for is ended, it can exit by itself before its own signal.
+    expect(pids.map(isAlive)).toEqual([false, false])
     expect(existsSync(folder)).toBe(false)
   })
   test('is not looked for in a folder that is none of these', async () => {
