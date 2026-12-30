@@ -58,6 +58,7 @@ describe('defaults', () => {
       merge: 'auto',
       mergeWhen: 'awake',
       waitForReviewers: true,
+      holdLabels: ['do-not-merge', 'dnm', 'wip', 'work-in-progress', 'hold', 'on-hold', 'blocked'],
       dependencyUpdates: 'minor',
       checkCommand: null,
       dailyLimitUsd: 25,

@@ -1,5 +1,6 @@
 // Whether a PR needs another look, judged by the cheap fields that every check fetches.
 import type { PrSummary } from './facts.js'
+import { canonical, sha256 } from './hash.js'
 
 export type Outcome = 'merge-ready' | 'refactored' | 'updated' | 'blocked' | 'skipped'
 
@@ -20,6 +21,10 @@ export interface Path {
 
 const COMMENTS_WERE_READ: readonly Outcome[] = ['updated', 'refactored', 'merge-ready']
 
+// Anybody can choose these words, so only their hash is stored.
+const wordsOf = ({ title, labels }: PrSummary): string =>
+  sha256(canonical([title, labels.ok ? labels.value.toSorted() : null]))
+
 // If this is unchanged, a new pass would come to the same conclusion as the last one.
 export const signature = (p: PrSummary): string =>
   [
@@ -30,6 +35,7 @@ export const signature = (p: PrSummary): string =>
     p.reviewDecision,
     p.armed,
     `${p.failed}/${p.pending}/${p.total}`,
+    wordsOf(p),
     p.updatedAt,
   ].join('|')
 

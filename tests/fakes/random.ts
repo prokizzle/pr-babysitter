@@ -64,9 +64,12 @@ export const SPOILERS: readonly (readonly [string, Spoil])[] = [
   ['a failed check', change({ checks: read([failing('failed')]) })],
   ['a base that waits for its own PR', change({ basePr: { number: 5, isOpen: true } })],
   ['a base whose PR has ended', change({ basePr: { number: 5, isOpen: false } })],
+  ['a title that asks to wait', change({ title: 'WIP: x' })],
+  ['a label that asks to wait', change({ labels: read(['hold']) })],
+  ['a description that asks to wait', change({ body: 'Do not merge' })],
   ['a pending count', change({ pending: 1 })],
   ['a failed count', change({ failed: 1 })],
-  ...(['pushes', 'checks', 'reviews', 'threads', 'comments', 'requested', 'files', 'dependencyUpdate'] as const).map(
+  ...(['pushes', 'checks', 'reviews', 'threads', 'comments', 'requested', 'files', 'dependencyUpdate', 'labels'] as const).map(
     (name) => [`a failed read of ${name}`, change({ [name]: unreadable() })] as const,
   ),
 ]

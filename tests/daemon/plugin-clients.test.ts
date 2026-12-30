@@ -17,9 +17,9 @@ const RUN: AgentRun = {
 const NOTICE = { event: 'pr.merged', title: 't', body: 'b', data: { a: 1 } }
 
 const { number, title, url, headSha, headBranch, baseBranch, draft, fromFork, mergeable, reviewDecision, armed, failed,
-  pending, total, updatedAt } = aPr()
+  pending, total, labels, updatedAt } = aPr()
 const SUMMARY = { number, title, url, headSha, headBranch, baseBranch, draft, fromFork, mergeable, reviewDecision, armed,
-  failed, pending, total, updatedAt }
+  failed, pending, total, labels, updatedAt }
 // Every list holds something, so that each shape is used.
 const FULL_PR = aPr({
   autoMerge: { at: NOW, by: writer('olga') },

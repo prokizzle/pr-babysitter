@@ -167,6 +167,8 @@ const situationSetting = (
   }
 }
 
+const HOLD_LABELS = ['do-not-merge', 'dnm', 'wip', 'work-in-progress', 'hold', 'on-hold', 'blocked'] as const
+
 const ownerSettings = (
   table: RepoConfig,
   defaults: RepoConfig,
@@ -185,6 +187,7 @@ const ownerSettings = (
     merge: set.merge ?? 'auto',
     mergeWhen: set.merge_when ?? 'awake',
     waitForReviewers: set.wait_for_reviewers ?? true,
+    holdLabels: set.hold_labels ?? HOLD_LABELS,
     dependencyUpdates: set.dependency_updates ?? 'minor',
     checkCommand: set.check_command ?? null,
     dailyLimitUsd: set.daily_limit_usd ?? 25,

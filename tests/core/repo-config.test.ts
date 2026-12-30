@@ -168,6 +168,7 @@ const isAtLeastAsStrict = (a: RepoSettings, b: RepoSettings): boolean =>
   isStricterOrSame(STRICTNESS.jobLimitUsd, a.jobLimitUsd, b.jobLimitUsd) &&
   isStricterOrSame(STRICTNESS.settleMinutes, a.settleMinutes, b.settleMinutes) &&
   isStricterOrSame(STRICTNESS.botReviewWaitMinutes, a.botReviewWaitMinutes, b.botReviewWaitMinutes) &&
+  b.holdLabels.every((l) => a.holdLabels.includes(l)) &&
   a.checkCommand === b.checkCommand
 
 const mode = fc.constantFrom(...MODES)
@@ -192,6 +193,7 @@ const repoConfig: fc.Arbitrary<RepoConfig> = fc.record(
     merge: fc.constantFrom('auto', 'admin', 'never'),
     merge_when: fc.constantFrom('awake', 'anytime'),
     wait_for_reviewers: fc.boolean(),
+    hold_labels: fc.uniqueArray(fc.constantFrom('hold', 'later', 'freeze')),
     dependency_updates: fc.constantFrom('minor', 'all', 'approve'),
     check_command: fc.constantFrom('make', 'bun test'),
     daily_limit_usd: amount,
@@ -237,6 +239,7 @@ describe('the stricter-only rule', () => {
     expect(isAtLeastAsStrict({ ...base, dailyLimitUsd: 26 }, base)).toBe(false)
     expect(isAtLeastAsStrict({ ...base, settleMinutes: 9 }, base)).toBe(false)
     expect(isAtLeastAsStrict({ ...base, sandbox: false }, base)).toBe(false)
+    expect(isAtLeastAsStrict({ ...base, holdLabels: ['hold'] }, base)).toBe(false)
   })
 })
 

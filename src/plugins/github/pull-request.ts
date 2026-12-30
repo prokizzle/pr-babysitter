@@ -97,6 +97,7 @@ export const ownFacts = (p: PullRequest) => {
     ...toSummary(p),
     state: STATES[p.state],
     author: actorOf(p.author),
+    body: p.body,
     baseSha: p.baseRef?.target.oid ?? p.baseRefOid,
     mustBeCurrent: mustBeCurrent(p),
     canPush: canPush(p),

@@ -19,8 +19,8 @@ const passOf = (p: PrSummary, over: Partial<LastPass> = {}): LastPass => ({
 const pathOf = (p: PrSummary, last: LastPass | null, now = NOW) => skipGate(p, last, now).path
 
 test('the signature holds every field of the fingerprint and the full SHA', () =>
-  expect(signature(pr({ armed: true, failed: 1, pending: 2, total: 5 }))).toBe(
-    `${HEAD}|main|false|yes|none|true|1/2/5|${UPDATED}`,
+  expect(signature(pr({ armed: true, failed: 1, pending: 2, total: 5 }))).toMatch(
+    new RegExp(`^${HEAD}\\|main\\|false\\|yes\\|none\\|true\\|1/2/5\\|[0-9a-f]{64}\\|${UPDATED}$`),
   ))
 
 test.each<[string, Partial<PrSummary>]>([

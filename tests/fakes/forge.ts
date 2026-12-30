@@ -44,7 +44,7 @@ const notDone = (detail: string): ActResult => ({ done: false, detail, armedAt: 
 const summaryOf = (f: PrFacts): PrSummary => ({
   number: f.number, title: f.title, url: f.url, headSha: f.headSha, headBranch: f.headBranch, baseBranch: f.baseBranch,
   draft: f.draft, fromFork: f.fromFork, mergeable: f.mergeable, reviewDecision: f.reviewDecision, armed: f.armed,
-  failed: f.failed, pending: f.pending, total: f.total, updatedAt: f.updatedAt,
+  failed: f.failed, pending: f.pending, total: f.total, labels: f.labels, updatedAt: f.updatedAt,
 })
 
 export const fakeForge = (clock: Clock) => {

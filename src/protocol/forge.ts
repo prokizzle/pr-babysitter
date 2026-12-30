@@ -54,6 +54,7 @@ const prSummary = z.object({
   failed: count,
   pending: count,
   total: count,
+  labels: readOf(z.array(text)),
   updatedAt: z.iso.datetime({ offset: true }),
 })
 
@@ -106,6 +107,7 @@ const prFacts = z.object({
   ...prSummary.shape,
   state: z.enum(['open', 'merged', 'closed']),
   author: actor,
+  body: text,
   baseSha: sha,
   basePr: z.object({ number: prNumber, isOpen: flag }).nullable(),
   behindBase: flag,

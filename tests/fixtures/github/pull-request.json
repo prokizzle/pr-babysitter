@@ -16,6 +16,7 @@
     "headRefName": "olga/button",
     "baseRefName": "main",
     "isDraft": false,
+    "labels": { "pageInfo": { "hasNextPage": false }, "nodes": [{ "name": "bug" }] },
     "isCrossRepository": false,
     "isInMergeQueue": false,
     "mergeable": "MERGEABLE",

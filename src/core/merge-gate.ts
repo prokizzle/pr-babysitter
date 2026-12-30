@@ -12,6 +12,7 @@ import {
 } from './people.js'
 import type { RepoSettings } from './settings-schema.js'
 import { trust } from './trust.js'
+import { writtenHolds } from './written-holds.js'
 
 export type GateCode =
   | 'unreadable'
@@ -82,6 +83,7 @@ const READS = {
   comments: 'the comments',
   requested: 'the review requests',
   files: 'the changed files',
+  labels: 'the labels',
   dependencyUpdate: 'the dependency update',
 } as const satisfies Partial<Record<keyof PrFacts, string>>
 type ReadName = keyof typeof READS
@@ -172,6 +174,9 @@ const comments = ({ facts, known, settings }: GateInput): Failures => {
   ]
 }
 
+const onThePr = ({ facts, settings }: GateInput): Failures =>
+  settings.alwaysStop.human_hold ? writtenHolds(facts, settings.holdLabels).map((detail) => failure('hold', 'person', detail)) : []
+
 const changesRequested = ({ facts, settings }: GateInput): Failures => {
   const people = blockingReviews(facts, 'person')
   const bots = blockingReviews(facts, 'bot')
@@ -255,6 +260,7 @@ const RULES: readonly {
   { reads: ['checks'], rule: missingChecks },
   { reads: ['threads'], rule: threads },
   { reads: ['comments'], rule: comments },
+  { reads: [], rule: onThePr },
   { reads: ['reviews'], rule: changesRequested },
   { reads: ['reviews', 'requested'], rule: reviewers },
   { reads: ['reviews', 'requested'], rule: reviewBots },

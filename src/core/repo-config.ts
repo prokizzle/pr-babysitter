@@ -127,6 +127,8 @@ export const tighten = (current: RepoSettings, file: RepoConfig): Resolution => 
       ...(Object.fromEntries(scalars.map((s) => [s.name, s.value])) as Partial<RepoSettings>),
       modes: modes.value,
       alwaysStop: stops.value,
+      // It only adds, so nothing in it is ignored.
+      holdLabels: [...new Set([...current.holdLabels, ...(file.hold_labels ?? [])])],
     },
     ignored: [modes, stops, ...scalars].flatMap((change) => change.ignored).concat(command),
   }

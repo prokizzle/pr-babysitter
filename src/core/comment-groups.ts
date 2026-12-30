@@ -5,6 +5,7 @@ import type { Comment, PrFacts, Reading } from './facts.js'
 import type { PrHistory } from './history.js'
 import { onlyPrNamedIn } from './named-pr.js'
 import { openHolds, openQuestions, unreadComments, type Known } from './people.js'
+import { oneLine } from './text.js'
 
 export interface CommentRef {
   readonly id: string
@@ -75,7 +76,6 @@ export const groupFor = (f: PrFacts, k: Known, refs: readonly CommentRef[]): Com
   }
 }
 
-const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
 const asHold = ({ id, version, body }: Comment): Answered => ({
   commentId: id, version, kind: 'hold', quote: oneLine(body).slice(0, LONGEST_QUOTE), settles: [], waitsForPr: null, isOnlyCondition: false,

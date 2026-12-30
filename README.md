@@ -133,6 +133,9 @@ A question says what is at stake, and what each answer would do. In a script, gi
   say so in a new comment.
 - A comment that asks to wait stops the merge, also if it is by a stranger. If it is not clear what a comment means, it
   counts as that.
+- **No agent reads the description of a PR.** Only fixed words count on the PR itself: "do not merge" or "DNM" in the title or
+  at the start of a line of the description, a title that begins with "WIP", and labels such as `do-not-merge`, `hold` and
+  `blocked`. [The exact rules](docs/settings.md#requests-to-wait-on-the-pr-itself). A wish in other words has to be in a comment.
 
 ## What it will never do
 

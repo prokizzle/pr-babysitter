@@ -36,9 +36,17 @@ export const summaryFields = {
   reviewDecision: text.nullable(),
   updatedAt: text,
   autoMergeRequest: z.object({ enabledAt: time, enabledBy: graphqlActor.nullable() }).nullable(),
+  labels: z.object({ pageInfo: z.object({ hasNextPage: z.boolean() }), nodes: z.array(z.object({ name: text })) }).nullable(),
   statusCheckRollup: rollup,
 }
 const summaryShape = z.object(summaryFields)
+
+// One that is not shown could ask to wait.
+const toLabels = (labels: z.output<typeof summaryShape>['labels']): PrSummary['labels'] => {
+  if (labels === null) return { ok: false, reason: 'GitHub did not show them' }
+  if (labels.pageInfo.hasNextPage) return { ok: false, reason: 'there are more than 100. Remove some' }
+  return { ok: true, value: labels.nodes.map((l) => l.name) }
+}
 
 export const toSummary = (p: z.output<typeof summaryShape>): PrSummary => ({
   number: p.number,
@@ -54,6 +62,7 @@ export const toSummary = (p: z.output<typeof summaryShape>): PrSummary => ({
   // GitHub merges a PR in the merge queue by itself too, and shows no auto-merge for it.
   armed: p.autoMergeRequest !== null || p.isInMergeQueue,
   ...countChecks(p.statusCheckRollup),
+  labels: toLabels(p.labels),
   updatedAt: p.updatedAt,
 })
 

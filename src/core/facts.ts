@@ -27,6 +27,7 @@ export interface PrSummary {
   readonly failed: number
   readonly pending: number
   readonly total: number
+  readonly labels: Read<readonly string[]>
   readonly updatedAt: string
 }
 
@@ -97,6 +98,8 @@ export interface Push {
 export interface PrFacts extends PrSummary {
   readonly state: 'open' | 'merged' | 'closed'
   readonly author: Actor
+  // The description, by the author or by anybody with write access. No agent reads it.
+  readonly body: string
   readonly baseSha: string
   // The PR of this repo that has the base branch as its head: the open one, or else the newest that merged or was
   // closed. null if there is none, and for a branch that stays: the default branch and the protected ones.

@@ -45,7 +45,7 @@ const DEFAULTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   '[autonomy.situations]': Object.fromEntries(SITUATIONS.map((s) => [s, toml(settings.modes[s].mode)])),
   '[always_stop]': Object.fromEntries(STOP_ITEMS.map((s) => [s, toml(settings.alwaysStop[s])])),
   '[defaults]': {
-    merge: toml(settings.merge), merge_when: toml(settings.mergeWhen), wait_for_reviewers: toml(settings.waitForReviewers),
+    merge: toml(settings.merge), merge_when: toml(settings.mergeWhen), wait_for_reviewers: toml(settings.waitForReviewers), hold_labels: `\`[${settings.holdLabels.map((l) => JSON.stringify(l)).join(', ')}]\``,
     dependency_updates: toml(settings.dependencyUpdates), check_command: settings.checkCommand ?? NONE, daily_limit_usd: toml(settings.dailyLimitUsd),
     job_limit_usd: toml(settings.jobLimitUsd), settle_minutes: toml(settings.settleMinutes),
     bot_review_wait_minutes: toml(settings.botReviewWaitMinutes), sandbox: toml(settings.sandbox),

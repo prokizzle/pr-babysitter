@@ -32,7 +32,8 @@ describe('open PRs', () => {
     expect(prs[0]).toEqual({
       number: 7, title: 'feat: add a button', url: 'https://github.com/octo/app/pull/7', headSha: GREEN.headRefOid,
       headBranch: 'olga/button', baseBranch: 'main', draft: false, fromFork: false, mergeable: 'yes',
-      reviewDecision: 'changes_requested', armed: true, failed: 0, pending: 0, total: 1, updatedAt: GREEN.updatedAt,
+      reviewDecision: 'changes_requested', armed: true, failed: 0, pending: 0, total: 1, labels: { ok: true, value: ['bug'] },
+      updatedAt: GREEN.updatedAt,
     })
     expect(prs[1]).toMatchObject({ number: 8, draft: true, fromFork: true, mergeable: 'no', reviewDecision: 'required',
       armed: false, total: 0 })
@@ -88,6 +89,12 @@ describe('open PRs', () => {
   test('a PR in the merge queue counts as armed, also without auto-merge', async () => {
     expect(await only(fakeGitHub(), { isInMergeQueue: true, autoMergeRequest: null })).toMatchObject({ armed: true })
     expect(await only(fakeGitHub(), { isInMergeQueue: false, autoMergeRequest: null })).toMatchObject({ armed: false })
+  })
+  test('labels that GitHub does not show in full are a failed read', async () => {
+    const labels = (hasNextPage: boolean) => ({ pageInfo: { hasNextPage }, nodes: [{ name: 'bug' }] })
+    expect(await only(fakeGitHub(), { labels: labels(false) })).toMatchObject({ labels: { ok: true, value: ['bug'] } })
+    expect(await only(fakeGitHub(), { labels: labels(true) })).toMatchObject({ labels: { ok: false } })
+    expect(await only(fakeGitHub(), { labels: null })).toMatchObject({ labels: { ok: false } })
   })
   test('unknown words are never good news', async () => {
     const gh = fakeGitHub()

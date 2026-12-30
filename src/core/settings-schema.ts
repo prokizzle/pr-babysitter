@@ -52,6 +52,7 @@ export const repoTable = z
     merge: z.enum(MERGES).optional(),
     merge_when: z.enum(MERGE_TIMES).optional(),
     wait_for_reviewers: z.boolean().optional(),
+    hold_labels: z.array(text).readonly().optional(),
     dependency_updates: z.enum(DEPENDENCY_UPDATES).optional(),
     check_command: text.optional(),
     daily_limit_usd: amount.optional(),
@@ -134,6 +135,8 @@ export interface RepoSettings {
   readonly merge: (typeof MERGES)[number]
   readonly mergeWhen: (typeof MERGE_TIMES)[number]
   readonly waitForReviewers: boolean
+  // A PR with one of these labels waits.
+  readonly holdLabels: readonly string[]
   readonly dependencyUpdates: (typeof DEPENDENCY_UPDATES)[number]
   readonly checkCommand: string | null
   readonly dailyLimitUsd: number

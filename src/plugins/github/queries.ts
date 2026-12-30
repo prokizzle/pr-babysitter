@@ -10,6 +10,7 @@ const PAGE = 'pageInfo { hasNextPage endCursor }'
 const SUMMARY = `
 fragment Summary on PullRequest {
   number title url headRefOid headRefName baseRefName isDraft isCrossRepository isInMergeQueue mergeable reviewDecision updatedAt
+  labels(first: 100) { pageInfo { hasNextPage } nodes { name } }
   autoMergeRequest { enabledAt enabledBy { ${ACTOR} } }
   statusCheckRollup { contexts {
     totalCount

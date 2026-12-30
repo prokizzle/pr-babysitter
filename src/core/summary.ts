@@ -1,6 +1,7 @@
 // The daily summary: when it is due, and what it says.
 import type { JournalEvent } from './history.js'
 import type { RepoStatus, StatusView } from './status.js'
+import { oneLine } from './text.js'
 
 const partsOf = (now: number, zone: string): Readonly<Record<string, string>> => {
   const format = new Intl.DateTimeFormat('en-US', {
@@ -25,7 +26,6 @@ export const summaryDue = (now: number, at: string, lastSentDay: string | null, 
 }
 
 // Titles and reasons are the words of others, and must not look like a line of their own.
-const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 const nameOf = ({ repo, pr }: Pick<JournalEvent, 'repo' | 'pr'>): string => (pr === null ? repo : `${repo}#${pr}`)
 
 const stuckPrs = (repos: readonly RepoStatus[], why: 'blocked' | 'person') =>

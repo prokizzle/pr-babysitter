@@ -81,10 +81,22 @@ These stop a PR in every mode, also with `"decide"`. Only your own `config.toml`
 
 | Key | Values | Default | What stops the PR |
 |---|---|---|---|
-| `human_hold` | `true` or `false` | `true` | A person asked to wait. A comment whose meaning is not clear counts as that |
+| `human_hold` | `true` or `false` | `true` | A person asked to wait, in a comment or [on the PR itself](#requests-to-wait-on-the-pr-itself). A comment whose meaning is not clear counts as that |
 | `human_changes_requested` | `true` or `false` | `true` | The latest review by a person requests changes. babysit makes them, but the reviewer has to clear the review |
 | `missing_credentials` | `true` or `false` | `true` | Work needs a login or secret that babysit does not have. You are asked. In this release, `false` changes nothing: you are asked all the same |
 | `irreversible_change` | `true` or `false` | `true` | The PR has a change that cannot be undone, such as a migration that deletes data. You are asked, last of all. A refusal lasts until the code of the PR changes, also if you turn this off later |
+
+### Requests to wait on the PR itself
+
+babysit finds these without an agent. They count as a person who asked to wait, and they stop the merge until they are gone:
+
+- **The title** has "do not merge", "don't merge" or "DNM" in it, or begins with "WIP". Upper and lower case are the same. So the
+  title "fix: do not merge empty rows" waits too, until you change it.
+- **A label** is one of [`hold_labels`](#defaults). `Do Not Merge` and `do_not_merge` are the same as `do-not-merge`.
+- **A line of the description** begins with "do not merge", "don't merge" or "DNM". What stands in an HTML comment does not count.
+
+**The rest of the description is not read.** "Merge only after the migration on Friday" stops nothing there. Say it in a comment, or
+add a label. GitHub's auto-merge is turned off for such a PR, also if somebody else turned it on.
 
 ## Settings of a repo
 
@@ -101,6 +113,7 @@ The short name `[repo."app"]` works too, unless you watch two repos with that na
 | `merge` | `"auto"`, `"admin"` or `"never"` | `"auto"` | `"auto"` merges when nothing is open. `"admin"` does the same with `gh pr merge --admin`: it goes past the branch rules of GitHub, such as a required approval, but not past babysit's own checks. `"never"` leaves the merge to you |
 | `merge_when` | `"awake"` or `"anytime"` | `"awake"` | For `merge = "auto"`. `"awake"`: babysit merges by itself, right after it read the comments again. `"anytime"`: it uses GitHub's auto-merge, so a PR can merge while the Mac sleeps, and a late request to wait can be missed. In a repo with a merge queue, that is so with both values |
 | `wait_for_reviewers` | `true` or `false` | `true` | Whether a PR waits for each person and team that was asked for a review |
+| `hold_labels` | a list of labels | `["do-not-merge", "dnm", "wip", "work-in-progress", "hold", "on-hold", "blocked"]` | A PR with one of these labels does not merge. Your list takes the place of the default one. The file of a repo can only add labels to it |
 | `dependency_updates` | `"minor"`, `"all"` or `"approve"` | `"minor"` | For PRs by Dependabot and Renovate. `"minor"`: small updates merge, and major ones are a question. `"all"`: major ones merge too. `"approve"`: each commit needs an approval by somebody with write access |
 | `check_command` | a command for the shell | none | Runs before a change by an agent is pushed. See [below](#the-check-command) |
 | `daily_limit_usd` | a number from 0 | `25` | What agents may cost in this repo on one day. At the limit no new agent job starts. Everything without an agent goes on |
