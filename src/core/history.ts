@@ -1,0 +1,142 @@
+// What the program remembers about a PR. The journal stores it.
+import type { JobRequest } from './actions.js'
+import type { Reading } from './facts.js'
+import type { Mode, Situation, StopItem } from './settings-schema.js'
+import type { LastPass } from './skip-gate.js'
+
+export type JobKind =
+  | 'read_comments'
+  | 'diagnose_ci'
+  | 'change'
+  | 'refactor'
+  | 'decide'
+  | 'check_decision'
+  | 'review_change'
+  | 'assess_irreversible'
+
+export interface JournalEvent {
+  readonly id: number
+  readonly at: number
+  readonly repo: string
+  readonly pr: number | null
+  readonly type: string
+  readonly actionId: string | null
+  readonly reason: string
+  readonly data: unknown
+}
+
+export interface Work {
+  // The problem, the job and the attempt.
+  readonly id: string
+  readonly problem: string
+  readonly job: 'change' | 'refactor'
+  readonly headSha: string
+  readonly state: 'returned' | 'verified' | 'reviewed' | 'pushed' | 'dropped'
+  readonly needsAnswer: boolean
+  // The fix that follows a refactor.
+  readonly then: JobRequest | null
+  readonly output: unknown
+}
+
+export interface Round {
+  readonly choice: string
+  readonly reason: string
+  readonly alternatives: readonly string[]
+  readonly confidence: 'low' | 'medium' | 'high'
+  readonly cannotFix: boolean
+  // major_dependency_update: take it. superseded_pr: close it. null for the others.
+  readonly proceed: boolean | null
+  readonly verdict: { readonly agrees: boolean; readonly reason: string } | null
+}
+
+export interface HardCall {
+  readonly id: string
+  readonly subject: string | null
+  readonly situation: Situation
+  readonly problem: string
+  readonly facts: string
+  readonly rounds: readonly Round[]
+  readonly state: 'open' | 'applied' | 'asked' | 'blocked' | 'closed'
+}
+
+export interface Answer {
+  readonly choice: 'approve' | 'reject' | 'instead'
+  readonly text: string | null
+  readonly scope: 'once' | 'always'
+  // Required for 'always'.
+  readonly mode: Mode | null
+}
+
+export interface Question {
+  readonly id: string
+  readonly subject: string | null
+  readonly situation: Situation | StopItem | 'weakened_check'
+  readonly problem: string
+  readonly text: string
+  readonly proposal: string | null
+  readonly patchId: string | null
+  readonly headSha: string
+  readonly canBeAlways: boolean
+  readonly state: 'open' | 'answered' | 'closed'
+  readonly answer: Answer | null
+}
+
+export interface PrHistory {
+  readonly last: LastPass | null
+  readonly seenBefore: boolean
+  readonly headSeen: { readonly sha: string; readonly at: number } | null
+  readonly readings: readonly Reading[]
+  // IDs of the markers in the program's own comments.
+  readonly ours: ReadonlySet<string>
+  // Comment ID -> the version that was dealt with.
+  readonly handled: ReadonlyMap<string, string>
+  readonly settledByProgram: ReadonlyMap<string, string>
+  readonly resolvedOnce: ReadonlySet<string>
+  readonly ourArmings: ReadonlySet<number>
+  readonly armingUnfinished: boolean
+  readonly lastDisarmId: string | null
+  readonly ourPushes: ReadonlySet<string>
+  readonly attempts: ReadonlyMap<string, number>
+  // diagnose_ci, review_change and assess_irreversible.
+  readonly results: ReadonlyMap<string, { readonly kind: JobKind; readonly output: unknown }>
+  readonly runningJob: { readonly kind: JobKind; readonly jobId: string } | null
+  readonly workspace: {
+    readonly path: string
+    readonly headSha: string
+    readonly baseBranch: string
+    readonly gitFile: string
+  } | null
+  readonly refreshed: {
+    readonly headSha: string
+    readonly baseSha: string
+    readonly status: 'ok' | 'not_rebased' | 'conflicts' | 'stopped'
+    readonly detail: string
+    readonly retryAt: number | null
+  } | null
+  readonly work: Work | null
+  readonly hardCalls: readonly HardCall[]
+  readonly questions: readonly Question[]
+}
+
+export const emptyHistory = (): PrHistory => ({
+  last: null,
+  seenBefore: false,
+  headSeen: null,
+  readings: [],
+  ours: new Set(),
+  handled: new Map(),
+  settledByProgram: new Map(),
+  resolvedOnce: new Set(),
+  ourArmings: new Set(),
+  armingUnfinished: false,
+  lastDisarmId: null,
+  ourPushes: new Set(),
+  attempts: new Map(),
+  results: new Map(),
+  runningJob: null,
+  workspace: null,
+  refreshed: null,
+  work: null,
+  hardCalls: [],
+  questions: [],
+})

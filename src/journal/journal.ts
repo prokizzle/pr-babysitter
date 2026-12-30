@@ -1,0 +1,175 @@
+// The program's memory. After a crash it says what was done, so that nothing is done twice.
+import type { DatabaseSync } from 'node:sqlite'
+import { z } from 'zod'
+import { emptyHistory, type JournalEvent, type PrHistory } from '../core/history.js'
+import { redact } from '../shared/redact.js'
+import { openFile } from './schema.js'
+import { decodeEvent, decodeHistory, encodeEventData, encodeHistory } from './stored.js'
+import { createTransactions, type Transactions } from './transactions.js'
+
+export type Intent = Omit<JournalEvent, 'id' | 'at' | 'actionId'> & { readonly id: string }
+
+export interface ActionResult {
+  readonly ok: boolean
+  readonly detail: string
+  readonly data?: unknown
+}
+
+export interface Journal {
+  // Secrets are taken out of the type, reason and data. The repo and the action ID are stored as given.
+  append(e: Omit<JournalEvent, 'id'>): JournalEvent
+  // new: go ahead. unfinished: it was started before, and may have happened. done: do not do it again.
+  intend(a: Intent): 'new' | 'unfinished' | 'done'
+  // Adds the event `<type>.done` or `<type>.failed`. A failed action can be intended again.
+  complete(id: string, result: ActionResult): void
+  // The latest intent of each action that has no result.
+  unfinished(): readonly JournalEvent[]
+  // Throws if what is stored is damaged.
+  history(repo: string, pr: number): PrHistory
+  // Synchronous. A throw undoes everything. Listeners hear of the events after the commit.
+  transaction<T>(f: () => T): T
+  // Stores the text as given: agent output is searched for secrets later, before it is published.
+  update(repo: string, pr: number, patch: Partial<PrHistory>): void
+  timeline(repo: string, pr: number): readonly JournalEvent[]
+  // The time itself is included.
+  since(at: number, types?: readonly string[]): readonly JournalEvent[]
+  addSpend(repo: string, day: string, usd: number, estimated: boolean): void
+  spend(repo: string, day: string): { readonly usd: number; readonly estimated: boolean }
+  onEvent(f: (e: JournalEvent) => void): () => void
+  close(): void
+}
+
+const EVENT = 'e.id, e.at, e.repo, e.pr, e.type, e.action_id AS "actionId", e.reason, e.data'
+const actionState = z.enum(['unfinished', 'done', 'failed'])
+
+const eventLog = (db: DatabaseSync, { transaction, publish }: Transactions) => {
+  const insert = db.prepare(
+    'INSERT INTO events (at, repo, pr, type, action_id, reason, data) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  )
+  const byId = db.prepare(`SELECT ${EVENT} FROM events e WHERE id = ?`)
+  const ofPr = db.prepare(`SELECT ${EVENT} FROM events e WHERE repo = ? AND pr = ? ORDER BY id`)
+  const after = db.prepare(`SELECT ${EVENT} FROM events e WHERE at >= ? ORDER BY id`)
+  const afterOfType = db.prepare(
+    `SELECT ${EVENT} FROM events e
+     WHERE at >= ? AND type IN (SELECT value FROM json_each(?)) ORDER BY id`,
+  )
+  return {
+    append: (e: Omit<JournalEvent, 'id'>): JournalEvent =>
+      transaction(() => {
+        const texts = [redact(e.type), e.actionId, redact(e.reason), encodeEventData(e.data)]
+        const { lastInsertRowid } = insert.run(e.at, e.repo, e.pr, ...texts)
+        // Read back, so that an event that cannot be read is never stored.
+        const stored = decodeEvent(byId.get(lastInsertRowid) ?? {})
+        publish(stored)
+        return stored
+      }),
+    timeline: (repo: string, pr: number) => ofPr.all(repo, pr).map(decodeEvent),
+    since: (at: number, types?: readonly string[]) =>
+      (types === undefined ? after.all(at) : afterOfType.all(at, JSON.stringify(types))).map(decodeEvent),
+  }
+}
+
+type Append = Journal['append']
+
+const actionLog = (db: DatabaseSync, { transaction }: Transactions, append: Append, now: () => number) => {
+  const stateOf = db.prepare('SELECT state FROM actions WHERE id = ?')
+  const start = db.prepare(
+    `INSERT INTO actions (id, state, event_id) VALUES (?, 'unfinished', ?)
+     ON CONFLICT (id) DO UPDATE SET state = excluded.state, event_id = excluded.event_id`,
+  )
+  const finish = db.prepare('UPDATE actions SET state = ? WHERE id = ?')
+  const open = `SELECT ${EVENT} FROM actions a JOIN events e ON e.id = a.event_id WHERE a.state = 'unfinished'`
+  const openOne = db.prepare(`${open} AND a.id = ?`)
+  const openAll = db.prepare(`${open} ORDER BY e.id`)
+  return {
+    intend: ({ id, repo, pr, type, reason, data }: Intent) =>
+      transaction(() => {
+        const row = stateOf.get(id)
+        const state = row === undefined ? 'failed' : actionState.parse(row['state'])
+        if (state !== 'failed') return state
+        const event = append({ at: now(), repo, pr, type, actionId: id, reason, data })
+        start.run(id, event.id)
+        return 'new'
+      }),
+    complete: (id: string, { ok, detail, data }: ActionResult) =>
+      transaction(() => {
+        const row = openOne.get(id)
+        if (row === undefined) throw new Error(`The action ${id} was not started, or has already ended`)
+        const { repo, pr, type } = decodeEvent(row)
+        const state = ok ? 'done' : 'failed'
+        finish.run(state, id)
+        append({ at: now(), repo, pr, type: `${type}.${state}`, actionId: id, reason: detail, data })
+      }),
+    unfinished: () => openAll.all().map(decodeEvent),
+  }
+}
+
+const historyStore = (db: DatabaseSync, { transaction }: Transactions) => {
+  const read = db.prepare('SELECT history FROM pr_history WHERE repo = ? AND pr = ?')
+  const write = db.prepare(
+    `INSERT INTO pr_history (repo, pr, history) VALUES (?, ?, ?)
+     ON CONFLICT (repo, pr) DO UPDATE SET history = excluded.history`,
+  )
+  const history = (repo: string, pr: number): PrHistory => {
+    const row = read.get(repo, pr)
+    if (row === undefined) return emptyHistory()
+    return decodeHistory(String(row['history']), `The stored history of ${repo}#${pr} is damaged`)
+  }
+  return {
+    history,
+    update: (repo: string, pr: number, patch: Partial<PrHistory>) =>
+      transaction(() => {
+        const json = encodeHistory({ ...history(repo, pr), ...patch })
+        // What cannot be read back must not replace what can.
+        decodeHistory(json, `The new history of ${repo}#${pr} cannot be stored`)
+        write.run(repo, pr, json)
+      }),
+  }
+}
+
+const spendingLog = (db: DatabaseSync) => {
+  const add = db.prepare(
+    `INSERT INTO spending (repo, day, usd, estimated) VALUES (?, ?, ?, ?)
+     ON CONFLICT (repo, day) DO UPDATE
+     SET usd = usd + excluded.usd, estimated = max(estimated, excluded.estimated)`,
+  )
+  const read = db.prepare('SELECT usd, estimated FROM spending WHERE repo = ? AND day = ?')
+  return {
+    addSpend: (repo: string, day: string, usd: number, estimated: boolean): void => {
+      if (!Number.isFinite(usd) || usd < 0) throw new Error(`${usd} is not an amount of money`)
+      add.run(repo, day, usd, estimated ? 1 : 0)
+    },
+    spend: (repo: string, day: string) => {
+      const row = read.get(repo, day)
+      return { usd: Number(row?.['usd'] ?? 0), estimated: row?.['estimated'] === 1 }
+    },
+  }
+}
+
+// `now` is for tests and for an engine with its own clock.
+export const openJournal = (path: string, now: () => number = Date.now): Journal => {
+  const { db, damaged } = openFile(path, now())
+  const transactions = createTransactions(db)
+  const events = eventLog(db, transactions)
+  if (damaged !== null)
+    events.append({
+      at: now(),
+      repo: '',
+      pr: null,
+      type: 'program.problem',
+      actionId: null,
+      reason: `The journal was damaged. It is now ${damaged.movedTo}, and a new one was started.`,
+      data: damaged,
+    })
+  return {
+    ...events,
+    ...actionLog(db, transactions, events.append, now),
+    ...historyStore(db, transactions),
+    ...spendingLog(db),
+    transaction: transactions.transaction,
+    onEvent: transactions.onEvent,
+    close: () => {
+      if (db.isOpen) db.close()
+    },
+  }
+}
