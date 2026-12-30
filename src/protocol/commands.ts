@@ -82,6 +82,8 @@ export interface Commands {
   pause(p: { readonly repo: string | null }): Promise<ReposReply>
   resume(p: { readonly repo: string | null }): Promise<ReposReply>
   questions(p: Nothing): Promise<QuestionsReply>
+  // One that can be answered now. Otherwise the error says why not.
+  question(p: { readonly id: string }): Promise<OpenQuestion>
   answer(p: AnswerRequest): Promise<Answered>
 }
 
@@ -131,6 +133,7 @@ export const COMMANDS: MethodsOf<Commands> = {
   pause: somePause,
   resume: somePause,
   questions: { params: nothing, result: z.object({ questions: z.array(openQuestion), problems: z.array(z.string()) }) },
+  question: { params: z.strictObject({ id: z.string() }), result: openQuestion },
   answer: {
     params: z.strictObject({ id: z.string(), choice, text: z.string().nullable(), always: ruleMode.nullable() })
       .refine((p) => p.choice === 'instead' || p.text === null, 'only instead has a text'),

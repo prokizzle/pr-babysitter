@@ -37,10 +37,7 @@ const toMode = (typed: string) => MODES.find((mode) => mode === typed)
 const orNothing = (typed: string): string | undefined => (typed === '' ? undefined : typed)
 
 const showQuestion = async (io: Io, id: string): Promise<void> => {
-  const { questions } = await ask(pathsFor(io.home).socket, 'questions', {})
-  const question = questions.find((q) => q.id === id)
-  if (question === undefined) throw new Error(`question ${id} is not open`)
-  io.out(`${renderQuestion(question)}\n`)
+  io.out(`${renderQuestion(await ask(pathsFor(io.home).socket, 'question', { id }))}\n`)
 }
 
 const choiceFrom = async (io: Io, id: string, o: Options): Promise<Choice> => {

@@ -83,10 +83,10 @@ describe('questions', () => {
     const b = await stored(PRODUCT)
     await b.run('remove', b.clone(APP))
     expect((await b.run('questions')).out).toBe('No question is open.\n')
-    expect(await b.run('answer', PRODUCT.id, '--approve')).toMatchObject({ code: 1, err: expect.stringContaining('a/app is not watched') })
+    expect(await b.run('answer', PRODUCT.id, '--approve')).toMatchObject({ code: 1, err: 'a/app is not watched, so nothing would follow from an answer. Watch it first: babysit add <path of its clone>\n' })
     await b.run('add', b.clone(APP), '--watch-only')
     expect((await b.run('questions')).out).toBe('No question is open.\n')
-    expect(await b.run('answer', PRODUCT.id, '--approve')).toMatchObject({ code: 1, err: expect.stringContaining('only watched') })
+    expect(await b.run('answer', PRODUCT.id, '--approve')).toMatchObject({ code: 1, err: `a/app is only watched, so nothing would follow from an answer. To let the program act there, run: babysit remove ${b.clone(APP)}, and then: babysit add ${b.clone(APP)}\n` })
   })
   test('says which PR it cannot read', async () => {
     const b = await stored(PRODUCT)
@@ -116,7 +116,7 @@ describe('answer', () => {
     expect(await b.run(...args)).toMatchObject({ code: 0, out: expect.stringContaining('was answered like this before') })
     expect(events(b, 'question.answered')).toHaveLength(1)
     expect(history(b).attempts).toEqual(attempts)
-    expect(await b.run('answer', PRODUCT.id, '--approve')).toMatchObject({ code: 1, err: expect.stringContaining('is answered already: instead, "only the new one"') })
+    expect(await b.run('answer', PRODUCT.id, '--approve')).toMatchObject({ code: 1, err: `question ${PRODUCT.id} is answered already: instead, "only the new one". An answer cannot be changed. See what followed from it with: babysit why a/app#7\n` })
   })
   test('to a closed question says why it closed', async () => {
     const { b, id } = await asked()
@@ -125,7 +125,8 @@ describe('answer', () => {
     await b.run('pause')
     await b.run('resume')
     await vi.waitFor(() => expect(events(b, 'question.closed')).toHaveLength(1), 5000)
-    expect(await b.run('answer', id, '--approve')).toEqual({ code: 1, out: '', err: `question ${id} is closed: the PR is closed\n` })
+    expect(await b.run('answer', id, '--approve')).toEqual({ code: 1, out: '', err: `question ${id} is closed: the PR is closed. See the open ones with: babysit questions\n` })
+    expect(await inTerminal(b.home, [], 'answer', id)).toEqual({ code: 1, out: '', err: `question ${id} is closed: the PR is closed. See the open ones with: babysit questions\n` })
   })
   test('to a question that was answered and is over says so', async () => {
     const answer = { choice: 'reject', text: null, scope: 'once', mode: null } as const
@@ -134,7 +135,8 @@ describe('answer', () => {
   })
   test('to no question', async () => {
     const b = await stored()
-    expect(await b.run('answer', 'q0\u001b', '--approve')).toMatchObject({ code: 1, err: expect.stringContaining('there is no question q0\\u{1b}') })
+    expect(await b.run('answer', 'q0\u001b', '--approve')).toMatchObject({ code: 1, err: 'there is no question q0\\u{1b}. See the open ones with: babysit questions\n' })
+    expect(await inTerminal(b.home, [], 'answer', 'q0')).toMatchObject({ code: 1, err: 'there is no question q0. See the open ones with: babysit questions\n' })
   })
   test('that drops a held change is stored together with that', async () => {
     const b = await stored(PRODUCT)
@@ -165,7 +167,7 @@ describe('answer --always', () => {
     expect((await b.run(...args)).out).toContain('The rule rule-q1234567 is stored: product decision in a/app, decide.')
     expect(rules(b)).toContain('guidance = "keep both"')
     const before = rules(b)
-    expect((await b.run(...args)).code).toBe(0)
+    expect(await b.run(...args)).toMatchObject({ code: 0 })
     expect(rules(b)).toBe(before)
     expect(before.match(/\[\[rule\]\]/g)).toHaveLength(1)
   })
@@ -216,7 +218,7 @@ describe('what is missing', () => {
   test('is not asked for if nothing is missing, or if the question is not open', async () => {
     const b = await stored(PRODUCT)
     expect(await inTerminal(b.home, [], 'answer', ID, '--reject')).toMatchObject({ code: 0 })
-    expect(await inTerminal(b.home, [], 'answer', ID)).toMatchObject({ code: 1, err: expect.stringContaining('is not open') })
+    expect(await inTerminal(b.home, [], 'answer', ID)).toMatchObject({ code: 1, out: '', err: expect.stringContaining('is answered already: reject. An answer cannot be changed') })
   })
   test('is not asked for for ever', async () => {
     const b = await stored(PRODUCT)

@@ -8,7 +8,6 @@ import { localDay } from '../core/summary.js'
 import { filesOf } from '../core/work-output.js'
 import type { AnswerRequest, Commands, OpenQuestion } from '../protocol/commands.js'
 import type { CommandDeps } from './commands.js'
-import type { WatchedRepo } from './config-store.js'
 import { reasonOf } from './context.js'
 import { outgoingProblems } from './outgoing.js'
 
@@ -29,6 +28,8 @@ interface Found extends Asked {
 
 const askedData = z.object({ id: z.string(), title: z.string().nullable().default(null), url: z.string().nullable().default(null) })
 const closedData = z.object({ id: z.string() })
+
+const SEE_OPEN = 'See the open ones with: babysit questions'
 
 const isSameRepo = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
 
@@ -79,15 +80,16 @@ const find = (deps: Deps, id: string): Found => {
   const all = [...places.values()].flatMap((asked) => questionsOf(deps, asked)).filter(({ question }) => question.id === id)
   // The IDs are short, so two PRs can share one.
   const found = all.find(({ question }) => question.state === 'open') ?? all.at(-1)
-  if (found === undefined) throw new Error(`there is no question ${id}`)
+  if (found === undefined) throw new Error(`there is no question ${id}. ${SEE_OPEN}`)
   return found
 }
 
-const mustAct = ({ config }: Deps, { repo }: Asked): WatchedRepo => {
+const mustAct = ({ config }: Deps, { repo }: Asked): void => {
   const watched = config.current().repos.find((r) => isSameRepo(r.repo, repo))
-  if (watched === undefined) throw new Error(`${repo} is not watched, so nothing would follow from an answer`)
-  if (watched.mode !== 'act') throw new Error(`${repo} is only watched, so nothing would follow from an answer`)
-  return watched
+  if (watched === undefined) throw new Error(`${repo} is not watched, so nothing would follow from an answer. Watch it first: babysit add <path of its clone>`)
+  const { mode, path } = watched
+  if (mode !== 'act')
+    throw new Error(`${repo} is only watched, so nothing would follow from an answer. To let the program act there, run: babysit remove ${path}, and then: babysit add ${path}`)
 }
 
 const answerFrom = ({ choice, text, always }: AnswerRequest): Answer => ({
@@ -106,9 +108,17 @@ const whyClosed = ({ journal }: Deps, { repo, pr, question: { id, answer } }: Fo
 }
 
 const mustBeOpen = (deps: Deps, found: Found): void => {
-  const { id, state, answer } = found.question
-  if (state === 'closed') throw new Error(`question ${id} is closed: ${whyClosed(deps, found)}`)
-  if (state === 'answered' && answer !== null) throw new Error(`question ${id} is answered already: ${inWords(answer)}`)
+  const { repo, pr, question: { id, state, answer } } = found
+  if (state === 'closed') throw new Error(`question ${id} is closed: ${whyClosed(deps, found)}. ${SEE_OPEN}`)
+  if (state === 'answered' && answer !== null)
+    throw new Error(`question ${id} is answered already: ${inWords(answer)}. An answer cannot be changed. See what followed from it with: babysit why ${repo}#${pr}`)
+}
+
+export const question = (deps: Deps): Commands['question'] => async ({ id }) => {
+  const found = find(deps, id)
+  mustAct(deps, found)
+  mustBeOpen(deps, found)
+  return shown(found)
 }
 
 const mustHoldNoSecret = (text: string | null): void => {

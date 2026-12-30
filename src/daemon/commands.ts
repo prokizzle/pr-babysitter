@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import type { Forge } from '../core/ports.js'
 import type { Journal } from '../journal/journal.js'
 import type { Added, Commands, Timeline } from '../protocol/commands.js'
-import { answer, questions } from './answers.js'
+import { answer, question, questions } from './answers.js'
 import type { Clock } from './clock.js'
 import type { ConfigStore, WatchedRepo } from './config-store.js'
 import { reasonOf } from './context.js'
@@ -122,5 +122,6 @@ export const createCommands = (deps: CommandDeps): Commands => ({
   pause: setPaused(deps, true),
   resume: setPaused(deps, false),
   questions: questions(deps),
+  question: question(deps),
   answer: answer(deps),
 })
