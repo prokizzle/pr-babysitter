@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
 import { emptyHistory, type JournalEvent, type PrHistory } from '../core/history.js'
 import { redact } from '../shared/redact.js'
-import { openFile } from './schema.js'
+import { isDamage, openFile } from './schema.js'
 import { decodeEvent, decodeHistory, encodeEventData, encodeHistory, refuseSecret } from './stored.js'
 import { createTransactions, type Transactions } from './transactions.js'
 
@@ -164,8 +164,38 @@ const spendingLog = (db: DatabaseSync) => {
   }
 }
 
-// `now` is for tests and for an engine with its own clock.
-export const openJournal = (path: string, now: () => number = Date.now): Journal => {
+type OnDamage = (error: Error) => void
+
+// Tells of a damaged file, whichever method finds it. The caller gets the error all the same.
+const watched = (journal: Journal, onDamage: OnDamage): Journal => {
+  const watch = <A extends unknown[], R>(f: (...args: A) => R) => (...args: A): R => {
+    try {
+      return f(...args)
+    } catch (error) {
+      if (isDamage(error)) onDamage(error)
+      throw error
+    }
+  }
+  return {
+    append: watch(journal.append),
+    intend: watch(journal.intend),
+    complete: watch(journal.complete),
+    unfinished: watch(journal.unfinished),
+    history: watch(journal.history),
+    transaction: <T>(f: () => T): T => watch(() => journal.transaction(f))(),
+    update: watch(journal.update),
+    timeline: watch(journal.timeline),
+    unsettledPrs: watch(journal.unsettledPrs),
+    since: watch(journal.since),
+    addSpend: watch(journal.addSpend),
+    spend: watch(journal.spend),
+    onEvent: journal.onEvent,
+    close: journal.close,
+  }
+}
+
+// `now` is for tests and for an engine with its own clock. `onDamage` can be called more than once.
+export const openJournal = (path: string, now: () => number = Date.now, onDamage: OnDamage = () => {}): Journal => {
   const { db, damaged } = openFile(path, now())
   const transactions = createTransactions(db)
   const events = eventLog(db, transactions)
@@ -179,7 +209,7 @@ export const openJournal = (path: string, now: () => number = Date.now): Journal
       reason: `The journal was damaged. It is now ${damaged.movedTo}, and a new one was started.`,
       data: damaged,
     })
-  return {
+  const journal: Journal = {
     ...events,
     ...actionLog(db, transactions, events.append, now),
     ...historyStore(db, transactions),
@@ -190,4 +220,5 @@ export const openJournal = (path: string, now: () => number = Date.now): Journal
       if (db.isOpen) db.close()
     },
   }
+  return watched(journal, onDamage)
 }

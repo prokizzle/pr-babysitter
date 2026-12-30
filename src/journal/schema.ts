@@ -45,7 +45,8 @@ const TABLES = `
 
 class DamagedFile extends Error {}
 
-const isDamage = (error: unknown): error is Error =>
+/** Whether SQLite found the file itself damaged. Only a new start repairs that. */
+export const isDamage = (error: unknown): error is Error =>
   error instanceof DamagedFile ||
   (error instanceof Error &&
     'errcode' in error &&

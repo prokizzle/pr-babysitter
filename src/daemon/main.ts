@@ -7,7 +7,7 @@ import { createCommands } from './commands.js'
 import { openConfigStore } from './config-store.js'
 import { startSummaries, type Summaries } from './daily-summary.js'
 import type { AgentTarget } from './agents.js'
-import { untilTheEnd } from './endings.js'
+import { createFailing, damagedJournal, endAll, untilTheEnd } from './endings.js'
 import { createEngine } from './engine.js'
 import { takeInstance } from './instance.js'
 import { createJobs } from './jobs.js'
@@ -42,7 +42,8 @@ const serveUntilStopped = async (o: DaemonOptions, paths: Paths, handle: PluginH
   const { signal, log, onStart, clock = systemClock, startNotifier: start = startNotifier, zone = systemZone() } = o
   // What is journaled while everything opens is told too, such as a config that is wrong.
   const began = clock.now()
-  const journal = openState(paths.state, clock)
+  const { fail, failed } = createFailing()
+  const journal = openState(paths.state, clock, (error) => fail(damagedJournal(error)))
   try {
     const config = openConfigStore({ folder: paths.config, journal, clock })
     const forge = forgeClient(handle)
@@ -62,17 +63,14 @@ const serveUntilStopped = async (o: DaemonOptions, paths: Paths, handle: PluginH
         engine.start()
         summaries = startSummaries({ journal, config, engine, clock, log, zone })
         onStart?.()
-        await untilTheEnd({ signal, clock, node: o.node ?? process.execPath })
+        await untilTheEnd({ signal, clock, failed, node: o.node ?? process.execPath })
       } finally {
         await socket.close()
       }
     } finally {
       const summariesEnd = summaries?.stop()
       // The action that runs comes to its end first.
-      await engine.stop()
-      await summariesEnd
-      await notices.stop()
-      config.close()
+      await endAll(log, [() => engine.stop(), () => summariesEnd, () => notices.stop(), () => config.close()])
     }
   } finally {
     journal.close()

@@ -14,9 +14,9 @@ export const ownFolder = (folder: string): void => {
   chmodSync(folder, OWNER_ONLY)
 }
 
-export const openState = (folder: string, clock: Clock): Journal => {
+export const openState = (folder: string, clock: Clock, onDamage?: (error: Error) => void): Journal => {
   ownFolder(folder)
-  return openJournal(join(folder, 'journal.db'), clock.now)
+  return openJournal(join(folder, 'journal.db'), clock.now, onDamage)
 }
 
 // A plugin gets nothing by itself. Without the last one, git cannot use the owner's SSH keys.

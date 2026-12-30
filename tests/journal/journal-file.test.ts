@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { openJournal, type Journal } from '../../src/journal/journal.js'
+import { damageFile, fill } from '../fakes/damage.js'
 import { event, folder, FULL, journal, merge, NOW, path, reopened, REPO, setTime, tamper } from '../fakes/journal.js'
 
 describe('the file', () => {
@@ -92,5 +93,17 @@ describe('the file', () => {
     expect(() => openJournal(join(folder, 'missing', 'journal.db'))).toThrow('ENOENT')
     expect(() => openJournal(folder)).toThrow()
     expect(readdirSync(folder)).toEqual([])
+  })
+  test('that is damaged while it is open is told at once, and other errors are not', () => {
+    const heard = vi.fn()
+    const j = openJournal(path, () => NOW, heard)
+    fill(j)
+    expect(() => j.update('', 5, { runningJob: { kind: 'change', jobId: 5 as never } })).toThrow()
+    expect(heard).not.toHaveBeenCalled()
+    damageFile(path)
+    expect(() => j.since(0)).toThrow(/malformed|not a database/)
+    expect(() => j.transaction(() => j.append(event()))).toThrow()
+    expect(heard).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/malformed|not a database/) }))
+    j.close()
   })
 })
