@@ -6,7 +6,7 @@ import type { PrFacts, PrSummary, RepoProfile } from '../../src/core/facts.js'
 import type { ActResult, Forge, ForgeAction, Overview, WorkspaceRequest, WorkspaceResult } from '../../src/core/ports.js'
 import type { Clock } from '../../src/daemon/clock.js'
 import { PluginError, type PluginHandle } from '../../src/daemon/plugin-host.js'
-import { aPr, aProfile, aReview, bot, writer } from './facts.js'
+import { aComment, aPr, aProfile, aReview, bot, writer } from './facts.js'
 
 export const VIEWER = 'owner'
 
@@ -104,7 +104,17 @@ export const fakeForge = (clock: Clock) => {
     return done('auto-merge is on', at)
   }
 
-  const act = (repo: string, pr: number, action: ForgeAction): ActResult => {
+  // With the ID of the action as its marker, by which the real one also sees that it was posted before.
+  const comment = (repo: string, pr: number, markerId: string, body: string) => {
+    const { comments } = prOf(repo, pr).facts
+    const all = comments.ok ? comments.value : []
+    if (all.some((c) => c.markerId === markerId)) return
+    const mine = aComment({ id: `ours-${all.length}`, author: writer(VIEWER), body, at: clock.now(), markerId })
+    change(repo, pr, { comments: { ok: true, value: [...all, mine] } })
+    effect(`reply ${repo}#${pr}`)
+  }
+
+  const act = (repo: string, pr: number, action: ForgeAction, actionId: string): ActResult => {
     const { facts } = prOf(repo, pr)
     switch (action.type) {
       case 'merge':
@@ -126,6 +136,15 @@ export const fakeForge = (clock: Clock) => {
         effect(`resolve ${repo}#${pr}`)
         return done('the thread is resolved')
       }
+      case 'reply':
+        comment(repo, pr, actionId, action.text)
+        return done('the reply is posted')
+      case 'close':
+        if (facts.state === 'open') {
+          change(repo, pr, { state: 'closed' })
+          effect(`close ${repo}#${pr}`)
+        }
+        return done('the PR is closed')
       case 'dismiss_bot_review': {
         const reviews = facts.reviews.ok ? facts.reviews.value : []
         const isOpen = reviews.some((r) => r.id === action.reviewId && r.vote === 'changes_requested')
@@ -228,11 +247,11 @@ export const fakeForge = (clock: Clock) => {
     merged: answering('merged', ({ repo, prs }) => prs.filter((pr) => repoOf(repo).prs.get(pr)?.facts.state === 'merged')),
     readFile: answering('readFile', ({ repo, file }) => ({ text: file === '.babysit.toml' ? repoOf(repo).file : null })),
     saveLog: answering('saveLog', () => ({ bytes: 0 })),
-    act: answering('act', ({ repo, pr, action }) => {
+    act: answering('act', ({ repo, pr, action, actionId }) => {
       const [answer, ...rest] = answers
       answers = rest
       if (answer instanceof Error) throw answer
-      return answer ?? act(repo, pr, action)
+      return answer ?? act(repo, pr, action, actionId)
     }),
     workspace: answering('workspace', workspace),
   }

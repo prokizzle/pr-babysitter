@@ -10,6 +10,7 @@ import {
   type Row,
 } from './decision.js'
 import type { GateCode } from './merge-gate.js'
+import { openDecision } from './rows-calls.js'
 import { signature } from './skip-gate.js'
 import { trust } from './trust.js'
 import { changesToMake } from './work.js'
@@ -60,6 +61,8 @@ export const mustDisarm: Row = (c) => {
   // The gate does not know a request outside a thread, so the forge would merge without the change.
   const [change] = changesToMake(i)
   if (change !== undefined) return disarm(`${change.author.login} asked for a change`)
+  const open = openDecision(i)
+  if (open !== null) return disarm(open)
   const failure = gate.find((g) => !FINE_WHILE_ARMED.includes(g.code))
   return failure === undefined ? null : disarm(failure.detail)
 }

@@ -1,7 +1,7 @@
 // What the core cannot decide yet, or should never do.
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Action } from '../../src/core/actions.js'
-import { HEAD, MINUTE } from '../fakes/facts.js'
+import { MINUTE } from '../fakes/facts.js'
 import { aWorld, APP } from '../fakes/engine.js'
 
 const decided = vi.hoisted(() => ({ action: null as unknown }))
@@ -14,7 +14,6 @@ afterEach(() => { decided.action = null })
 test.each<Action>([
   { type: 'work', workId: 'w', step: 'push' },
   { type: 'job', job: { kind: 'change', problem: 'p', tier: 'mid', input: null, vendor: 'any', attempt: 1 } },
-  { type: 'ask', question: { situation: 'product_decision', subject: null, problem: 'p', text: 't', proposal: null, patchId: null, headSha: HEAD, canBeAlways: true } },
 ])('an action that nothing can carry out is reported, and not left out without a word: $type', async (action) => {
   const w = aWorld()
   w.fake.addPr(APP)

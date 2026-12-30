@@ -56,7 +56,8 @@ export const gateFailed: Row = (c) => {
   // The other failures can come from the same gap, so nobody knows yet what the PR waits for.
   const unread = failureOf(c, 'unreadable')
   if (unread !== undefined) return wait(unread.detail, unread.retryAt)
-  const person = gate.find((g) => g.waitsFor === 'person')
+  // The owner wants no answer posted to this question, so a person has to give one.
+  const person = gate.find((g) => g.waitsFor === 'person' || g.code === 'question')
   if (person !== undefined)
     return waitForPerson(person.detail, Math.min(i.now + PERSON_RETRY_AFTER, soonest?.retryAt ?? Infinity))
   // The gate gives missing checks no time to try again once they are overdue.

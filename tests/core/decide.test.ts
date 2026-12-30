@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { PrFacts, Reading } from '../../src/core/facts.js'
-import type { PrHistory } from '../../src/core/history.js'
+import type { JobKind, PrHistory } from '../../src/core/history.js'
 import type { RepoSettings } from '../../src/core/settings-schema.js'
 import {
   actionOn, aHardCall, aLastPass, aQuestion, aRefresh, aWork, aWorkspace, on, type Situation,
@@ -16,6 +16,7 @@ const DISARM = { type: 'forge', action: { type: 'disarm' } }
 const RESOLVE = { type: 'forge', action: { type: 'resolve', threadId: 'thread-1' } }
 const REFRESH = { type: 'refresh' }
 const needsAgent = { type: 'block', why: expect.stringContaining('needs an agent'), retryAt: null }
+const job = (kind: JobKind) => ({ type: 'job', job: expect.objectContaining({ kind }) })
 const waits = (waitsFor: string, retryAt: number | null = null) =>
   ({ type: 'none', outcome: 'blocked', waitsFor: expect.stringContaining(waitsFor), retryAt })
 const discards = { type: 'clean_up', discard: true, why: expect.any(String) }
@@ -189,12 +190,12 @@ describe('rows 9 and 10: questions and unpushed work', () => {
     expect(actionOn({ history: { questions: [aQuestion({ state: 'closed' }), aQuestion({ state: 'answered' })] } }))
       .toEqual(merges('now'))
   })
-  test.each(['returned', 'verified', 'reviewed'] as const)('%s work never goes on to a rebase or merge', (state) => {
-    const work = aWork({ state })
-    const facts = { behindBase: true, ...FAILED }
-    expect(on({ facts, history: { work } })).toMatchObject({ row: 10, action: needsAgent })
-    // It stops there instead of being passed over.
-    expect(on({ facts, history: { work }, rest: NO_JOBS })).toMatchObject({ row: 10, action: waits('agent', TOMORROW) })
+  test.each([['returned', 'verify'], ['verified', 'review'], ['reviewed', 'push']] as const)('%s work never goes on to a rebase or merge', (state, step) => {
+    const s = { facts: { behindBase: true, ...FAILED }, history: { work: aWork({ state }) } }
+    const action = { type: 'work', workId: 'work-1', step }
+    expect(on(s)).toMatchObject({ row: 10, action })
+    // The look at it can need an agent. It waits there instead of being passed over.
+    expect(on({ ...s, rest: NO_JOBS })).toMatchObject({ row: 10, action: state === 'verified' ? waits('agent', TOMORROW) : action })
   })
   test.each([[[]], [[aQuestion()]]])('work that needs an answer is not pushed or rebased (questions: %#)', (questions) => {
     const history = { work: aWork({ state: 'reviewed', needsAnswer: true }), questions }
@@ -206,7 +207,8 @@ describe('rows 9 and 10: questions and unpushed work', () => {
 
 describe('rows 11 and 12: hard calls', () => {
   test.each(['open', 'asked', 'blocked'] as const)('an %s hard call stops the PR', (state) =>
-    expect(on({ history: { hardCalls: [aHardCall({ state })] } })).toMatchObject({ row: 11, action: needsAgent }))
+    expect(on({ history: { hardCalls: [aHardCall({ state })] } }))
+      .toMatchObject({ row: 11, action: state === 'blocked' ? { type: 'block' } : job('decide') }))
   test.each(['applied', 'closed'] as const)('an %s one does not', (state) =>
     expect(actionOn({ history: { hardCalls: [aHardCall({ state })] } })).toEqual(merges('now')))
   test.each<[string, Situation]>([
@@ -214,7 +216,7 @@ describe('rows 11 and 12: hard calls', () => {
     ['a question by a person', saying('question')],
     ['a superseded PR', { facts: { supersededBy: 9 } }],
   ])('%s is a hard call', (_, s) => {
-    expect(on(s)).toMatchObject({ row: 12, action: needsAgent })
+    expect(on(s)).toMatchObject({ row: 12, action: job('decide') })
     expect(on({ ...s, rest: NO_JOBS })).toMatchObject({ row: 18, action: waits('agent', TOMORROW) })
   })
   test('a minor update is none, nor is a major one under all', () => {
@@ -276,17 +278,17 @@ describe('rows 15 and 16: closing what is finished', () => {
 
 describe('row 17: changes that cannot be undone', () => {
   test('come up when nothing else stops the merge', () => {
-    expect(on({ facts: MIGRATION })).toMatchObject({ row: 17, action: needsAgent })
+    expect(on({ facts: MIGRATION })).toMatchObject({ row: 17, action: { type: 'ask' } })
     expect(on({ facts: { ...MIGRATION, pending: 1 } })).toMatchObject({ row: 19 })
   })
   test('a risky place is assessed once for each patch', () => {
     const assessed = (key: string, irreversible: boolean) =>
       ({ results: new Map([[key, { kind: 'assess_irreversible' as const, output: { irreversible } }]]) })
-    expect(on({ facts: RISKY })).toMatchObject({ row: 17, action: needsAgent })
+    expect(on({ facts: RISKY })).toMatchObject({ row: 17, action: job('assess_irreversible') })
     expect(on({ facts: { ...RISKY, pending: 1 } })).toMatchObject({ row: 19 })
     expect(actionOn({ facts: RISKY, history: assessed('patch-1', false) })).toEqual(merges('now'))
-    expect(on({ facts: RISKY, history: assessed('patch-1', true) })).toMatchObject({ row: 17 })
-    expect(on({ facts: RISKY, history: assessed('patch-0', false) })).toMatchObject({ row: 17 })
+    expect(on({ facts: RISKY, history: assessed('patch-1', true) })).toMatchObject({ row: 17, action: { type: 'ask' } })
+    expect(on({ facts: RISKY, history: assessed('patch-0', false) })).toMatchObject({ row: 17, action: { type: 'job' } })
   })
   test('the owner can turn this stop off or allow the change', () => {
     const settings = withoutStop('irreversible_change')

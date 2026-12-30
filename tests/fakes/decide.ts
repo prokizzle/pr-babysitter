@@ -3,8 +3,9 @@ import type { Action } from '../../src/core/actions.js'
 import { decide, type DecideInput } from '../../src/core/decide.js'
 import type { PrFacts, RepoProfile } from '../../src/core/facts.js'
 import { toGateInput } from '../../src/core/gate-input.js'
-import { emptyHistory, type HardCall, type PrHistory, type Question, type Work } from '../../src/core/history.js'
+import { emptyHistory, type HardCall, type PrHistory, type Question, type Round, type Work } from '../../src/core/history.js'
 import type { RepoSettings } from '../../src/core/settings-schema.js'
+import { settle } from '../../src/core/settle.js'
 import { signature, type LastPass } from '../../src/core/skip-gate.js'
 import { aPr, aProfile, HEAD, NOW, someSettings } from './facts.js'
 
@@ -45,6 +46,9 @@ export const aWorkspace = (over: Partial<NonNullable<PrHistory['workspace']>> = 
 export const aRefresh = (over: Partial<NonNullable<PrHistory['refreshed']>> = {}): NonNullable<PrHistory['refreshed']> => ({
   headSha: HEAD, baseSha: aPr().baseSha, status: 'ok', detail: 'what the script said', retryAt: null, ...over,
 })
+export const aRound = (over: Partial<Round> = {}): Round => ({
+  choice: 'keep both sides', reason: 'both are used', alternatives: ['keep one'], confidence: 'high', cannotFix: false, proceed: null, verdict: null, ...over,
+})
 export const aHardCall = (over: Partial<HardCall> = {}): HardCall => ({
   id: 'call-1', subject: null, situation: 'product_decision', problem: 'comments', facts: 'facts', rounds: [], state: 'open', ...over,
 })
@@ -55,3 +59,11 @@ export const aQuestion = (over: Partial<Question> = {}): Question => ({
 export const aLastPass = (facts: Partial<PrFacts> = {}): LastPass => ({
   signature: signature(aPr(facts)), headSha: HEAD, baseBranch: 'main', outcome: 'blocked', unresolved: 0, retryAt: null,
 })
+
+// One look as the daemon does it: what is remembered is brought up to date first, and then the core decides.
+export const look = (s: Situation = {}) => {
+  const before = aHistory(s.history)
+  const settled = settle(before, aPr(s.facts), someSettings(s.settings))
+  const history = { ...before, ...settled.patch }
+  return { ...on({ ...s, history }), history, notes: settled.notes }
+}

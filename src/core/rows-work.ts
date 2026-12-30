@@ -1,18 +1,22 @@
-// Rows 8 to 14 and 17 of the table in decide.ts: what is left to do before the PR can merge.
+// Rows 8, 10, 13 and 14 of the table in decide.ts: what is left to do before the PR can merge.
 import {
   block,
   failureOf,
+  job,
   needsAgent,
   wait,
   waitForAgent,
-  waitForPerson,
   type AgentRow,
+  type Context,
   type DecideInput,
+  type Decision,
+  type PassedOver,
   type Row,
 } from './decision.js'
-import { assessedIrreversible } from './gate-input.js'
-import { touchesRiskyPlace } from './irreversible.js'
+import type { Work } from './history.js'
 import { openBotComments } from './people.js'
+import { workQuestion } from './questions.js'
+import { ask } from './rows-calls.js'
 import {
   changesToMake,
   hasConflict,
@@ -28,34 +32,22 @@ export const unreadComments: AgentRow = (c) => {
   return unread === undefined ? null : needsAgent(c, `because ${unread.detail}`)
 }
 
-// Row 9
-export const openQuestion: Row = ({ i: { history } }) => {
-  const question = history.questions.find((q) => q.state === 'open')
-  return question === undefined ? null : waitForPerson(`the owner to answer question ${question.id}`)
+const nextForWork = (c: Context, work: Work): Decision | PassedOver => {
+  const step = (name: 'verify' | 'review' | 'push', reason: string): Decision =>
+    ({ action: { type: 'work', workId: work.id, step: name }, reason })
+  if (work.state === 'returned') return step('verify', 'the change has to pass its checks')
+  // An agent can have to look at it.
+  if (work.state === 'verified') return c.i.jobs.allowed ? step('review', 'the change is looked at before it is pushed') : needsAgent(c, 'to finish its work')
+  if (work.then !== null) return job(c, work.then, 'to finish its work')
+  return work.needsAnswer ? ask(c.i, workQuestion(c.i.facts, c.i.history, work)) : step('push', 'the change is finished')
 }
 
 // Row 10. Rows 5 and 6 took pushed and dropped work. Nothing below may run while work is unpushed.
 export const unpushedWork: Row = (c) => {
-  if (c.i.history.work === null) return null
-  const next = needsAgent(c, 'to finish its work')
+  const { work } = c.i.history
+  if (work === null) return null
+  const next = nextForWork(c, work)
   return 'passedOver' in next ? waitForAgent(next) : next
-}
-
-// Row 11
-export const activeHardCall: AgentRow = (c) => {
-  const call = c.i.history.hardCalls.find((h) => h.state !== 'applied' && h.state !== 'closed')
-  return call === undefined ? null : needsAgent(c, `for a hard call: ${call.situation}`)
-}
-
-// Row 12. After row 7, a missing permission can only be the one for a major update.
-// Stage B: first a block if the owner rejected a question.
-export const newHardCall: AgentRow = (c) => {
-  const failure = failureOf(c, 'dependency_approval') ?? failureOf(c, 'question')
-  if (failure !== undefined) return needsAgent(c, `for a hard call: ${failure.detail}`)
-  const { supersededBy } = c.i.facts
-  return supersededBy === null
-    ? null
-    : needsAgent(c, `for a hard call: #${supersededBy} replaces this PR`)
 }
 
 // Row 13
@@ -91,20 +83,4 @@ export const branchWork: AgentRow = (c) => {
   if (what === null) return null
   // The work of an agent would be lost.
   return facts.canPush ? needsAgent(c, what) : block(`needs a commit ${what}, but its branch cannot be pushed to`)
-}
-
-const needsAssessment = ({ facts, settings, history, allowedIrreversible }: DecideInput): boolean =>
-  settings.alwaysStop.irreversible_change &&
-  !allowedIrreversible &&
-  facts.files.ok &&
-  touchesRiskyPlace(facts.files.value) &&
-  assessedIrreversible(facts, history) === null
-
-// Row 17. The owner is asked last, so that later fixes do not make the program ask again.
-export const irreversibleChange: AgentRow = (c) => {
-  const isLast = c.passedOver === null && c.gate.every((g) => g.code === 'irreversible')
-  if (!isLast) return null
-  const [failure] = c.gate
-  if (failure !== undefined) return needsAgent(c, `because the PR ${failure.detail}`)
-  return needsAssessment(c.i) ? needsAgent(c, 'to see whether a change can be undone') : null
 }

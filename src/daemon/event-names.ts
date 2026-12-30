@@ -7,12 +7,12 @@ const FORGE_ACTIONS = Object.keys({
 } satisfies Record<ForgeAction['type'], 0>)
 const ACTIONS: readonly string[] = [...FORGE_ACTIONS, 'refresh', 'job', 'work', 'ask', 'clean_up']
 // What a repo that is only watched would have done.
-const WOULD: readonly string[] = [...FORGE_ACTIONS, 'refresh', 'push', 'answer']
+const WOULD: readonly string[] = [...FORGE_ACTIONS, 'refresh', 'push', 'answer', 'ask']
 
 const NAMES: ReadonlySet<string> = new Set([
   'config.invalid', 'config.unknown_event', 'config.unknown_repo',
   'default_branch.green', 'default_branch.red',
-  'hard_call.decided', 'limit.reached', 'question.asked',
+  'hard_call.decided', 'limit.reached', 'question.asked', 'question.closed',
   'pr.blocked', 'pr.closed', 'pr.decided', 'pr.merged', 'pr.seen', 'pr.updated',
   'problem.over', 'program.problem', 'repo.config', 'repo.problem',
   'summary.empty', 'summary.ready',

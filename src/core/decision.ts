@@ -1,5 +1,5 @@
 // What a decision is made from, what comes out, and the words that the rows of the table share.
-import type { Action } from './actions.js'
+import type { Action, JobRequest } from './actions.js'
 import type { PrHistory } from './history.js'
 import type { GateCode, GateFailure, GateInput } from './merge-gate.js'
 import type { ForgeAction } from './ports.js'
@@ -74,6 +74,11 @@ export const waitForAgent = ({ passedOver, retryAt }: PassedOver): Decision =>
 export const needsAgent = ({ i }: Context, what: string): Decision | PassedOver =>
   i.jobs.allowed
     ? block(`needs an agent ${what}`)
+    : { passedOver: what, retryAt: i.jobs.retryAt }
+
+export const job = ({ i }: Context, request: JobRequest, what: string): Decision | PassedOver =>
+  i.jobs.allowed
+    ? { action: { type: 'job', job: request }, reason: `needs an agent ${what}` }
     : { passedOver: what, retryAt: i.jobs.retryAt }
 
 export const failureOf = ({ gate }: Context, code: GateCode): GateFailure | undefined =>

@@ -128,6 +128,9 @@ export const causeOf = (a: Action, f: PrFacts, h: PrHistory): string => {
       return canonical([a.job.attempt, sha256(canonical(a.job.input))])
     case 'clean_up':
       return h.workspace?.path ?? h.work?.id ?? ''
+    case 'ask':
+      // What closed can come back at the same commit, and is asked again then.
+      return String(h.questions.length)
     default:
       return ''
   }

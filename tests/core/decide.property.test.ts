@@ -4,11 +4,13 @@ import type { Action } from '../../src/core/actions.js'
 import { decide, type DecideInput } from '../../src/core/decide.js'
 import type { PrHistory } from '../../src/core/history.js'
 import { mergeGate } from '../../src/core/merge-gate.js'
+import { openDecision } from '../../src/core/rows-calls.js'
 import { trust } from '../../src/core/trust.js'
-import { aHardCall, aHistory, aQuestion, aRefresh, aWork, aWorkspace } from '../fakes/decide.js'
+import { aHardCall, aHistory, aQuestion, aRefresh, aRound, aWork, aWorkspace } from '../fakes/decide.js'
 import { NOW } from '../fakes/facts.js'
 import { gateInputs, SPOILERS } from '../fakes/random.js'
 
+const REFUSED = aQuestion({ state: 'answered', answer: { choice: 'reject', text: null, scope: 'once', mode: null } })
 // Mostly null, so that many random PRs get past the rows about work in progress.
 const rarely = <T>(...values: readonly T[]): fc.Arbitrary<T | null> =>
   fc.oneof({ weight: 8, arbitrary: fc.constant(null) }, { weight: 1, arbitrary: fc.constantFrom(...values) })
@@ -21,8 +23,8 @@ const history: fc.Arbitrary<PrHistory> = fc
     workspace: rarely(aWorkspace(), aWorkspace({ baseBranch: 'other' })),
     refreshed: rarely(...(['ok', 'not_rebased', 'conflicts', 'stopped'] as const).map((status) => aRefresh({ status }))),
     work: rarely(...(['returned', 'verified', 'reviewed', 'pushed', 'dropped'] as const).map((state) => aWork({ state }))),
-    hardCalls: list(aHardCall(), aHardCall({ state: 'closed' })),
-    questions: list(aQuestion(), aQuestion({ state: 'closed' })),
+    hardCalls: list(aHardCall(), aHardCall({ state: 'closed' }), aHardCall({ state: 'asked', rounds: [aRound()] }), aHardCall({ state: 'blocked' })),
+    questions: list(aQuestion(), aQuestion({ state: 'closed' }), REFUSED),
   })
   .map(aHistory)
 
@@ -49,6 +51,18 @@ const isMerge = ({ action: a }: { readonly action: Action }) => a.type === 'forg
 
 test('nothing merges when the gate has a failure', () =>
   fc.assert(fc.property(inputs, (i) => mergeGate(i).length === 0 || !isMerge(decide(i))), { numRuns: 3000 }))
+
+test('nothing merges while a decision is open or after a no', () =>
+  fc.assert(fc.property(inputs, (i) => openDecision(i) === null || !isMerge(decide(i))), { numRuns: 3000 }))
+
+test('nobody is asked twice at a time, or about what they said no to', () =>
+  fc.assert(
+    fc.property(inputs, (i) => {
+      const isStopped = i.history.questions.some((q) => q.state === 'open' || q === REFUSED)
+      return !isStopped || i.history.work !== null || decide(i).action.type !== 'ask'
+    }),
+    { numRuns: 3000 },
+  ))
 
 test('the random PRs include some that merge', async () => {
   const some = await fc.sample(inputs, { numRuns: 3000, seed: 1 })

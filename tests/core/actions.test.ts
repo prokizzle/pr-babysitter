@@ -64,6 +64,11 @@ test('different targets have different IDs', () => {
   ]
   expect(new Set(actions.map((a) => idOf(a))).size).toBe(actions.length)
 })
+test('a question that closed can be asked again at the same commit', () => {
+  const ask: Action = { type: 'ask', question: aQuestion() }
+  const cause = (questions: PrHistory['questions']) => causeOf(ask, aPr(), aHistory({ questions }))
+  expect(cause([aQuestion({ state: 'closed' })])).not.toBe(cause([]))
+})
 test('the wording is not part of the ID', () => {
   expect(idOf({ ...CLEAN_UP, why: 'the head moved' })).toBe(idOf(CLEAN_UP))
   expect(idOf({ type: 'ask', question: aQuestion({ text: 'other words', proposal: 'b' }) })).toBe(

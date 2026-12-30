@@ -1,11 +1,28 @@
 // Carries out what was decided, if a second look comes to the same decision.
-import type { Action } from '../core/actions.js'
+import type { Action, NewQuestion } from '../core/actions.js'
+import { questionFrom } from '../core/questions.js'
 import { failureLine, nameOf } from '../core/status.js'
-import { afterFailure, attempt, blocked, failuresOf, type Next } from './attempts.js'
+import { afterFailure, attempt, blocked, failuresOf, type Attempt, type Next } from './attempts.js'
 import type { RepoContext } from './context.js'
 import { actOnForge } from './forge-action.js'
 import { lookAt, type Look } from './look.js'
 import { cleanUp, refresh } from './worktree-actions.js'
+
+// The question and its notice are stored together, so none is asked without a word or announced twice.
+const askOwner = (ctx: RepoContext, { facts, history, id }: Look, asked: NewQuestion, { begin, done }: Attempt): Next => {
+  const { journal, clock, clone: { repo } } = ctx
+  const question = questionFrom(id, asked)
+  const patch = { questions: [...history.questions, question] }
+  const stop = begin({ question }, {}, patch)
+  if (stop !== null) return stop
+  journal.transaction(() => {
+    done(question.id, patch)
+    const { situation, problem } = question
+    const data = { id: question.id, situation, problem }
+    journal.append({ at: clock.now(), repo, pr: facts.number, type: 'question.asked', actionId: id, reason: question.text, data })
+  })
+  return 'again'
+}
 
 const carryOut = (ctx: RepoContext, look: Look, failures: ReturnType<typeof failuresOf>): Promise<Next> => {
   const { action } = look.decision
@@ -17,10 +34,11 @@ const carryOut = (ctx: RepoContext, look: Look, failures: ReturnType<typeof fail
       return refresh(ctx, look, steps)
     case 'clean_up':
       return cleanUp(ctx, look, action, steps)
-    // Stage B: agents and questions each get their place here.
+    case 'ask':
+      return Promise.resolve(askOwner(ctx, look, action.question, steps))
+    // Stage B: agents get their place here.
     case 'job':
     case 'work':
-    case 'ask':
     default:
       throw new Error(`Nothing here can carry out an action of the type ${action.type}`)
   }
@@ -29,12 +47,11 @@ const carryOut = (ctx: RepoContext, look: Look, failures: ReturnType<typeof fail
 // A step of finished work has its own name: 'push' or 'answer'.
 const stepOf = (action: Action): string => (action.type === 'work' ? action.step : nameOf(action))
 
-// Everything that others would see. A new type of action counts as that until somebody says otherwise.
+// Everything that the owner or others would see. A new type of action counts as that until somebody says otherwise.
 const isSeenByOthers = (action: Action): boolean => {
   switch (action.type) {
     case 'clean_up':
     case 'job':
-    case 'ask':
       return false
     case 'work':
       return action.step === 'push' || action.step === 'answer'

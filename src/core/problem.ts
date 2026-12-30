@@ -1,0 +1,70 @@
+// The names of the problems that work, attempts, hard calls and questions are about, and whether one is over.
+import { z } from 'zod'
+import type { PrFacts } from './facts.js'
+import { canonical, sha256 } from './hash.js'
+import type { PrHistory } from './history.js'
+import { openBotComments, openChanges, unreadComments, type Known } from './people.js'
+
+export const ATTEMPTS_PER_ROUND = 2
+
+// The error can hold anything, so only its hash is in the name. A new error is a new problem.
+export const ciProblem = (check: string, error: string): string => JSON.stringify(['ci', check, sha256(canonical(error))])
+// The commit at which git stopped.
+export const conflictProblem = (stoppedAt: string): string => JSON.stringify(['conflict', stoppedAt])
+export const commentsProblem = (ids: readonly string[]): string => JSON.stringify(['comments', ...ids.toSorted()])
+
+const named = z.union([
+  z.tuple([z.literal('ci'), z.string(), z.string()]),
+  z.tuple([z.literal('conflict'), z.string()]),
+  z.tuple([z.literal('comments')], z.string()),
+])
+
+const read = (problem: string): z.output<typeof named> | null => {
+  try {
+    return named.parse(JSON.parse(problem))
+  } catch {
+    // Another kind of problem, such as a major update. The one who made it knows when it is over.
+    return null
+  }
+}
+
+const checkPasses = (name: string, { checks, failed, pending, total }: PrFacts): boolean => {
+  if (!checks.ok) return false
+  const same = checks.value.filter((c) => c.name === name)
+  if (same.length > 0) return same.every((c) => c.state === 'passed')
+  // The check has another name now, or is gone.
+  return failed === 0 && pending === 0 && total > 0
+}
+
+const commentsAreGone = (ids: readonly string[], f: PrFacts): boolean => {
+  if (!f.comments.ok || !f.threads.ok) return false
+  const resolved = new Set(f.threads.value.filter((t) => t.resolved).map((t) => t.id))
+  return !f.comments.value.some((c) => ids.includes(c.id) && !(c.threadId !== null && resolved.has(c.threadId)))
+}
+
+// Judged by the facts alone. What cannot be known counts as still there.
+export const isGone = (problem: string, f: PrFacts): boolean => {
+  const what = read(problem)
+  if (what === null) return false
+  switch (what[0]) {
+    case 'ci':
+      return checkPasses(what[1], f)
+    case 'conflict':
+      // The forge can merge what a rebase cannot, so it also has to be up to date.
+      return f.mergeable === 'yes' && !f.behindBase
+    case 'comments':
+      return commentsAreGone(what.slice(1), f)
+  }
+}
+
+// Whether the comments of this problem were settled since, for example by a later one that takes the request back.
+export const isTakenBack = (problem: string, f: PrFacts, k: Known): boolean => {
+  const what = read(problem)
+  if (what?.[0] !== 'comments' || !f.comments.ok || !f.threads.ok) return false
+  const { act, listOnly } = openChanges(f, k)
+  const open = [...act, ...listOnly, ...openBotComments(f, k), ...unreadComments(f, k)].map((c) => c.id)
+  return !what.slice(1).some((id) => open.includes(id))
+}
+
+export const attemptsAt = (h: PrHistory, problem: string): number => h.attempts.get(problem) ?? 0
+export const hasAttemptsLeft = (h: PrHistory, problem: string): boolean => attemptsAt(h, problem) < ATTEMPTS_PER_ROUND

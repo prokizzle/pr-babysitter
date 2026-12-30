@@ -1,7 +1,11 @@
 // The program is killed right after any step that it journals or that the forge carries out. A new one starts on
 // the same journal and forge. Whatever the step was, everything happens exactly once.
 import { expect, test } from 'vitest'
+import { questionSubject } from '../../src/core/hard-calls.js'
+import type { Answer } from '../../src/core/history.js'
+import { withAnswer } from '../../src/core/questions.js'
 import type { Journal } from '../../src/journal/journal.js'
+import { aHardCall, aRound } from '../fakes/decide.js'
 import { aBotReview, VIEWER } from '../fakes/forge.js'
 import { aComment, aReading, MINUTE, NOW, read, writer } from '../fakes/facts.js'
 import { aWorld, APP, type World } from '../fakes/engine.js'
@@ -62,6 +66,17 @@ interface Scenario {
   readonly effects: readonly string[]
 }
 
+// What the command of the owner does.
+const answerWith = (choice: Answer['choice']) => (w: World) => {
+  const h = w.journal.history(APP, 7)
+  const open = h.questions.find((q) => q.state === 'open')
+  const result = withAnswer(h, open?.id ?? '', { choice, text: null, scope: 'once', mode: null })
+  if ('refused' in result) throw new Error(result.refused)
+  w.journal.update(APP, 7, result.patch)
+  w.fake.change(APP, 7, {})
+}
+const asked = (w: World) => w.journal.since(0, ['question.asked']).map((e) => e.reason)
+
 const run = async ({ world, events }: Scenario, livesFor: number) => {
   const w = world()
   const first = mortal(w, livesFor)
@@ -111,10 +126,29 @@ const armedByProgram = (on: string, mergeQueue: boolean): Scenario => ({
   effects: [`${on} a/app#7`, 'disarm a/app#7', `${on} a/app#7`],
 })
 
+// The owner has to allow the answer to a question, and a change that cannot be undone. An agent chose the answer before.
+const asking: Scenario = {
+  world: () => {
+    const w = aWorld()
+    w.fake.addPr(APP, {
+      comments: read([aComment()]),
+      files: read([{ path: 'db/migrations/1.sql', status: 'added', patch: '@@ -0,0 +1 @@\n+DROP TABLE users;' }]),
+    })
+    const call = { situation: 'question_from_person', subject: questionSubject('issue-1', 'v1'), problem: 'question' } as const
+    w.journal.update(APP, 7, {
+      readings: [aReading({ kind: 'question' })], hardCalls: [aHardCall({ ...call, rounds: [aRound({ choice: 'Both.' })] })],
+    })
+    return w
+  },
+  events: [answerWith('approve'), answerWith('approve')],
+  effects: ['reply a/app#7', 'merge a/app#7'],
+}
+
 test.each<[string, Scenario, number]>([
   ['armed by its owner', armedByOwner, 15],
   ['armed by the program', armedByProgram('arm', false), 12],
   ['queued by the program', armedByProgram('queue', true), 12],
+  ['asking its owner', asking, 10],
 ])('a kill after any step repeats nothing and leaves nothing out: %s', async (_, scenario, fewest) => {
   const { w, steps } = await run(scenario, Infinity)
   const pushes = scenario.effects.filter((e) => e.startsWith('push '))
@@ -124,6 +158,7 @@ test.each<[string, Scenario, number]>([
     const { w: after } = await run(scenario, killedAfter)
     expect(after.fake.effects(), `killed after step ${killedAfter}`).toEqual(scenario.effects)
     expect(after.types().filter((t) => t === 'pr.updated'), `killed after step ${killedAfter}`).toHaveLength(pushes.length)
+    expect(asked(after), `killed after step ${killedAfter}`).toEqual(asked(w))
     expect(after.worktrees(), `killed after step ${killedAfter}`).toEqual([])
     expect(after.journal.unfinished().filter((e) => e.type === 'disarm'), `killed after step ${killedAfter}`).toEqual([])
   }

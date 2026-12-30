@@ -4,6 +4,7 @@ import { decide } from '../core/decide.js'
 import type { PrFacts } from '../core/facts.js'
 import { toGateInput } from '../core/gate-input.js'
 import type { PrHistory } from '../core/history.js'
+import { settle } from '../core/settle.js'
 import { asked, type RepoContext } from './context.js'
 
 export interface Look {
@@ -60,8 +61,12 @@ const newsIn = (ctx: RepoContext, before: PrHistory, facts: PrFacts): Partial<Pr
 // In one transaction, so that no disarm ends without being remembered.
 const noteNews = (ctx: RepoContext, facts: PrFacts): PrHistory =>
   ctx.journal.transaction(() => {
-    const before = ctx.journal.history(ctx.clone.repo, facts.number)
-    return remember(ctx, facts.number, newsIn(ctx, before, facts))
+    const { repo } = ctx.clone
+    const before = ctx.journal.history(repo, facts.number)
+    const { patch, notes } = settle(before, facts, ctx.current().settings)
+    for (const note of notes)
+      ctx.journal.append({ at: ctx.clock.now(), repo, pr: facts.number, actionId: null, ...note })
+    return remember(ctx, facts.number, { ...newsIn(ctx, before, facts), ...patch })
   })
 
 export const lookAt = async (ctx: RepoContext, pr: number, path: 'fast' | 'full'): Promise<Look> => {

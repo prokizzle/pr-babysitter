@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest'
 import type { PrFacts } from '../../src/core/facts.js'
-import { assessmentKey, openHeadsOf, toGateInput } from '../../src/core/gate-input.js'
-import type { PrHistory } from '../../src/core/history.js'
-import { aHistory } from '../fakes/decide.js'
+import { assessmentKey, assessmentReason, openHeadsOf, toGateInput } from '../../src/core/gate-input.js'
+import { majorSubject } from '../../src/core/hard-calls.js'
+import type { Answer, HardCall, PrHistory } from '../../src/core/history.js'
+import { aHardCall, aHistory, aQuestion, aRound } from '../fakes/decide.js'
 import { aPr, aProfile, aReading, HEAD, MINUTE, NOW, OLD_HEAD, read, someSettings, unreadable } from '../fakes/facts.js'
 
 const REPO = { profile: aProfile(), openHeads: new Map([['parent', 3]]), mergedPrs: new Set([4]) }
@@ -57,6 +58,29 @@ test('a change is irreversible if the assessment of this patch says so', () => {
   expect(says(HEAD, { irreversible: true, reason: 'purges' }, { patchId: null })).toBe(true)
   expect(says('patch-1', 'yes')).toBe(false)
   expect(input({ files }, assessed('patch-1', { irreversible: true }, 'review_change')).irreversible).toBe(false)
+})
+test('the reason of the assessment is kept, if there is one', () => {
+  const reason = (output: unknown) => assessmentReason(aPr(), aHistory(assessed('patch-1', output)))
+  expect(reason({ irreversible: true, reason: 'purges' })).toBe('purges')
+  expect(reason({ irreversible: true })).toBe('')
+  expect(assessmentReason(aPr(), aHistory())).toBe('')
+})
+test('an approval counts for this patch, and one for a major update for this set of changes', () => {
+  const answer = (choice: Answer['choice']) => ({ choice, text: 'x', scope: 'once', mode: null }) as const
+  const subject = majorSubject(aPr())
+  const irreversible = (choice: Answer['choice'], facts: Partial<PrFacts> = {}) =>
+    input(facts, { questions: [aQuestion({ situation: 'irreversible_change', state: 'answered', answer: answer(choice) })] }).allowedIrreversible
+  expect([irreversible('approve'), irreversible('approve', { patchId: 'patch-2' }), irreversible('reject'), irreversible('instead')]).toEqual([true, false, false, false])
+  const major = (choice: Answer['choice'] | null, call: Partial<HardCall>) =>
+    input({}, {
+      questions: choice === null ? [] : [aQuestion({ situation: 'major_dependency_update', subject, state: 'answered', answer: answer(choice) })],
+      hardCalls: [aHardCall({ situation: 'major_dependency_update', subject, state: 'applied', rounds: [aRound({ proceed: true })], ...call })],
+    }).allowedMajorUpdate
+  expect([major(null, {}), major('approve', { state: 'closed' })]).toEqual([true, true])
+  expect([
+    major('reject', {}), major('instead', {}), major(null, { state: 'open' }), major(null, { subject: 'other' }), major(null, { rounds: [] }),
+    major(null, { rounds: [aRound({ proceed: false })] }), major(null, { situation: 'superseded_pr' }),
+  ]).not.toContain(true)
 })
 test('an assessment cannot overrule the patterns', () =>
   expect(input({ files: migration('DROP TABLE users;') }, assessed('patch-1', { irreversible: false })).irreversible).toBe(true))
