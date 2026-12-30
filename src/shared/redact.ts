@@ -33,7 +33,14 @@ const PATTERNS: readonly (readonly [name: string, pattern: RegExp])[] = [
   ['Anthropic key', token(String.raw`sk-ant-[\w-]{16,}`)],
   ['API key', token(String.raw`sk-(?!ant-)[\w-]{20,}`)],
   ['AWS key', token(String.raw`(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])`)],
-  ['Slack token', token(String.raw`xox[a-z]-[\w-]{10,}`)],
+  // It has no shape of its own.
+  ['AWS secret key', /(?<=\baws_secret_access_key["']?\s{0,3}[=:]\s{0,3}["']?)[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+])/gi],
+  ['Slack token', token(String.raw`(?:xox[a-z]|xapp)-[\w-]{10,}`)],
+  ['npm token', token(String.raw`npm_[A-Za-z0-9]{36,}`)],
+  ['npm login', /(?<=_authToken\s{0,3}=\s{0,3}["']?)(?=[\w.~+/=-]{0,100}\d)[\w.~+/=-]{16,}/g],
+  ['Stripe key', token(String.raw`[rs]k_live_[A-Za-z0-9]{16,}`)],
+  ['Google key', token(String.raw`AIza[\w-]{35}(?![\w-])`)],
+  ['GitLab token', token(String.raw`glpat-[\w.-]{20,}`)],
   // A short word after "Bearer" is only a token if it has a digit.
   ['bearer token', token(String.raw`Bearer\s+(?:(?=[\w.~+/=-]*\d)[\w.~+/=-]{8,}|[\w.~+/=-]{20,})`, 'gi')],
   // Without the hyphen here, a long run of false starts would take quadratic time.
@@ -41,8 +48,16 @@ const PATTERNS: readonly (readonly [name: string, pattern: RegExp])[] = [
   ['login in a URL', /(?<=:\/\/)[^\s/:@]*:[^\s/]+(?=@)/g],
 ]
 
+// A long value with letters and digits, after a name that says secret, such as `client_secret: "..."`. It can be harmless,
+// such as a value in a test, so it is only taken out, and never a reason to throw work away.
+const NAMED_VALUE = new RegExp(
+  String.raw`((?:token|secret|passw(?:or)?d|api[_-]?key|access[_-]?key|private[_-]?key)[\w-]{0,30}(?:\\?["'])?\s{0,3}(?:=>|:=|[=:])\s{0,3}(?:\\?["'])?)` +
+    String.raw`(?=[\w.~+/=-]{0,100}\d)(?=[\w.~+/=-]{0,100}[A-Za-z])[\w.~+/=-]{16,}`,
+  'gi',
+)
+
 export const redact = (text: string): string =>
-  PATTERNS.reduce((rest, [, pattern]) => rest.replace(pattern, HIDDEN), text)
+  PATTERNS.reduce((rest, [, pattern]) => rest.replace(pattern, HIDDEN), text).replace(NAMED_VALUE, `$1${HIDDEN}`)
 
 // For text that arrives line by line, where a key can go on over many lines. Remembers whether one is
 // open, so each stream needs its own. Gives null for a line that is only the rest of a key.

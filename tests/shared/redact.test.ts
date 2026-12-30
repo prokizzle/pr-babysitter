@@ -20,6 +20,12 @@ const SECRETS: readonly (readonly [name: string, secret: string])[] = [
   ['API key', join('sk', '-proj-', RANDOM)],
   ['AWS key', join('AK', 'IA', 'IOSFODNN7EXAMPLE')],
   ['Slack token', join('xo', 'xb-', '123456789012-', RANDOM)],
+  ['Slack token', join('xa', 'pp-', '1-A0123456789-', RANDOM)],
+  ['npm token', join('np', 'm_', RANDOM)],
+  ['Stripe key', join('sk', '_live_', RANDOM)],
+  ['Stripe key', join('rk', '_live_', RANDOM)],
+  ['Google key', join('AI', 'za', RANDOM.slice(0, 35))],
+  ['GitLab token', join('gl', 'pat-', RANDOM.slice(0, 20))],
   ['bearer token', join('Bear', 'er ', RANDOM)],
   ['bearer token', join('bear', 'er ', 'abc123def')],
   ['JSON web token', JWT],
@@ -83,6 +89,16 @@ describe('secrets', () => {
     expect(redact(url(':p@ss'))).toBe(url('[redacted]'))
     expect(findSecrets(url('user:pass'))).toEqual(['login in a URL'])
   })
+  // Such a value has no shape of its own, but the name before it says what it is.
+  test.each([
+    ['npm login', '//registry.example/:_auth' + 'Token=', '0f8fad5b-d9cb-469f-a165-70867728950e'],
+    ['npm login', '//registry.example/:_auth' + 'Token = "', RANDOM],
+    ['AWS secret key', 'aws_secret_' + 'access_key=', `${RANDOM}/+aB`],
+    ['AWS secret key', 'export AWS_SECRET_' + 'ACCESS_KEY="', `${RANDOM}/+aB`],
+  ])('a value is known by its name: %s after %s', (name, before, value) => {
+    expect(findSecrets(`${before}${value}\n`)).toEqual([name])
+    expect(redact(`${before}${value}\n`)).toBe(`${before}[redacted]\n`)
+  })
   test('names each kind once and never the value', () => {
     const a = join('gh', 'p_', RANDOM)
     expect(findSecrets(`${a} ${a} ${JWT}`)).toEqual(['GitHub token', 'JSON web token'])
@@ -93,7 +109,7 @@ describe('secrets', () => {
   })
   test('long hostile text takes well under a second', () => {
     const start = performance.now()
-    for (const part of ['eyJ-', 'a.', '://', 'sk-', 'gh' + 'p_', '-----BEGIN ', 'Bearer ', '[1;', '1;', '%3DeyJ-', '\x1b[1;', '\x1b(', '\x1b////0', '\\0337eyJ-'])
+    for (const part of ['eyJ-', 'a.', '://', 'sk-', 'gh' + 'p_', '-----BEGIN ', 'Bearer ', 'token=', 'token: a', 'password', 'glpat-', '[1;', '1;', '%3DeyJ-', '\x1b[1;', '\x1b(', '\x1b////0', '\\0337eyJ-'])
       redact(part.repeat(50_000))
     expect(performance.now() - start).toBeLessThan(1000)
   })
@@ -115,10 +131,28 @@ test.each([
   'git@host.example:owner/repo.git',
   'mail olga@host.example: hello',
   'ghp_ is the start of a token',
+  'npm_config_registry and npm_lifecycle_event',
+  '//registry.example/:_auth' + 'Token=${NPM_TOKEN}',
+  'aws_secret_' + 'access_key = var.key',
+  'the sk' + '_live_ keys',
   '',
 ])('leaves alone: %s', (text) => {
   expect(redact(text)).toBe(text)
   expect(findSecrets(text)).toEqual([])
+})
+
+describe('a long random value after a name that says secret', () => {
+  test.each([
+    ['API_', 'KEY=', ''], ['client_', 'secret: ', ''], ['db_pass', 'word = "', '"'], ['{"access', 'Token":"', '"}'], ["'x-api-", "key': '", "'"], ['{\\"to', 'ken\\":\\"', '\\"}'],
+  ])('is removed from logs: %s%s', (start, end, after) => {
+    const text = `${start}${end}${RANDOM}${after}`
+    expect(redact(text)).toBe(`${start}${end}[redacted]${after}`)
+    // In a change it can be the value of a test, and then all the work would be thrown away.
+    expect(findSecrets(text)).toEqual([])
+  })
+  test.each([
+    'token: string', 'password = readPasswordFromKeychain()', 'token=short1', 'the secret: nobody-knows-what-it-is', 'tokens: 1200000', 'api_key: ${{ secrets.API_KEY }}',
+  ])('leaves alone: %s', (text) => expect(redact(text)).toBe(text))
 })
 
 describe('line by line', () => {
