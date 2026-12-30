@@ -151,7 +151,9 @@ export const uninstallService = async (host: ServiceHost): Promise<{ readonly wa
 
 export interface ServiceState {
   readonly installed: ServiceProgram | 'no' | 'unreadable'
-  readonly isLoaded: boolean
+  // null: launchctl could not say it, because of `trouble`.
+  readonly isLoaded: boolean | null
+  readonly trouble: string | null
 }
 
 const installedIn = (file: string): ServiceState['installed'] => {
@@ -162,9 +164,15 @@ const installedIn = (file: string): ServiceState['installed'] => {
   }
 }
 
-/** Rejects only if launchctl does. */
-export const serviceState = async (host: ServiceHost): Promise<ServiceState> =>
-  ({ installed: installedIn(fileOf(host)), isLoaded: await isLoaded(host) })
+/** Never rejects. What the file says is there also without launchctl. */
+export const serviceState = async (host: ServiceHost): Promise<ServiceState> => {
+  const installed = installedIn(fileOf(host))
+  try {
+    return { installed, isLoaded: await isLoaded(host), trouble: null }
+  } catch (error) {
+    return { installed, isLoaded: null, trouble: error instanceof Error ? error.message : String(error) }
+  }
+}
 
 const LAUNCHCTL_LIMIT_MS = 60_000
 

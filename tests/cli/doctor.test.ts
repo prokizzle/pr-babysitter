@@ -226,7 +226,22 @@ describe('what is wrong is named with its fix, and the code is 1:', () => {
       return w.launchctl.run(args)
     }
     const doctor = () => runWith(w.home, ['doctor'], { machine: { ...w.own, launchctl }, now: w.clock.now })
-    await (await failsAlone({ ...w, doctor }, 'The service could not be checked: /bin/launchctl could not be run: ENOENT', 'Try again'))(() => { isBroken = true })
+    const what = 'Nobody knows whether the service is loaded: /bin/launchctl could not be run: ENOENT'
+    await (await failsAlone({ ...w, doctor }, what, 'Try again'))(() => { isBroken = true })
+  })
+  test('a launchctl that cannot be run hides nothing that the file of the service shows', async () => {
+    const launchctl: Machine['launchctl'] = async () => { throw new Error('/bin/launchctl could not be run: ENOENT') }
+    const w = await setUp({ programs: ['gh', 'git', 'jq'] })
+    rmSync(join(w.bin, 'main.js'))
+    const doctor = () => runWith(w.home, ['doctor'], { machine: { ...w.own, launchctl }, now: w.clock.now })
+    const { out } = await doctor()
+    expect(failures(out)).toEqual([
+      expect.stringContaining('Nobody knows whether the service is loaded'),
+      `FAIL  The service starts ${join(w.bin, 'main.js')}, which is not there`,
+      'FAIL  The service cannot find claude in its PATH',
+    ])
+    rmSync(join(w.home, 'Library/LaunchAgents/dev.babysit.daemon.plist'))
+    expect((await doctor()).out).toContain('FAIL  The service is not installed')
   })
   test('a clone in a folder that cannot be looked into', async () => {
     const w = await setUp()

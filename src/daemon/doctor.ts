@@ -46,6 +46,7 @@ export interface DoctorDeps {
   readonly now: number
   // null: the real plugins.
   readonly starters: Starters | null
+  // Never rejects.
   readonly service: () => Promise<ServiceState>
   // Asks the background program. Rejects if it does not run.
   readonly status: () => Promise<StatusView>
@@ -192,23 +193,25 @@ const repoChecks = async (forge: Forge, config: Config): Promise<readonly Check[
   return all.flat()
 }
 
-const installedChecks = ({ installed, isLoaded }: ServiceState, programs: readonly string[]): readonly Check[] => {
+const loadedCheck = ({ isLoaded, trouble }: ServiceState): Check => {
+  if (isLoaded === null) return failed(`Nobody knows whether the service is loaded: ${trouble}`, 'Try again. If that does not help, restart the Mac')
+  return isLoaded ? ok('The service is installed and loaded') : failed('The service is installed, but not loaded', INSTALL)
+}
+
+const installedChecks = (state: ServiceState, programs: readonly string[]): readonly Check[] => {
+  const { installed } = state
   if (installed === 'no') return [failed('The service is not installed, so babysit does not start at login', INSTALL)]
   if (installed === 'unreadable') return [failed('The file of the service cannot be read', REPLACE)]
   const gone = [installed.node, installed.script].filter((file) => !existsSync(file))
     .map((file) => failed(`The service starts ${file}, which is not there`, INSTALL))
   const missing = programs.filter((program) => !isOnPath(program, installed.path))
     .map((program) => failed(`The service cannot find ${program} in its PATH`, `Install ${program}. Then run: babysit install`))
-  return [isLoaded ? ok('The service is installed and loaded') : failed('The service is installed, but not loaded', INSTALL), ...gone, ...missing]
+  return [loadedCheck(state), ...gone, ...missing]
 }
 
 const serviceChecks = async (deps: DoctorDeps, programs: readonly string[]): Promise<readonly Check[]> => {
-  try {
-    const state = await deps.service()
-    return [...installedChecks(state, programs), ...(await nodeOfService(deps, state))]
-  } catch (error) {
-    return [failed(`The service could not be checked: ${reasonOf(error)}`, 'Try again. If that does not help, restart the Mac')]
-  }
+  const state = await deps.service()
+  return [...installedChecks(state, programs), ...(await nodeOfService(deps, state))]
 }
 
 const repairOf = (kind: RepoProblem['kind'] | null, repo: string, { logs, state }: Paths): string => {

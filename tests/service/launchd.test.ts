@@ -96,22 +96,22 @@ describe('uninstall', () => {
 describe('the state', () => {
   test('tells what is installed, and whether it is loaded', async () => {
     const w = world()
-    expect(await serviceState(w.host)).toEqual({ installed: 'no', isLoaded: false })
+    expect(await serviceState(w.host)).toEqual({ installed: 'no', isLoaded: false, trouble: null })
     const odd = { ...PROGRAM, node: '/a & b/<n>/"node' }
     await installService(w.host, odd)
-    expect(await serviceState(w.host)).toEqual({ installed: odd, isLoaded: true })
+    expect(await serviceState(w.host)).toEqual({ installed: odd, isLoaded: true, trouble: null })
     writeFileSync(w.file, 'something else')
-    expect(await serviceState(w.host)).toEqual({ installed: 'unreadable', isLoaded: true })
+    expect(await serviceState(w.host)).toEqual({ installed: 'unreadable', isLoaded: true, trouble: null })
   })
   test('of a file or a folder without the right to read it is unreadable, and not "no"', async () => {
     const w = world()
     await installService(w.host, PROGRAM)
     chmodSync(w.file, 0o000)
-    expect(await serviceState(w.host)).toEqual({ installed: 'unreadable', isLoaded: true })
+    expect(await serviceState(w.host)).toEqual({ installed: 'unreadable', isLoaded: true, trouble: null })
     const folder = join(w.file, '..')
     chmodSync(folder, 0o000)
     try {
-      expect(await serviceState(w.host)).toEqual({ installed: 'unreadable', isLoaded: true })
+      expect(await serviceState(w.host)).toEqual({ installed: 'unreadable', isLoaded: true, trouble: null })
     } finally {
       chmodSync(folder, 0o755)
     }
