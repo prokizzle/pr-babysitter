@@ -47,37 +47,48 @@ const mergeGlobal = (file: OwnerFile): Parsed<RepoConfig> => {
   }
 }
 
-// A table that names no one repo is refused: guessing or dropping it could loosen a rule.
-const fullName = (name: string, watched: readonly string[]): Parsed<string> => {
+const REPO_NAME = /^[^/\s]+(?:\/[^/\s]+)?$/
+
+interface Named {
+  // The full name in lower case. null: a short name that no watched repo has.
+  readonly repo: string | null
+  readonly isWatched: boolean
+}
+
+// A table that could mean two repos is refused: guessing could loosen a rule.
+const fullName = (name: string, watched: readonly string[]): Parsed<Named> => {
+  if (!REPO_NAME.test(name)) return failed([`repo.${name}: expected owner/name`])
   const wanted = name.toLowerCase()
-  if (wanted.includes('/')) return { ok: true, value: wanted }
+  if (wanted.includes('/'))
+    return { ok: true, value: { repo: wanted, isWatched: watched.some((w) => w.toLowerCase() === wanted) } }
   const found = watched.map((w) => w.toLowerCase()).filter((w) => w.split('/')[1] === wanted)
   const [only, ...others] = found
-  if (only === undefined)
-    return failed([`repo.${name}: no watched repo has this name; write it as owner/name`])
+  if (only === undefined) return { ok: true, value: { repo: null, isWatched: false } }
   if (others.length > 0)
     return failed([`repo.${name}: could be ${found.join(' or ')}; write the full name`])
-  return { ok: true, value: only }
+  return { ok: true, value: { repo: only, isWatched: true } }
 }
 
 const repoTables = (
   file: OwnerFile,
   watched: readonly string[],
-): Parsed<OwnerConfig['repos']> => {
+): Parsed<Pick<OwnerConfig, 'repos' | 'unwatched'>> => {
   const named = Object.entries(file.repo ?? {}).map(([name, table]) => ({
+    name,
     repo: fullName(name, watched),
     table,
   }))
   const errors = named.flatMap(({ repo }) => (repo.ok ? [] : repo.errors))
   const entries = named.flatMap(({ repo, table }) =>
-    repo.ok ? [[repo.value, table] as const] : [],
+    repo.ok && repo.value.repo !== null ? [[repo.value.repo, table] as const] : [],
   )
   const names = entries.map(([name]) => name)
   const twice = names
     .filter((name, i) => names.indexOf(name) !== i)
     .map((name) => `repo.${name}: two tables name this repo`)
   if (errors.length + twice.length > 0) return failed([...errors, ...twice])
-  return { ok: true, value: Object.fromEntries(entries) }
+  const unwatched = named.flatMap(({ name, repo }) => (repo.ok && !repo.value.isWatched ? [name] : []))
+  return { ok: true, value: { repos: Object.fromEntries(entries), unwatched } }
 }
 
 const globals = (file: OwnerFile): GlobalSettings => ({
@@ -111,7 +122,7 @@ export const parseOwnerConfig = (
     return failed([...(defaults.ok ? [] : defaults.errors), ...(repos.ok ? [] : repos.errors)])
   return {
     ok: true,
-    value: { defaults: defaults.value, repos: repos.value, global: globals(file.value) },
+    value: { defaults: defaults.value, ...repos.value, global: globals(file.value) },
   }
 }
 

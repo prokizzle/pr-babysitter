@@ -31,6 +31,8 @@ export interface Journal {
   // Secrets are taken out of free text and job data. An ID, SHA, version or key that holds one is refused.
   update(repo: string, pr: number, patch: Partial<PrHistory>): void
   timeline(repo: string, pr: number): readonly JournalEvent[]
+  // The PRs that were open when last seen, or that still have a worktree or work.
+  unsettledPrs(repo: string): readonly number[]
   // The time itself is included.
   since(at: number, types?: readonly string[]): readonly JournalEvent[]
   // A repo that holds a secret is refused.
@@ -54,7 +56,20 @@ const eventLog = (db: DatabaseSync, { transaction, publish }: Transactions) => {
     `SELECT ${EVENT} FROM events e
      WHERE at >= ? AND type IN (SELECT value FROM json_each(?)) ORDER BY id`,
   )
+  // An event `pr.seen` opens a PR, and `pr.merged` or `pr.closed` ends it. A damaged history says nothing here.
+  const unsettled = db.prepare(
+    `SELECT pr FROM (
+       SELECT pr, type, max(id) FROM events
+       WHERE repo = ?1 AND pr IS NOT NULL AND type IN ('pr.seen', 'pr.merged', 'pr.closed') GROUP BY pr
+     ) WHERE type = 'pr.seen'
+     UNION
+     SELECT pr FROM pr_history
+     WHERE repo = ?1 AND CASE WHEN json_valid(history)
+       THEN coalesce(history ->> '$.workspace', history ->> '$.work') IS NOT NULL ELSE 0 END
+     ORDER BY pr`,
+  )
   return {
+    unsettledPrs: (repo: string) => unsettled.all(repo).map((row) => Number(row['pr'])),
     append: (e: Omit<JournalEvent, 'id'>): JournalEvent =>
       transaction(() => {
         refuseSecret('repo', e.repo)

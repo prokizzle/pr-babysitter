@@ -1,0 +1,65 @@
+// What `status` shows, and the short sentence that it has for each PR.
+import type { Action } from './actions.js'
+import type { decide } from './decide.js'
+import type { PrFacts } from './facts.js'
+
+export interface PrLine {
+  readonly pr: number
+  readonly title: string
+  readonly line: string
+}
+
+export interface RepoStatus {
+  readonly repo: string
+  readonly mode: 'act' | 'watch-only'
+  readonly paused: boolean
+  // null: something moves.
+  readonly quietSince: number | null
+  readonly problem: string | null
+  readonly working: number
+  readonly needYou: number
+  readonly prs: readonly PrLine[]
+}
+
+export interface StatusView {
+  readonly repos: readonly RepoStatus[]
+  readonly today: {
+    readonly merged: number
+    readonly hardCalls: number
+    readonly questions: number
+    readonly usd: number
+    readonly estimated: boolean
+  }
+}
+
+type RowDecision = ReturnType<typeof decide>
+
+const conditionOf = (f: PrFacts): string => {
+  if (f.draft) return ''
+  if (f.failed > 0) return 'checks fail, '
+  if (f.mergeable === 'no') return 'conflicts, '
+  if (f.pending > 0) return 'checks run, '
+  return f.total === 0 ? 'no checks, ' : 'green, '
+}
+
+// The row that passes on the words of the merge gate, which are sentences of their own.
+const GATE_ROW = 19
+const IS_SENTENCE = /^(?:waits for|could not) /
+
+const waiting = (waitsFor: string, row: number): string => {
+  if (IS_SENTENCE.test(waitsFor)) return waitsFor
+  return row === GATE_ROW ? waitsFor.replace(/^pending: /, 'waits for checks: ') : `waits for ${waitsFor}`
+}
+
+// 'merge' or 'dismiss_bot_review', as the journal has it.
+export const nameOf = (a: Action): string => (a.type === 'forge' ? a.action.type : a.type)
+const inWords = (name: string): string => name.replaceAll('_', ' ')
+
+export const statusLine = ({ action, reason, row }: RowDecision, f: PrFacts): string => {
+  if (action.type === 'block') return `blocked: ${action.why}`
+  const what = action.type === 'none' ? waiting(action.waitsFor, row) : `${inWords(nameOf(action))}: ${reason}`
+  return `${conditionOf(f)}${what}`
+}
+
+export const failureLine = (name: string, detail: string): string =>
+  `${inWords(name)} failed and is tried again later: ${detail}`

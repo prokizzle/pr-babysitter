@@ -1,0 +1,115 @@
+// One pass over one PR: look, decide, act, and look again, until there is nothing more to do now.
+import { signature } from '../core/skip-gate.js'
+import { nameOf, statusLine } from '../core/status.js'
+import type { Next } from './attempts.js'
+import type { Ended, RepoContext } from './context.js'
+import { execute } from './executor.js'
+import { lookAt, type Look } from './look.js'
+
+const MINUTE = 60_000
+// More than any PR needs. If its state keeps changing, the next check goes on.
+const MOST_LOOKS = 25
+const OWNER_ROWS: readonly number[] = [9, 20]
+const LIFE = ['pr.seen', 'pr.merged', 'pr.closed']
+
+type Tell = (type: string, reason: string, data?: unknown) => void
+
+const teller = ({ journal, clock, clone: { repo } }: RepoContext, pr: number): Tell =>
+  (type, reason, data = null) =>
+    void journal.append({ at: clock.now(), repo, pr, type, actionId: null, reason, data })
+
+const lifeOf = ({ journal, clone: { repo } }: RepoContext, pr: number): string | undefined =>
+  journal.timeline(repo, pr).findLast((e) => LIFE.includes(e.type))?.type
+
+// Whether the journal has it as open.
+export const isNotedOpen = (ctx: RepoContext, pr: number): boolean => lifeOf(ctx, pr) === 'pr.seen'
+
+// Notes that the PR is open. false: it has merged, and the list of open PRs is behind.
+export const noteOpen = (ctx: RepoContext, pr: number): boolean => {
+  const life = lifeOf(ctx, pr)
+  if (life !== 'pr.seen' && life !== 'pr.merged') teller(ctx, pr)('pr.seen', 'the PR is open')
+  return life !== 'pr.merged'
+}
+
+// Only what is new: most passes come to the same decision as the one before.
+const noteDecision = (ctx: RepoContext, { facts, decision, id }: Look): void => {
+  const { action, reason, row } = decision
+  const last = ctx.journal.timeline(ctx.clone.repo, facts.number).findLast((e) => e.type === 'pr.decided')
+  const data = { row, action: nameOf(action), actionId: id }
+  if (last?.reason === reason && JSON.stringify(last.data) === JSON.stringify(data)) return
+  const tell = teller(ctx, facts.number)
+  tell('pr.decided', reason, data)
+  if (action.type === 'block') tell('pr.blocked', action.why)
+}
+
+const closed = (look: Look): Ended => ({
+  outcome: 'skipped', retryAt: null, line: `the PR is ${look.facts.state}`, needsOwner: false,
+})
+
+// The end of a PR. Only then is it known how an action ended that a crash interrupted.
+const noteEnd = (ctx: RepoContext, { facts: { number: pr, state } }: Look): void => {
+  if (!isNotedOpen(ctx, pr)) return
+  const { journal, clone: { repo } } = ctx
+  const type = state === 'merged' ? 'pr.merged' : 'pr.closed'
+  teller(ctx, pr)(type, `the PR is ${state}`)
+  for (const { actionId, type: name } of journal.unfinished().filter((e) => e.repo === repo && e.pr === pr))
+    if (actionId !== null && name !== 'refresh')
+      journal.complete(actionId, { ok: name === 'merge' && state === 'merged', detail: `the PR is ${state}` })
+  ctx.onEnd(pr)
+}
+
+const hasLeftovers = ({ journal, clone: { repo } }: RepoContext, { facts, history }: Look): boolean =>
+  history.workspace !== null ||
+  history.work !== null ||
+  // It can have made a worktree that nobody recorded.
+  journal.unfinished().some((e) => e.repo === repo && e.pr === facts.number && e.type === 'refresh')
+
+const endOf = ({ decision, facts }: Look): Ended | null => {
+  const { action, row } = decision
+  if (action.type !== 'none' && action.type !== 'block') return null
+  return {
+    outcome: action.type === 'block' ? 'blocked' : action.outcome,
+    retryAt: action.retryAt,
+    line: statusLine(decision, facts),
+    needsOwner: action.type === 'block' || OWNER_ROWS.includes(row),
+  }
+}
+
+const step = async (ctx: RepoContext, look: Look, path: 'fast' | 'full'): Promise<Next> => {
+  if (look.facts.state !== 'open') {
+    noteEnd(ctx, look)
+    if (!hasLeftovers(ctx, look)) return closed(look)
+    return execute(ctx, look, path)
+  }
+  noteDecision(ctx, look)
+  return endOf(look) ?? execute(ctx, look, path)
+}
+
+const record = (ctx: RepoContext, { facts }: Look, { outcome, retryAt }: Ended): void => {
+  if (outcome === null) return
+  const { threads, headSha, baseBranch } = facts
+  const unresolved = threads.ok ? threads.value.filter((t) => !t.resolved).length : -1
+  const last = { signature: signature(facts), headSha, baseBranch, outcome, unresolved, retryAt }
+  ctx.journal.update(ctx.clone.repo, facts.number, { last: ctx.isForgotten(facts.number) ? null : last })
+}
+
+const unsettled = (ctx: RepoContext): Ended => ({
+  outcome: 'updated', retryAt: ctx.clock.now() + MINUTE, line: 'keeps changing, and is looked at again', needsOwner: false,
+})
+
+// null: the program stops, and the pass did not end.
+export const passOver = async (ctx: RepoContext, pr: number, path: 'fast' | 'full'): Promise<Ended | null> => {
+  let next = path
+  for (let looks = 1; !ctx.signal.aborted; looks += 1) {
+    const look = await lookAt(ctx, pr, next)
+    const result = await step(ctx, look, next)
+    if (result === 'again' && looks < MOST_LOOKS) {
+      next = 'full'
+      continue
+    }
+    const ended = result === 'again' ? unsettled(ctx) : result
+    record(ctx, look, ended)
+    return ended
+  }
+  return null
+}

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { isMoving, nextCheck } from '../../src/core/schedule.js'
+import { isExhausted, isMoving, nextCheck, retryDelay } from '../../src/core/schedule.js'
 import { aPr, MINUTE, NOW } from '../fakes/facts.js'
 
 const PLENTY = { remaining: 4000, limit: 5000, resetsAt: NOW + 40 * MINUTE }
@@ -38,4 +38,12 @@ test('a pending check, an active job or a recent change is movement', () => {
   expect(isMoving([aPr()], true, LONG_AGO, NOW)).toBe(true)
   expect(isMoving([aPr()], false, NOW - 10 * MINUTE + 1, NOW)).toBe(true)
   expect(isMoving([aPr()], false, NOW - 10 * MINUTE, NOW)).toBe(false)
+})
+
+test('a failed action waits 1, 2, 4, up to 60 minutes', () =>
+  expect([1, 2, 3, 4, 5, 6, 7, 8, 5000].map((n) => retryDelay(n) / MINUTE)).toEqual([1, 2, 4, 8, 16, 32, 60, 60, 60]))
+test('the rate limit is exhausted under 5%, until it is reset', () => {
+  expect(isExhausted({ ...PLENTY, remaining: 249 }, NOW)).toBe(true)
+  expect(isExhausted({ ...PLENTY, remaining: 250 }, NOW)).toBe(false)
+  expect(isExhausted({ remaining: 0, limit: 5000, resetsAt: NOW }, NOW)).toBe(false)
 })

@@ -166,6 +166,8 @@ export interface OwnerConfig {
   readonly defaults: RepoConfig
   // Keyed by the full repo name in lower case.
   readonly repos: Readonly<Record<string, RepoConfig>>
+  // The names, as written, of tables that belong to no watched repo. One can be a typo.
+  readonly unwatched: readonly string[]
   readonly global: GlobalSettings
 }
 

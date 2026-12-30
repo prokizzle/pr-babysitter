@@ -264,9 +264,15 @@ describe('owner config errors', () => {
     expect(resolveSettings(config, [], null, 'a/app').settings.merge).toBe('never')
   })
 
-  test('a short name that no watched repo has is refused, not dropped', () => {
-    expect(errors(parseOwnerConfig('[repo."aap"]\nmerge = "never"', WATCHED))).toContain('aap')
+  test('a table for a repo that is not watched is named, not dropped without a word', () => {
+    expect(owner('[repo."aap"]\nmerge = "never"\n[repo."B/Other"]\nmerge = "never"\n[repo."app"]').unwatched).toEqual(['aap', 'B/Other'])
+    expect(owner('[repo."A/App"]\nmerge = "never"').unwatched).toEqual([])
+    expect(owner('').unwatched).toEqual([])
   })
+  test('a table for a repo that is added later applies to it', () =>
+    expect(resolveSettings(owner('[repo."b/app"]\nmerge = "never"'), [], null, 'b/app').settings.merge).toBe('never'))
+  test.each(['a/b/c', '/app', 'a/', 'a b', ''])('a name that no repo can have, %j, is an error', (name) =>
+    expect(errors(parseOwnerConfig(`[repo."${name}"]\nmerge = "never"`, WATCHED))).toContain('owner/name'))
 
   test('two tables for one repo are refused', () => {
     const text = '[repo."app"]\nmerge = "never"\n[repo."a/app"]\nmerge = "admin"'

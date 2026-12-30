@@ -1,0 +1,127 @@
+// The actions that need the PR's worktree: bringing its branch up to date, and cleaning up.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Action } from '../core/actions.js'
+import type { PrHistory } from '../core/history.js'
+import type { WorkspaceRequest, WorkspaceResult } from '../core/ports.js'
+import { blocked, type Attempt, type Next } from './attempts.js'
+import { asked, reasonOf, type RepoContext } from './context.js'
+import type { Look } from './look.js'
+
+type RefreshStatus = NonNullable<PrHistory['refreshed']>['status']
+
+interface Rebased {
+  readonly status: RefreshStatus
+  readonly detail: string
+}
+
+const workspace = (ctx: RepoContext, { facts }: Look, op: WorkspaceRequest['op'], expectSha = facts.headSha) =>
+  asked(ctx.forge.workspace({ ...ctx.clone, pr: facts.number, folder: ctx.folder, op, expectSha }))
+
+const update = (ctx: RepoContext, { facts }: Look, patch: Partial<PrHistory>): void =>
+  ctx.journal.update(ctx.clone.repo, facts.number, patch)
+
+const cannotRemove = (ctx: RepoContext, { facts }: Look, { path, detail }: WorkspaceResult): string => {
+  const reason = `The worktree ${path ?? 'of this PR'} could not be removed: ${detail}`
+  ctx.problems.report(`worktree ${path}`, facts.number, reason)
+  return reason
+}
+
+const keepRecord = (ctx: RepoContext, look: Look, path: string): void =>
+  update(ctx, look, {
+    workspace: {
+      path,
+      headSha: look.facts.headSha,
+      baseBranch: look.facts.baseBranch,
+      gitFile: readFileSync(join(path, '.git'), 'utf8'),
+    },
+  })
+
+const leaveTree = async (ctx: RepoContext, look: Look, headSha: string): Promise<void> => {
+  const left = await workspace(ctx, look, 'leave', headSha)
+  if (left.status === 'ok') update(ctx, look, { workspace: null })
+  else cannotRemove(ctx, look, left)
+}
+
+const push = async (ctx: RepoContext, look: Look, headSha: string): Promise<Rebased> => {
+  // Known before it happens: afterwards the push must not look like one by somebody else.
+  const { ourPushes } = ctx.journal.history(ctx.clone.repo, look.facts.number)
+  update(ctx, look, { ourPushes: new Set([...ourPushes, headSha]) })
+  const { status, detail } = await workspace(ctx, look, 'push')
+  if (status !== 'ok') return { status: 'stopped', detail }
+  await leaveTree(ctx, look, headSha)
+  return { status, detail }
+}
+
+const rebase = async (ctx: RepoContext, look: Look): Promise<Rebased> => {
+  // No work is under way here, so what an earlier try left behind is of no use, and the script would stop at it.
+  const old = await workspace(ctx, look, 'discard')
+  if (old.status !== 'ok') return { status: 'stopped', detail: cannotRemove(ctx, look, old) }
+  update(ctx, look, { workspace: null })
+  const started = await workspace(ctx, look, 'start')
+  if (started.status !== 'ok' || started.path === null) return { status: 'stopped', detail: started.detail }
+  keepRecord(ctx, look, started.path)
+  const { status, headSha, detail } = await workspace(ctx, look, 'rebase')
+  if (status === 'ok' && headSha !== null) return push(ctx, look, headSha)
+  if (status === 'not_rebased') await leaveTree(ctx, look, look.facts.headSha)
+  return { status: status === 'ok' ? 'stopped' : status, detail }
+}
+
+export const refresh = async (ctx: RepoContext, look: Look, { begin, done, failed }: Attempt): Promise<Next> => {
+  const { headSha, baseSha } = look.facts
+  const stop = begin({ baseSha })
+  if (stop !== null) return stop
+  let result: Rebased
+  try {
+    result = await rebase(ctx, look)
+  } catch (error) {
+    return failed(reasonOf(error))
+  }
+  const { status, detail } = result
+  const refreshed = { headSha, baseSha, status, detail, retryAt: null }
+  if (status === 'ok') {
+    done(detail, { refreshed })
+    // The forge has to see the new head first, and starts the checks again.
+    return { ...blocked('was brought up to date, waits for its new checks', null), outcome: 'updated' }
+  }
+  if (status !== 'stopped') {
+    // It counts as failed, so that it can run again at this head and base after its result is gone.
+    failed(detail, { refreshed }, false)
+    return 'again'
+  }
+  const { retryAt } = failed(detail)
+  update(ctx, look, { refreshed: { ...refreshed, retryAt } })
+  return 'again'
+}
+
+// A refresh that a crash interrupted has nothing left to go on with.
+const endLostRefresh = ({ journal, clone: { repo } }: RepoContext, { facts }: Look): void => {
+  for (const { actionId, ...e } of journal.unfinished())
+    if (actionId !== null && e.repo === repo && e.pr === facts.number && e.type === 'refresh')
+      journal.complete(actionId, { ok: false, detail: 'its worktree is gone' })
+}
+
+export const cleanUp = async (
+  ctx: RepoContext,
+  look: Look,
+  { discard, why }: Extract<Action, { type: 'clean_up' }>,
+  { begin, done, failed }: Attempt,
+): Promise<Next> => {
+  const { workspace: tree, work } = look.history
+  const stop = begin({
+    why, path: tree?.path ?? null, treeSha: tree?.headSha ?? null, work: work === null ? null : { id: work.id, state: work.state },
+  })
+  if (stop !== null) return stop
+  let left: WorkspaceResult
+  try {
+    left = await workspace(ctx, look, discard ? 'discard' : 'leave')
+  } catch (error) {
+    return failed(reasonOf(error))
+  }
+  if (left.status !== 'ok') return failed(cannotRemove(ctx, look, left))
+  ctx.journal.transaction(() => {
+    done(left.detail, { workspace: null, work: null, refreshed: null })
+    endLostRefresh(ctx, look)
+  })
+  return 'again'
+}
