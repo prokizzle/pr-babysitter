@@ -167,6 +167,11 @@ export const gitForge = (fake: FakeForge, repo: string, clone: string, ci: () =>
       elsewhere('refs/heads/main', files, message)
       for (const pr of prs) await show(pr, null)
     },
+    // Somebody takes the last commit of main away again.
+    mainLosesLast: async (prs: readonly number[]): Promise<void> => {
+      git('update-ref', 'refs/heads/main', git('rev-parse', 'main~1'))
+      for (const pr of prs) await show(pr, null)
+    },
     // The jobs that were started again come to their end.
     finishRerun: (pr: number): void => {
       const { checks, headSha } = fake.factsOf(repo, pr)
