@@ -71,6 +71,7 @@ describe('what the agent may do', () => {
     const [run] = runs(w)
     expect(run?.denyRead).toEqual(expect.arrayContaining([...credentialPathsIn(homedir())]))
     expect(run?.extraWritable).toEqual(['/caches/pnpm'])
+    expect(run?.denyRead).toContain('/closed/by/owner')
     if (run === undefined) throw new Error('no run')
     expect(vi.mocked(endJob).mock.calls[0]?.[0]).toEqual({ open: join(markOf(run), 'open'), closed: join(markOf(run), 'closed') })
     expect(markOf(run).startsWith(w.w.tree)).toBe(false)

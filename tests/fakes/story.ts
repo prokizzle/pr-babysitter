@@ -1,6 +1,7 @@
 // The life of one PR, told in short steps: what people write and push, what the CI says, what the agents return. The
 // program under it is the real one with a real clone. Only the forge and the agents are fake.
 import { writeFileSync, mkdirSync, rmSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as really } from 'node:timers/promises'
 import { vi } from 'vitest'
@@ -10,6 +11,7 @@ import type { AgentRun, Forge, ForgeAction } from '../../src/core/ports.js'
 import { answer as answerCommand, questions as questionsCommand } from '../../src/daemon/answers.js'
 import type { Engine } from '../../src/daemon/engine.js'
 import { createJobs } from '../../src/daemon/jobs.js'
+import { sandboxFolders } from '../../src/daemon/package-caches.js'
 import type { Journal } from '../../src/journal/journal.js'
 import { answered, fakeAgents, kindOf, type Answer } from './agent.js'
 import { aWorld, APP, type World } from './engine.js'
@@ -169,11 +171,12 @@ export const aStory = async (o: StoryOptions = {}) => {
   agents.usually('read_comments', readings)
   const start = async (over: Life & { readonly forge?: Forge } = {}) => {
     const j = over.journal ?? journal
+    const folders = () => sandboxFolders(homedir(), w.config.current().owner.global.sandbox)
     const jobs = createJobs({
       forge: { saveLog: fake.forge.saveLog }, journal: j, clock: time.clock, log: () => {}, zone: 'UTC', global: () => w.config.current().owner.global,
-      extraWritable: [], start: (target) => agents.start(target),
+      folders, start: (target) => agents.start(target),
     })
-    engine = await w.start({ forge: over.forge ?? forge, journal: j, agents: { jobs, extraWritable: [] } })
+    engine = await w.start({ forge: over.forge ?? forge, journal: j, agents: { jobs, folders } })
     return engine
   }
   // A program that was killed cannot say it.

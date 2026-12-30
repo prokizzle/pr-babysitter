@@ -96,6 +96,7 @@ const globals = (file: OwnerFile): GlobalSettings => ({
   jobsPerRepo: file.jobs?.per_repo ?? 1,
   summaryAt: file.summary?.at ?? '09:00',
   worktreesDir: file.worktrees?.dir ?? null,
+  sandbox: { caches: file.sandbox?.caches ?? [], closed: file.sandbox?.closed ?? [] },
   agents: (file.agent ?? []).map(({ name, use, models, prices }) => ({
     name,
     use: use ?? null,

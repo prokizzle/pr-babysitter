@@ -34,6 +34,13 @@ const amount = z.number().nonnegative()
 const count = z.int().nonnegative()
 const slots = z.int().positive()
 const mode = z.enum(MODES)
+// Agents would take these characters for a pattern, and open or close something else.
+const folders = z
+  .array(z.string().regex(
+    /^~?(?:\/(?!\.{1,2}(?:\/|$))[^/*?[\](){}!\\\p{Cc}]+)+$/u,
+    'expected the path of a file or folder that begins with ~/ or /, without . or .. as a part, and without any of * ? [ ] ( ) { } ! \\',
+  ))
+  .readonly()
 const command = z.array(text).min(1).readonly()
 
 const situations = z.partialRecord(z.enum(SITUATIONS), mode).readonly()
@@ -76,6 +83,7 @@ export const ownerFile = z.strictObject({
   summary: z
     .strictObject({ at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM').optional() })
     .optional(),
+  sandbox: z.strictObject({ caches: folders.optional(), closed: folders.optional() }).optional(),
   worktrees: z.strictObject({ dir: text.optional() }).optional(),
   agent: z
     .array(
@@ -152,6 +160,13 @@ export interface GlobalSettings {
   readonly summaryAt: string
   // null: the daemon uses its own default folder.
   readonly worktreesDir: string | null
+  // For jobs that run code of a PR, besides those that the program knows. Each path begins with `~/` or `/`.
+  readonly sandbox: {
+    // Folders that they may write to.
+    readonly caches: readonly string[]
+    // Files and folders that they must not read.
+    readonly closed: readonly string[]
+  }
   readonly agents: readonly {
     readonly name: string
     // null: the agent's own default.

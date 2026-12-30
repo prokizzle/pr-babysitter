@@ -60,7 +60,7 @@ const outcomeOf = ({ deps: { clock, zone }, choice }: AttemptDeps, job: JobToRun
 const workOf = ({ deps }: AttemptDeps, job: JobToRun, { cwd, candidates, limitUsd, folder, worktree }: Place): Work => ({
   cwd, candidates, limitUsd, request: job.request, facts: job.facts, known: job.known, diff: job.diff, before: job.before, mark: markIn(folder),
   log: job.request.kind === 'diagnose_ci' ? logIn(folder) : null, isSandboxed: job.settings.sandbox,
-  extraWritable: deps.extraWritable, denyWrite: worktree === null ? [] : [sharedGitOf(worktree)], signal: job.signal,
+  folders: deps.folders(), denyWrite: worktree === null ? [] : [sharedGitOf(worktree)], signal: job.signal,
 })
 
 const idOf = (job: JobToRun): JobId => ({ id: job.id, repo: job.clone.repo, pr: job.facts.number })

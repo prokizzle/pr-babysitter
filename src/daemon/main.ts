@@ -12,7 +12,7 @@ import { takeInstance } from './instance.js'
 import { createJobs } from './jobs.js'
 import { startNotices } from './notices.js'
 import { startNotifier, type StartNotifier } from './notifiers.js'
-import { packageCachesIn } from './package-caches.js'
+import { sandboxFolders } from './package-caches.js'
 import { forgeClient } from './plugin-clients.js'
 import { type Log, type PluginHandle } from './plugin-host.js'
 import { openSocket } from './socket.js'
@@ -49,13 +49,13 @@ const serveUntilStopped = async (o: DaemonOptions, paths: Paths, handle: PluginH
   try {
     const config = openConfigStore({ folder: paths.config, journal, clock })
     const forge = forgeClient(handle)
-    const extraWritable = packageCachesIn(homedir())
+    const folders = () => sandboxFolders(homedir(), config.current().owner.global.sandbox)
     // One for the program, because it knows all jobs that run.
     const jobs = createJobs({
-      forge, journal, clock, log, zone, extraWritable, global: () => config.current().owner.global,
+      forge, journal, clock, log, zone, folders, global: () => config.current().owner.global,
       ...(o.startAgent === undefined ? {} : { start: o.startAgent }),
     })
-    const engine = createEngine({ forge, journal, config, clock, log, zone, agents: { jobs, extraWritable } })
+    const engine = createEngine({ forge, journal, config, clock, log, zone, agents: { jobs, folders } })
     const notices = startNotices({ journal, config, clock, log, zone, startNotifier: start }, began)
     let summaries: Summaries | null = null
     try {

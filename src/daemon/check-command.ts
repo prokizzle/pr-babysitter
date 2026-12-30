@@ -28,6 +28,8 @@ export interface CheckOptions {
   readonly sandbox: boolean
   // Folders of package caches. A login inside one stays closed.
   readonly extraWritable: readonly string[]
+  // What the owner closed besides the known logins.
+  readonly closed?: readonly string[]
   readonly limitMs: number
   // Ends it early.
   readonly signal?: AbortSignal
@@ -54,10 +56,10 @@ const environment = ({ temporary, zsh }: Folders): Readonly<Record<string, strin
   ZDOTDIR: zsh,
 })
 
-const commandLine = ({ command, cwd, sandbox, extraWritable }: CheckOptions, { temporary, mark }: Folders): readonly [string, readonly string[]] => {
+const commandLine = ({ command, cwd, sandbox, extraWritable, closed = [] }: CheckOptions, { temporary, mark }: Folders): readonly [string, readonly string[]] => {
   const shell = ['/bin/sh', '-c', command] as const
   if (!sandbox) return [shell[0], shell.slice(1)]
-  const profile = seatbeltProfile({ writable: [cwd, temporary, ...extraWritable], denyRead: [...credentialPathsIn(homedir()), mark.closed] })
+  const profile = seatbeltProfile({ writable: [cwd, temporary, ...extraWritable], denyRead: [...credentialPathsIn(homedir()), ...closed, mark.closed] })
   return ['/usr/bin/sandbox-exec', ['-p', profile, ...shell]]
 }
 

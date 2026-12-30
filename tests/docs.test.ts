@@ -8,12 +8,14 @@ import { parseRepoConfig } from '../src/core/repo-config.js'
 import { parseOwnerConfig, resolveSettings } from '../src/core/settings.js'
 import { ownerFile, rulesFile, SITUATIONS, STOP_ITEMS } from '../src/core/settings-schema.js'
 import { BUILT_IN_AGENTS } from '../src/daemon/built-in.js'
+import { CACHES_IN_HOME } from '../src/daemon/package-caches.js'
 import { parseConfig } from '../src/daemon/config-files.js'
 import { isEventName } from '../src/daemon/event-names.js'
 import { nameFor } from '../src/daemon/notice-rules.js'
 import { targetsOf } from '../src/daemon/notifiers.js'
 import { worktreesFolder } from '../src/daemon/state.js'
 import { buildClaudeArgs } from '../src/plugins/claude/command-line.js'
+import { CLOSED_IN_HOME } from '../src/sandbox/credential-paths.js'
 import { on } from './fakes/decide.js'
 import { aComment, HEAD, NOW, read, writer } from './fakes/facts.js'
 import { aMachine } from './fakes/machine.js'
@@ -53,6 +55,7 @@ const DEFAULTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   '[jobs]': { total: toml(global.jobsTotal), per_repo: toml(global.jobsPerRepo) },
   '[summary]': { at: toml(global.summaryAt) },
   '[worktrees]': { dir: toml('~/worktrees') },
+  '[sandbox]': { caches: NONE, closed: NONE },
   '[[agent]]': {
     name: REQUIRED,
     use: `${toml(BUILT_IN_AGENTS['claude'] ?? '')} for claude, ${toml(BUILT_IN_AGENTS['codex'] ?? '')} for codex, ${REQUIRED} for a plugin`,
@@ -115,6 +118,13 @@ describe('the settings', () => {
   })
   test('the folder for worktrees is the one that is used', () => {
     expect(worktreesFolder(null, 'octo/app')).toBe(worktreesFolder('~/worktrees', 'octo/app'))
+  })
+  test('the folders that are always open or closed in the sandbox are listed', () => {
+    const [, section = ''] = /^### `\[sandbox\]`$([\s\S]*?)(?=^## )/m.exec(textOf('docs/settings.md')) ?? []
+    const [caches = '', closed = ''] = section.split('**Always closed**')
+    const listed = (text: string) => [...text.matchAll(/`~\/([^`]+)`/g)].map(([, path = '']) => path)
+    expect(listed(closed)).toEqual(CLOSED_IN_HOME)
+    expect(listed(caches).filter((p) => CACHES_IN_HOME.some((c) => c === p))).toEqual(CACHES_IN_HOME)
   })
   test('each event that is named exists, and the ones by default are those', () => {
     const [, list = ''] = /^## The events$([\s\S]*?)(?=^## )/m.exec(textOf('docs/settings.md')) ?? []

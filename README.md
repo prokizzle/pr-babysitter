@@ -159,11 +159,11 @@ A question says what is at stake, and what each answer would do. In a script, gi
 
 Agents and your check command run code from PRs on your Mac. A sandbox limits them. It does not make them harmless:
 
-- **They can write to the package caches in your home folder**, such as those of pnpm, npm, pip, Cargo, Go and Gradle.
+- **They can write to the package caches in your home folder**, such as those of pnpm, npm, Bun, pip, uv, Cargo, Go and Gradle.
   Without that, no package could be installed. So code in a PR could spoil a cache that your other projects use too.
 - They can use the network, reach services on your Mac such as a local database, and read files that are not known as
-  logins. The known ones are closed: SSH keys, the keychain, the files of `gh`, npm, AWS and Docker, and the startup files of
-  your shell.
+  logins. The known ones are closed: SSH keys, the keychain, the files of `gh`, npm, Docker, Kubernetes and the large clouds, the
+  startup files of your shell, and [more](docs/settings.md#sandbox). Close other files with logins there too.
 - **Codex is off by default.** Its sandbox does not stop it from reading the environment of your other running programs, and
   so the tokens in it. That is also true for jobs in which Codex only reads. [What the values of `use`
   mean](docs/settings.md#agents).

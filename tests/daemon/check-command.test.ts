@@ -109,6 +109,21 @@ describe('the sandbox', () => {
     expect(inside.passed).toBe(false)
     expect(inside.tail).not.toContain(DECOY)
   })
+  test.each([
+    '.config/gcloud/application_default_credentials.json', '.azure/msal_token_cache.json', '.kube/config', '.pypirc', '.cargo/credentials.toml',
+    '.config/git/credentials', '.yarnrc.yml', '.gem/credentials', '.terraform.d/credentials.tfrc.json', '.supabase/access-token',
+    'Library/Application Support/com.vercel.cli/auth.json', '.config/configstore/firebase-tools.json',
+  ])('the login of a well-known tool is closed: %s', async (name) => {
+    const w = world()
+    const inside = await w.check(`cat '${w.decoy(name)}'`)
+    expect(inside).toMatchObject({ passed: false, tail: expect.stringContaining('not permitted') })
+  })
+  test('what the owner closed is closed too', async () => {
+    const w = world()
+    const [file, open] = [w.decoy('.config/acme/token'), w.decoy('.config/other')]
+    expect(await w.check(`cat '${file}'`, { closed: [dirname(file)] })).toMatchObject({ passed: false, tail: expect.stringContaining('not permitted') })
+    expect(await w.check(`cat '${open}'`, { closed: [dirname(file)] })).toMatchObject({ passed: true })
+  })
   test('a login that is a link into another folder is closed there too', async () => {
     const w = world()
     const target = w.decoy('dotfiles/npmrc')

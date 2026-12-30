@@ -251,7 +251,11 @@ test('the credential paths are absolute and name the known stores', () => {
   expect(CREDENTIAL_PATHS).toEqual(
     [
       '.ssh', '.config/gh', 'Library/Keychains', '.aws', '.netrc', '.npmrc', '.docker/config.json', '.gnupg',
-      '.git-credentials', '.codex/auth.json', '.claude/.credentials.json', '.config/babysit',
+      '.git-credentials', '.codex/auth.json', '.claude/.credentials.json', '.config/git/credentials',
+      '.config/gcloud', '.azure', '.kube/config', '.terraform.d', '.terraformrc', '.config/doctl', 'Library/Application Support/doctl', '.vault-token', '.pgpass',
+      'Library/Application Support/com.vercel.cli', '.config/configstore/firebase-tools.json', '.supabase/access-token', '.netlify', 'Library/Preferences/netlify',
+      '.wrangler', 'Library/Preferences/.wrangler', '.fly/config.yml', '.railway/config.json', '.config/glab-cli', 'Library/Application Support/glab-cli',
+      '.pypirc', '.cargo/credentials', '.cargo/credentials.toml', '.yarnrc.yml', '.gem/credentials', '.local/share/gem/credentials', '.config/babysit',
       '.local/state/babysit', '.zshenv', '.zprofile', '.zshrc', '.zlogin', '.bash_profile', '.bash_login', '.bashrc', '.profile', '.config/fish',
     ].map((path) => join(home, path)),
   )

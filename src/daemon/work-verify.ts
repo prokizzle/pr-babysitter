@@ -130,7 +130,7 @@ const checkAt = async (b: Bench, command: string, at: string): Promise<CheckResu
   await cleanTo(path, at)
   const tree = watchGit(ctx.journal, ctx.clone.repo, b.facts.number, b.tree)
   const result = await runCheck({
-    command, cwd: path, sandbox: ctx.current().settings.sandbox, extraWritable: ctx.crew?.extraWritable ?? [], limitMs: CHECK_LIMIT_MS,
+    command, cwd: path, sandbox: ctx.current().settings.sandbox, ...(ctx.crew?.folders() ?? { extraWritable: [] }), limitMs: CHECK_LIMIT_MS,
     signal: b.signal, onFolder: (folder) => keep(b, withOutput(b, { checkFolder: folder }).work),
   })
   keep(b, b.work)

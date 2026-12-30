@@ -20,6 +20,7 @@ import { checkAnswer, type JobOutput } from './job-answers.js'
 import { placeLog } from './job-folder.js'
 import { jsonSchemaOf } from './job-schemas.js'
 import type { OutgoingProblem } from './outgoing.js'
+import type { SandboxFolders } from './package-caches.js'
 import { agentClient } from './plugin-clients.js'
 import type { PluginHandle } from './plugin-host.js'
 import { buildPrompt } from './prompts/build.js'
@@ -42,7 +43,7 @@ export interface Work {
   readonly log: string | null
   // The owner's setting. A job that only reads always has the sandbox.
   readonly isSandboxed: boolean
-  readonly extraWritable: readonly string[]
+  readonly folders: SandboxFolders
   // The git folder of the clone, which has the git data of its worktrees too.
   readonly denyWrite: readonly string[]
   readonly limitUsd: number
@@ -100,8 +101,8 @@ const paramsFor = (w: Work, { target, limitUsd, isAgain, log }: Try) => {
     model: target.models[tier] ?? null,
     writable: !isReader,
     sandbox: !isUnsandboxed(w.request, w.isSandboxed),
-    extraWritable: isReader ? [] : w.extraWritable,
-    denyRead: [...credentialPathsIn(homedir()), w.mark.closed],
+    extraWritable: isReader ? [] : w.folders.extraWritable,
+    denyRead: [...credentialPathsIn(homedir()), ...w.folders.closed, w.mark.closed],
     denyWrite: w.denyWrite,
     limitUsd,
     limitMs: isReader ? READ_LIMIT_MS : WRITE_LIMIT_MS,

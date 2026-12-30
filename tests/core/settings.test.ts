@@ -75,6 +75,7 @@ describe('defaults', () => {
       jobsPerRepo: 1,
       summaryAt: '09:00',
       worktreesDir: null,
+      sandbox: { caches: [], closed: [] },
       agents: [],
       notify: [],
       plugins: [],
@@ -309,6 +310,9 @@ per_repo = 2
 at = "23:59"
 [worktrees]
 dir = "/w"
+[sandbox]
+caches = ["~/.cache/deno"]
+closed = ["/keys", "~/.config/acme"]
 [[agent]]
 name = "one"
 models = { cheap = "small", strong = "big" }
@@ -331,6 +335,7 @@ command = ["other-plugin"]
       jobsPerRepo: 2,
       summaryAt: '23:59',
       worktreesDir: '/w',
+      sandbox: { caches: ['~/.cache/deno'], closed: ['/keys', '~/.config/acme'] },
       agents: [
         { name: 'one', use: null, models: { cheap: 'small', strong: 'big' }, prices: { cheap: { in: 1.5, out: 2 } } },
         { name: 'two', use: 'second-opinion', models: {}, prices: {} },

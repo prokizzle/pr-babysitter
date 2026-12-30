@@ -131,7 +131,7 @@ With `"minor"` and `"all"`, the new version of a package runs on your Mac in tes
   exception is a refactor that prepares a repair: it may go on if the command failed before it, but the repair after it has to pass.
 - It may take an hour. After that it is ended, and counts as failed.
 - It runs with your user, in a sandbox, and with almost no environment. It cannot read logins, so a private registry does not work.
-- **It can write to the package caches in your home folder.** So the code of a PR could spoil a cache that your other projects use.
+- **It can write to the [package caches](#sandbox) in your home folder.** So the code of a PR could spoil a cache that your other projects use.
 - It does not run for a rebase without conflicts. The CI looks at that.
 - Your git hooks do not run on the commits and pushes of babysit. If a hook checks something that matters, put it in here.
 
@@ -156,6 +156,46 @@ authors you trust like yourself.
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `at` | `"HH:MM"` | `"09:00"` | When the daily summary comes, or as soon as the Mac is awake after that. The time zone is the one in which babysit was started. After a trip, run `babysit install` |
+
+### `[sandbox]`
+
+What code of a PR may touch, besides what babysit knows. Only your own config can say this, never a file in a repo. It is for
+jobs that run in the sandbox and for the check command, and an edit is in force for the next one.
+
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `caches` | a list of folders | none | More package caches that jobs which change code, and the check command, may write to |
+| `closed` | a list of files and folders | none | More files with logins that no job and no check command may read |
+
+```toml
+# ~/.config/babysit/config.toml
+[sandbox]
+caches = ["~/Library/Caches/deno"]
+closed = ["~/.gradle/gradle.properties", "~/.config/acme"]
+```
+
+A path begins with `~/` or `/`, and has no `..` and none of `* ? [ ] ( ) { } ! \`.
+
+**A cache that installs need and that is not open makes the check command fail**, and then good changes are thrown away. These are
+always open if they exist:
+`~/Library/pnpm/store`, `~/Library/Caches/pnpm`, `~/.npm/_cacache`, `~/Library/Caches/Yarn`, `~/Library/Caches/pip`,
+`~/.cargo/registry`, `~/.cargo/git`, `~/go/pkg/mod`, `~/Library/Caches/go-build`, `~/.gradle/caches`,
+`~/Library/Caches/org.swift.swiftpm`, `~/Library/Caches/CocoaPods`, `~/.bun/install/cache`, `~/.cache/uv`,
+`~/.yarn/berry/cache`.
+Yours is left out, without a message, if it does not exist, or if it has a closed file in it or is in a closed folder.
+
+**Always closed** are the keychain and these files and folders:
+`~/.ssh`, `~/.config/gh`, `~/Library/Keychains`, `~/.aws`, `~/.netrc`, `~/.npmrc`, `~/.docker/config.json`, `~/.gnupg`,
+`~/.git-credentials`, `~/.codex/auth.json`, `~/.claude/.credentials.json`, `~/.config/git/credentials`, `~/.config/gcloud`,
+`~/.azure`, `~/.kube/config`, `~/.terraform.d`, `~/.terraformrc`, `~/.config/doctl`, `~/Library/Application Support/doctl`,
+`~/.vault-token`, `~/.pgpass`, `~/Library/Application Support/com.vercel.cli`, `~/.config/configstore/firebase-tools.json`,
+`~/.supabase/access-token`, `~/.netlify`, `~/Library/Preferences/netlify`, `~/.wrangler`, `~/Library/Preferences/.wrangler`,
+`~/.fly/config.yml`, `~/.railway/config.json`, `~/.config/glab-cli`, `~/Library/Application Support/glab-cli`, `~/.pypirc`, `~/.cargo/credentials`,
+`~/.cargo/credentials.toml`, `~/.yarnrc.yml`, `~/.gem/credentials`, `~/.local/share/gem/credentials`, `~/.config/babysit`,
+`~/.local/state/babysit`, `~/.zshenv`, `~/.zprofile`, `~/.zshrc`, `~/.zlogin`, `~/.bash_profile`, `~/.bash_login`,
+`~/.bashrc`, `~/.profile`, `~/.config/fish`.
+Everything else in your home folder can be read, such as the settings of Maven, Gradle and pip, which can have a password in
+them. Close them here if yours do. A tool then cannot read them either.
 
 ### `[worktrees]`
 

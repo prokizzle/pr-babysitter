@@ -11,6 +11,7 @@ import type { JobOutput } from './job-answers.js'
 import type { OwnGit } from './git-data.js'
 import type { FailedWhy } from './job-run.js'
 import type { OutgoingProblem } from './outgoing.js'
+import type { SandboxFolders } from './package-caches.js'
 import type { Log, PluginHandle } from './plugin-host.js'
 
 export interface JobDeps {
@@ -21,8 +22,8 @@ export interface JobDeps {
   readonly zone: string
   // As it is now.
   global(): GlobalSettings
-  // Folders of package caches, for jobs that write.
-  readonly extraWritable: readonly string[]
+  // As they are now.
+  folders(): SandboxFolders
   readonly start?: (target: AgentTarget, log: Log) => PluginHandle
 }
 

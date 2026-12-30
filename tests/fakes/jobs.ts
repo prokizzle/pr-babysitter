@@ -48,7 +48,7 @@ export const jobsWorld = (config = '', start?: (t: AgentTarget) => PluginHandle)
         return { bytes: LOG_TEXT.length }
       },
     },
-    journal: j, clock: time.clock, log: (line) => { logged = [...logged, line] }, zone: 'UTC', global: () => globalSettings(parsed.value), extraWritable: ['/caches/pnpm'],
+    journal: j, clock: time.clock, log: (line) => { logged = [...logged, line] }, zone: 'UTC', global: () => globalSettings(parsed.value), folders: () => ({ extraWritable: ['/caches/pnpm'], closed: ['/closed/by/owner'] }),
     start: start ?? agents.start,
   })
   const job = (kind: JobKind, over: Partial<JobToRun> = {}): JobToRun => ({

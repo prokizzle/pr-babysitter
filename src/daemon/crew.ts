@@ -7,18 +7,19 @@ import type { Clock } from './clock.js'
 import { reasonOf } from './context.js'
 import { patchForLost } from './job-results.js'
 import type { Jobs } from './jobs.js'
+import type { SandboxFolders } from './package-caches.js'
 import { logSafe } from './plugin-calls.js'
 import type { Log } from './plugin-host.js'
 
 export interface Agents {
   readonly jobs: Jobs
-  // Folders of package caches, for a check command.
-  readonly extraWritable: readonly string[]
+  // For a check command, as they are now.
+  folders(): SandboxFolders
 }
 
 export interface Crew extends Pick<Background, 'taskOn' | 'start' | 'cancel' | 'stop'> {
   readonly run: Jobs['run']
-  readonly extraWritable: readonly string[]
+  readonly folders: Agents['folders']
   mayStart(repo: string, pr: number, settings: RepoSettings): DecideInput['jobs']
   // Ends what is left of jobs without a result. Nothing may touch a worktree before the first call has ended.
   recover(): Promise<void>
@@ -35,7 +36,7 @@ export interface CrewDeps {
   onNews(repo: string, pr: number): void
 }
 
-export const createCrew = ({ jobs, extraWritable }: Agents, { journal, log, global, onNews }: CrewDeps): Crew => {
+export const createCrew = ({ jobs, folders }: Agents, { journal, log, global, onNews }: CrewDeps): Crew => {
   const background = createBackground({
     onEnd: ({ repo, pr }) => onNews(repo, pr),
     onError: ({ repo, pr, kind }, error) => log(logSafe(`${repo}#${pr}: ${kind} ended with an error: ${reasonOf(error)}`)),
@@ -58,7 +59,7 @@ export const createCrew = ({ jobs, extraWritable }: Agents, { journal, log, glob
   return {
     ...background,
     run: (job) => jobs.run(job),
-    extraWritable,
+    folders,
     mayStart: (repo, pr, settings) => {
       const may = jobs.mayStart(repo, pr, settings)
       return may.allowed && isFull(repo) ? { allowed: false, retryAt: null } : may
