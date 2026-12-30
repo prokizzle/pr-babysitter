@@ -13,6 +13,13 @@ export interface PrLine {
   readonly neverRead: boolean
 }
 
+// Each needs another repair. program: something of babysit itself failed, such as its journal.
+export const REPO_PROBLEMS = ['forge', 'program', 'clone', 'rate_limit', 'repo_file'] as const
+export interface RepoProblem {
+  readonly kind: (typeof REPO_PROBLEMS)[number]
+  readonly what: string
+}
+
 export interface RepoStatus {
   readonly repo: string
   readonly mode: 'act' | 'watch-only'
@@ -20,6 +27,7 @@ export interface RepoStatus {
   // null: something moves.
   readonly quietSince: number | null
   readonly problem: string | null
+  readonly problemKind: RepoProblem['kind'] | null
   // The end of the last check that went well. null: there was none since the program began.
   readonly checkedAt: number | null
   // No check since the program began has come to its end, so `prs` can be empty or say too little.

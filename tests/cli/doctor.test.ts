@@ -1,6 +1,7 @@
 // `babysit doctor` against the whole program, with a fake forge, fake agents and a fake launchctl. No real login is read.
 import { chmodSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, test, vi } from 'vitest'
 import type { Machine } from '../../src/cli/context.js'
 import { PluginError, type PluginHandle } from '../../src/daemon/plugin-host.js'
@@ -230,6 +231,29 @@ describe('what is wrong is named with its fix, and the code is 1:', () => {
     await w.run('pause')
     await w.run('resume')
     await vi.waitFor(async () => expect((await w.doctor()).out).toContain('FAIL  a/app: The repo could not be checked: '), 5000)
+  })
+  // The words of the problem alone do not say what helps.
+  test.each<[string, string, string, (w: Awaited<ReturnType<typeof setUp>>) => void]>([
+    ['a forge that does not answer', 'The repo could not be checked: ', 'gh repo view a/app', (w) => {
+      w.fake.beforeCall(({ method }) => { if (method === 'overview') throw new Error('no answer') })
+    }],
+    ['a clone that is gone', 'The clone ', 'babysit add <its new path>', (w) => rmSync(w.clone(APP), { recursive: true })],
+    ['a rate limit that is used up', 'The rate limit of the forge', 'It goes on by itself', (w) => {
+      w.fake.setRate({ remaining: 1, limit: 5000, resetsAt: w.clock.now() + HOUR })
+    }],
+    ['a wrong file of the repo', '.babysit.toml is wrong. ', 'on the default branch', (w) => w.fake.putFile(APP, 'nonsense')],
+    ['a journal that fails', 'The repo could not be checked: ', 'space on the disk', (w) => {
+      const db = new DatabaseSync(join(w.paths.state, 'journal.db'))
+      db.exec('DROP TABLE pr_history')
+      db.close()
+    }],
+  ])('a repo with %s gets a fix that helps', async (_, what, fix, breakIt) => {
+    const w = await setUp()
+    breakIt(w)
+    await w.run('pause')
+    await w.run('resume')
+    await vi.waitFor(async () => expect((await w.doctor()).out).toContain(`FAIL  a/app: ${what}`), 5000)
+    await fails(w, `a/app: ${what}`, fix)
   })
 })
 

@@ -6,7 +6,7 @@ import type { CheckReport, Clone, Forge } from '../core/ports.js'
 import { parseRepoConfig } from '../core/repo-config.js'
 import { resolveSettings } from '../core/settings.js'
 import type { RepoConfig } from '../core/settings-schema.js'
-import type { RepoStatus, StatusView } from '../core/status.js'
+import type { RepoProblem, RepoStatus, StatusView } from '../core/status.js'
 import type { ServiceState } from '../service/launchd.js'
 import { AGENT_PROGRAMS, isOnPath, NEEDED_PROGRAMS } from '../shared/find-program.js'
 import type { Paths } from '../shared/paths.js'
@@ -191,10 +191,26 @@ const serviceChecks = async ({ service }: DoctorDeps, programs: readonly string[
   }
 }
 
-const lastCheck = ({ repo, paused, problem, checkedAt }: RepoStatus, now: number): Check => {
+const repairOf = (kind: RepoProblem['kind'] | null, repo: string, { logs, state }: Paths): string => {
+  const log = join(logs, LOG_FILE)
+  switch (kind) {
+    case 'forge':
+      return `It is tried again by itself. If the lines about GitHub are ok, check the network, and whether you can still read the repo: gh repo view ${repo}`
+    case 'clone':
+      return 'Put the folder back. Or run babysit remove with its path, and then: babysit add <its new path>'
+    case 'rate_limit':
+      return 'It goes on by itself when GitHub resets the limit, within an hour. Other programs with the same login use the same limit'
+    case 'repo_file':
+      return 'Correct the file on the default branch of the repo'
+    case 'program':
+    case null:
+      return `Check that there is space on the disk, and that you can write to ${state}. Then run: babysit install. If it stays, look at the end of ${log}`
+  }
+}
+
+const lastCheck = ({ repo, paused, problem, problemKind, checkedAt }: RepoStatus, now: number, paths: Paths): Check => {
   if (paused) return note(`${repo} is paused, so it is not checked`, `Run: babysit resume ${repo}`)
-  const fix = 'See more with: babysit status'
-  if (problem !== null) return failed(`${repo}: ${problem}`, fix)
+  if (problem !== null) return failed(`${repo}: ${problem}`, repairOf(problemKind, repo, paths))
   if (checkedAt === null) return note(`${repo}: its first check since the start has not ended yet`, 'Try again in a few minutes')
   const what = `${repo}: last checked ${Math.max(0, Math.floor((now - checkedAt) / MINUTE))} min ago`
   return now - checkedAt > OVERDUE_MS ? failed(what, 'If the Mac did not sleep until now, run: babysit install') : ok(what)
@@ -202,7 +218,7 @@ const lastCheck = ({ repo, paused, problem, checkedAt }: RepoStatus, now: number
 
 const runningChecks = async ({ status, paths, now }: DoctorDeps): Promise<readonly Check[]> => {
   try {
-    return [ok('The background program answers'), ...(await status()).repos.map((r) => lastCheck(r, now))]
+    return [ok('The background program answers'), ...(await status()).repos.map((r) => lastCheck(r, now, paths))]
   } catch (error) {
     return [failed(reasonOf(error), `Look at the end of ${join(paths.logs, LOG_FILE)}, and run: babysit install`)]
   }

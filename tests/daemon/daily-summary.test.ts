@@ -42,7 +42,7 @@ const world = (at: string, firstCheck = async () => {}) => {
 
 const statusOf = (neverRead: boolean): StatusView => ({
   repos: [{
-    repo: 'a/app', mode: 'act', paused: false, quietSince: null, problem: null, checkedAt: null, neverRead, working: 0, needYou: 0,
+    repo: 'a/app', mode: 'act', paused: false, quietSince: null, problem: null, problemKind: null, checkedAt: null, neverRead, working: 0, needYou: 0,
     prs: neverRead ? [] : [{ pr: 7, title: 't', line: 'waits for a review', stuck: 'person', neverRead: false }],
   }],
   today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false },

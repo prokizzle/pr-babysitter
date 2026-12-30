@@ -10,7 +10,7 @@ const event = (type: string, over: Partial<JournalEvent> = {}): JournalEvent =>
   ({ id: ++id, at: 0, repo: 'a/app', pr: 7, type, actionId: null, reason: 'r', data: null, ...over })
 const pr = (over: Partial<PrLine> = {}): PrLine => ({ pr: 7, title: 't', line: 'green', stuck: null, neverRead: false, ...over })
 const repo = (prs: readonly PrLine[], over: Partial<RepoStatus> = {}): RepoStatus =>
-  ({ repo: 'a/app', mode: 'act', paused: false, quietSince: null, problem: null, checkedAt: null, neverRead: false, working: 0, needYou: 0, prs, ...over })
+  ({ repo: 'a/app', mode: 'act', paused: false, quietSince: null, problem: null, problemKind: null, checkedAt: null, neverRead: false, working: 0, needYou: 0, prs, ...over })
 const status = (repos: readonly RepoStatus[] = [], today: Partial<StatusView['today']> = {}): StatusView =>
   ({ repos, today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false, ...today } })
 

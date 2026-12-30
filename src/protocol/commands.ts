@@ -7,7 +7,7 @@ import { z } from 'zod'
 import type { Answer, JournalEvent, Question } from '../core/history.js'
 import type { Nothing } from '../core/ports.js'
 import { MODES, SITUATIONS, STOP_ITEMS, type Mode } from '../core/settings-schema.js'
-import type { RepoStatus, StatusView } from '../core/status.js'
+import { REPO_PROBLEMS, type RepoStatus, type StatusView } from '../core/status.js'
 import type { MethodsOf } from './messages.js'
 
 interface Watched {
@@ -104,6 +104,7 @@ const line = z.object({
 })
 const repoStatus: z.ZodType<RepoStatus> = z.object({
   repo: z.string(), mode, paused: z.boolean(), quietSince: z.number().nullable(), problem: z.string().nullable(),
+  problemKind: z.enum(REPO_PROBLEMS).nullable(),
   checkedAt: z.number().nullable(), neverRead: z.boolean(), working: count, needYou: count, prs: z.array(line),
 })
 const event: z.ZodType<JournalEvent> = z.object({

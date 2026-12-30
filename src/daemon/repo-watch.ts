@@ -7,7 +7,7 @@ import { isExhausted, isMoving, nextCheck } from '../core/schedule.js'
 import { resolveSettings } from '../core/settings.js'
 import type { RepoSettings } from '../core/settings-schema.js'
 import { signature, skipGate, type LastPass, type Path } from '../core/skip-gate.js'
-import type { RepoStatus } from '../core/status.js'
+import type { RepoProblem, RepoStatus } from '../core/status.js'
 import { noteHealth } from './branch-health.js'
 import type { WatchedRepo } from './config-store.js'
 import { asked, ForgeError, reasonOf, type Ended, type EngineDeps, type RepoContext } from './context.js'
@@ -33,6 +33,9 @@ const DRAFT = lineOnly('waits for the author, because the PR is a draft')
 const PAUSED = lineOnly('waits for the owner to resume')
 const NOT_YET = lineOnly('was not looked at yet')
 
+const notChecked = (error: unknown): RepoProblem =>
+  ({ kind: error instanceof ForgeError ? 'forge' : 'program', what: `The repo could not be checked: ${reasonOf(error)}` })
+
 export class RepoWatch {
   readonly repo: string
   readonly #deps: EngineDeps
@@ -50,7 +53,7 @@ export class RepoWatch {
   #mustForgetAll = true
   #profile: { readonly value: RepoProfile; readonly at: number } | null = null
   #rules = ''
-  #problem: string | null = null
+  #problem: RepoProblem | null = null
   #neverRead = true
   #checkedAt: number | null = null
   #failures = 0
@@ -98,7 +101,7 @@ export class RepoWatch {
     try {
       this.forget(prs)
     } catch (error) {
-      this.#problem = `The repo could not be checked: ${reasonOf(error)}`
+      this.#problem = notChecked(error)
     }
   }
 
@@ -117,7 +120,7 @@ export class RepoWatch {
       await this.#trouble.mayBeOver()
       return wait
     } catch (error) {
-      return this.#failed(reasonOf(error))
+      return this.#failed(notChecked(error))
     }
   }
 
@@ -129,7 +132,8 @@ export class RepoWatch {
       mode,
       paused,
       quietSince: this.#quietSince,
-      problem: this.#problem,
+      problem: this.#problem?.what ?? null,
+      problemKind: this.#problem?.kind ?? null,
       checkedAt: this.#checkedAt,
       // Nobody waits for what a paused repo has to say.
       neverRead: this.#neverRead && !paused,
@@ -163,11 +167,11 @@ export class RepoWatch {
     return valid === null ? { ...settings, merge: 'never' } : settings
   }
 
-  async #failed(reason: string): Promise<number> {
+  async #failed(problem: RepoProblem): Promise<number> {
     this.#failures += 1
-    this.#problem = `The repo could not be checked: ${reason}`
+    this.#problem = problem
     if (this.#failures >= FAILURES_TO_REPORT && !(await this.#trouble.explains()))
-      this.#problems.report('forge', null, this.#problem)
+      this.#problems.report('forge', null, problem.what)
     // Growing gaps, as for a quiet repo.
     const rate = { remaining: 1, limit: 1, resetsAt: 0 }
     return nextCheck({ moving: false, quietChecks: this.#failures - 1, rate, now: this.#deps.clock.now() })
@@ -189,12 +193,13 @@ export class RepoWatch {
       return this.#wait(overview)
     }
     if (isExhausted(overview.rate, clock.now())) {
-      this.#problem = 'The rate limit of the forge is nearly used up. The repo waits until it is reset.'
+      this.#problem = { kind: 'rate_limit', what: 'The rate limit of the forge is nearly used up. The repo waits until it is reset.' }
       return this.#wait(overview)
     }
     noteHealth(journal, clock, this.repo, overview.health)
     await this.#readFile(overview.health?.sha ?? null, this.#needsPass(overview))
-    this.#problem = this.#file.problem
+    const { problem } = this.#file
+    this.#problem = problem === null ? null : { kind: 'repo_file', what: problem }
     await this.#passAll(overview, signal)
     this.#neverRead = false
     return this.#wait(overview)
@@ -209,8 +214,9 @@ export class RepoWatch {
   }
 
   #cloneIsGone(): number {
-    this.#problem = `The clone ${this.#path} is not there`
-    this.#problems.report('clone', null, this.#problem)
+    const what = `The clone ${this.#path} is not there`
+    this.#problem = { kind: 'clone', what }
+    this.#problems.report('clone', null, what)
     // There is nothing to read, and the owner is told of it.
     this.#neverRead = false
     return MINUTE
