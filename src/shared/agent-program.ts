@@ -43,10 +43,12 @@ let runs: ReadonlySet<Promise<unknown>> = new Set()
 // Call this once when the plugin starts. Without it, a plugin that is ended by a signal leaves its program running.
 export const endProgramsWithPlugin = (): void => {
   const stop = (): void => {
+    if (stopping.signal.aborted) return
     stopping.abort(new Error('the plugin ends'))
     void Promise.allSettled(runs).then(() => process.exit(0))
   }
-  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, stop)
+  // Not only for the first one: without a handler, the second would end the plugin at once, before its program.
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, stop)
   // The last chance, such as after an error that nobody caught. Nothing can be waited for here.
   process.once('exit', () => {
     for (const leader of leaders) {

@@ -52,6 +52,9 @@ export const SCHEMA = {
   required: ['verdict', 'count'],
   additionalProperties: false,
 }
+const LIMITS_MS = [1000, 4000, 16_000, 64_000]
+// Enough for all of them. No test waits for it.
+const TEST_MS = 120_000
 const ALLOWED = ['PATH', 'HOME', 'USER', 'LANG', 'SHELL', 'TERM', 'TMPDIR', 'ZDOTDIR']
 const PLANTED = { GH_TOKEN: 'decoy', SSH_AUTH_SOCK: '/decoy', DECOY_API_KEY: 'decoy', SHELL: '/bin/decoy' }
 
@@ -61,7 +64,7 @@ export const aRun = (cwd: string, over: Partial<AgentRun> = {}): AgentRun => ({
 })
 
 export const agentContract = (start: (does: Does, env: Readonly<Record<string, string>>) => AgentWorld, traits: AgentTraits): void => {
-  describe('the contract of an agent', () => {
+  describe('the contract of an agent', { timeout: TEST_MS }, () => {
     const run = async (does: Does, over: Partial<AgentRun> = {}, env = {}) => {
       const w = start(does, env)
       const result = await agentClient(w.handle).run(aRun(w.cwd, over))
@@ -97,8 +100,12 @@ export const agentContract = (start: (does: Does, env: Readonly<Record<string, s
         expect(w.handle.state).toBe('up')
       })
     test('at the time limit, everything that it started has ended before the result is there', async () => {
-      const { w, result } = await run('hang', { limitMs: 2000 })
-      expect(result).toMatchObject({ ok: false, why: 'time' })
+      const w = start('hang', {})
+      // On a busy machine, the stand-in may not even have started within a short limit. Then a longer one has to show it.
+      for (const limitMs of LIMITS_MS) {
+        expect(await agentClient(w.handle).run(aRun(w.cwd, { limitMs }))).toMatchObject({ ok: false, why: 'time' })
+        if (w.given() !== null) break
+      }
       expect(w.given()?.pids.length).toBeGreaterThan(1)
       allEnded(w)
     })

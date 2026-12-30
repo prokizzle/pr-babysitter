@@ -81,7 +81,7 @@ describe('the program', () => {
     await expect(agentClient(w.handle).run(aRun(w.cwd, { denyRead: ['/a/*'] }))).rejects.toThrow('cannot be closed')
     expect(received()).toBeNull()
   })
-  test.each(['SIGTERM', 'SIGINT'] as const)('ends when the plugin alone gets %s', async (signal) => {
+  test.each([['SIGTERM', 1], ['SIGINT', 1], ['SIGTERM', 2], ['SIGINT', 2]] as const)('ends when the plugin alone gets %s, %i times', async (signal, times) => {
     writeFileSync(at('home/does'), 'hang')
     const [node = '', ...args] = PLUGIN
     const plugin = spawn(node, args, { env: env(), stdio: ['pipe', 'ignore', 'inherit'] })
@@ -90,11 +90,15 @@ describe('the program', () => {
       plugin.stdin.write(`${JSON.stringify({ id: 1, method: 'run', params: aRun(at('tree')) })}\n`)
       await vi.waitFor(() => expect(received()?.pids).toHaveLength(2), 10_000)
       plugin.kill(signal)
+      // The first one is at work: the program has ended, and what it started has not.
+      const [program = 0] = received()?.pids ?? []
+      if (times === 2) await vi.waitFor(() => expect(isAlive(program)).toBe(false), 10_000).then(() => plugin.kill(signal))
       await exited
       expect(received()?.pids.filter(isAlive)).toEqual([])
       expect(readdirSync(at('tmp'))).toEqual([])
     } finally {
       plugin.kill('SIGKILL')
+      for (const pid of received()?.pids ?? []) if (isAlive(pid)) process.kill(pid, 'SIGKILL')
     }
-  })
+  }, 30_000)
 })

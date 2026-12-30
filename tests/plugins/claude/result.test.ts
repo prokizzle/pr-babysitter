@@ -35,8 +35,24 @@ describe('a failure', () => {
     expect(ended(stdout, { code: 3, stderr: 'oops\n' })).toMatchObject({ ok: false, why: 'crash', detail: expect.stringContaining('oops'), usd: null })
     expect(ended(stdout, { code: null })).toMatchObject({ why: 'crash', detail: expect.stringMatching(/\w/) })
   })
-  test('two results are no result: nobody can tell which one is real', () =>
-    expect(ended([said({ structured_output: 1 }), said({ structured_output: 2 })].map((r) => JSON.stringify(r)).join('\n'))).toMatchObject({ why: 'bad_output' }))
+  test('two results are not one: nobody can tell which one is real', () => {
+    const two = [said({ structured_output: 1 }), said({ structured_output: 2 })].map((r) => JSON.stringify(r)).join('\n')
+    expect(ended(two)).toMatchObject({ why: 'bad_output', detail: expect.stringContaining('more than one result'), usd: null })
+    expect(ended(two, { code: 1 })).toMatchObject({ why: 'crash', detail: expect.stringContaining('more than one result') })
+    expect(ended('')).toMatchObject({ why: 'bad_output', detail: 'it printed no result' })
+  })
+  test('without any error text, the end of what it printed says why', () => {
+    const token = ['ghp', 'x1'.repeat(18)].join('_')
+    const stdout = `${'long '.repeat(10_000)}out of memory, ${token}\n`
+    for (const [code, why, how] of [[1, 'crash', 'code 1'], [0, 'bad_output', 'no result']] as const) {
+      const { detail } = ended(stdout, { code }) as { readonly detail: string }
+      expect(ended(stdout, { code })).toMatchObject({ why })
+      expect(detail).toContain(how)
+      expect(detail).toMatch(/out of memory, \[redacted\]$/)
+      expect(detail.length).toBeLessThan(3000)
+    }
+    expect(ended(stdout, { code: 1, stderr: 'the reason' })).toMatchObject({ detail: expect.not.stringContaining('memory') })
+  })
   test('a success of a program that failed is a crash', () =>
     expect(ended(said({ structured_output: {} }), { code: 1 })).toMatchObject({ why: 'crash', usd: 0.5 }))
   test('too late is too late, with the cost if it is known', () => {
@@ -47,6 +63,6 @@ describe('a failure', () => {
     const token = ['ghp', 'x1'.repeat(18)].join('_')
     const { detail } = ended('', { code: 1, stderr: `${'long '.repeat(10_000)}${token}` }) as { readonly detail: string }
     expect(detail.length).toBeLessThan(3000)
-    expect(detail).toMatch(/\[redacted\]$/)
+    expect(detail).toMatch(/^it ended with code 1, and it printed no result\n[^]*\[redacted\]$/)
   })
 })
