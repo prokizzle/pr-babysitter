@@ -29,11 +29,36 @@ const SECRETS: readonly (readonly [name: string, secret: string])[] = [
   ['PEM key', join(LINE, 'BEGIN PRIV', 'ATE KEY', LINE, '\nMIIE, cut off')],
 ]
 
+// What coloured logs, JSON inside a string and encoded URLs put right before a secret.
+const ESCAPES: readonly (readonly [name: string, escape: string])[] = [
+  ['colour', '\x1b[32m'],
+  ['bold and colour', '\x1b[1;33m'],
+  ['short reset', '\x1b[m'],
+  ['erase line', '\x1b[K'],
+  ['show cursor', '\x1b[?25h'],
+  ['character set', '\x1b(B'],
+  ['colour in JSON', '\\u001b[32m'],
+  ['short reset in JSON', '\\u001b[m'],
+  ['colour without its escape character', '[32m'],
+  ...['n', 'r', 't', 'b', 'f'].map((letter) => [`backslash ${letter}`, `\\${letter}`] as const),
+  ['unicode escape', '\\u003d'],
+  ['hex escape', '\\x3d'],
+  ['percent escape', '%3D'],
+  ['percent escape in small letters', '%3d'],
+]
+
 describe('secrets', () => {
   test.each(SECRETS)('%s: found and removed', (name, secret) => {
     const text = `before (${secret}`
     expect(findSecrets(text)).toEqual([name])
     expect(redact(text)).toBe('before ([redacted]')
+  })
+  test.each(ESCAPES)('found and removed right after an escape: %s', (_, escape) => {
+    for (const [name, secret] of SECRETS) {
+      const text = `before${escape}${secret}`
+      expect(findSecrets(text)).toEqual([name])
+      expect(redact(text)).toBe(`before${escape}[redacted]`)
+    }
   })
   test('keeps the text around them', () => {
     const [a, b] = [join('gh', 'p_', RANDOM), join('AK', 'IA', 'IOSFODNN7EXAMPLE')]
@@ -56,7 +81,7 @@ describe('secrets', () => {
   })
   test('long hostile text takes well under a second', () => {
     const start = performance.now()
-    for (const part of ['eyJ-', 'a.', '://', 'sk-', 'gh' + 'p_', '-----BEGIN ', 'Bearer '])
+    for (const part of ['eyJ-', 'a.', '://', 'sk-', 'gh' + 'p_', '-----BEGIN ', 'Bearer ', '[1;', '1;', '%3DeyJ-'])
       redact(part.repeat(50_000))
     expect(performance.now() - start).toBeLessThan(1000)
   })
@@ -67,6 +92,11 @@ test.each([
   'the bearer of this message',
   'Bearer authentication is on',
   'task-force-of-the-long-named-people-1234567890',
+  '[task-force-of-the-long-named-people-1234567890]',
+  '[ask-the-long-named-people-1234567890]',
+  String.raw`C:\task-force-of-the-long-named-people-1234567890`,
+  '%20task-force-of-the-long-named-people-1234567890',
+  '\x1b[32mtask-force-of-the-long-named-people-1234567890',
   'https://host.example:8080/a/b',
   'git@host.example:owner/repo.git',
   'mail olga@host.example: hello',

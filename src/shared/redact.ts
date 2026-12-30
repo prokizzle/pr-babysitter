@@ -5,18 +5,32 @@ const HIDDEN = '[redacted]'
 // Built from parts, so that no secret scanner takes this file for a key.
 const PEM_KIND = ` [A-Z0-9 ]*${['PRIVATE', 'KEY'].join(' ')}(?: BLOCK)?-----`
 
+// An escape can end in a letter or digit, and a token can start right after it.
+const ESCAPE_ENDS = [
+  String.raw`\[\??\d[\d;]*[A-Za-z]`, // terminal colour, also when its escape character is lost or written out
+  String.raw`(?:\x1b|\\u001[bB]|\\x1[bB]|\\033|\\e)\[[A-Za-z]`, // the same without numbers
+  String.raw`\x1b\([A-Z0-9]`, // terminal character set
+  String.raw`\\(?:[nrtbf]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})`,
+  '%[0-9A-Fa-f]{2}',
+].join('|')
+
+// A token starts where no word goes on, or right after an escape.
+const token = (source: string, flags = 'g', wordCharacters = 'A-Za-z0-9'): RegExp =>
+  new RegExp(`(?:(?<![${wordCharacters}])|(?<=${ESCAPE_ENDS}))${source}`, flags)
+
 const PATTERNS: readonly (readonly [name: string, pattern: RegExp])[] = [
   // One without an end is cut off, so everything after it can be part of the key.
   ['PEM key', new RegExp(`-----BEGIN${PEM_KIND}[\\s\\S]*?(?:-----END${PEM_KIND}|$)`, 'g')],
-  ['GitHub fine-grained token', /(?<![A-Za-z0-9])github_pat_\w{16,}/g],
-  ['GitHub token', /(?<![A-Za-z0-9])gh[a-z]_[\w-]{16,}(?:\.[\w-]+)*/g],
-  ['Anthropic key', /(?<![A-Za-z0-9])sk-ant-[\w-]{16,}/g],
-  ['API key', /(?<![A-Za-z0-9])sk-(?!ant-)[\w-]{20,}/g],
-  ['AWS key', /(?<![A-Za-z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])/g],
-  ['Slack token', /(?<![A-Za-z0-9])xox[a-z]-[\w-]{10,}/g],
+  ['GitHub fine-grained token', token(String.raw`github_pat_\w{16,}`)],
+  ['GitHub token', token(String.raw`gh[a-z]_[\w-]{16,}(?:\.[\w-]+)*`)],
+  ['Anthropic key', token(String.raw`sk-ant-[\w-]{16,}`)],
+  ['API key', token(String.raw`sk-(?!ant-)[\w-]{20,}`)],
+  ['AWS key', token(String.raw`(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])`)],
+  ['Slack token', token(String.raw`xox[a-z]-[\w-]{10,}`)],
   // A short word after "Bearer" is only a token if it has a digit.
-  ['bearer token', /\bBearer\s+(?:(?=[\w.~+/=-]*\d)[\w.~+/=-]{8,}|[\w.~+/=-]{20,})/gi],
-  ['JSON web token', /(?<![\w-])eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*/g],
+  ['bearer token', token(String.raw`Bearer\s+(?:(?=[\w.~+/=-]*\d)[\w.~+/=-]{8,}|[\w.~+/=-]{20,})`, 'gi')],
+  // Without the hyphen here, a long run of false starts would take quadratic time.
+  ['JSON web token', token(String.raw`eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*`, 'g', String.raw`\w-`)],
   ['login in a URL', /(?<=:\/\/)[^\s/:@]*:[^\s/]+(?=@)/g],
 ]
 
