@@ -37,6 +37,11 @@ const askedIn = ({ repo, pr, data }: JournalEvent): readonly Asked[] => {
   const known = askedData.safeParse(data).data
   return pr === null || known === undefined ? [] : [{ id: known.id, repo, pr, title: known.title, link: known.url }]
 }
+const placeOf = ({ repo, pr }: Pick<Asked, 'repo' | 'pr'>): string => `${repo}#${pr}`
+const activeIn = ({ config }: Deps): ((a: Asked) => boolean) => {
+  const active = config.current().repos.filter((r) => r.mode === 'act')
+  return ({ repo }) => active.some((r) => isSameRepo(r.repo, repo))
+}
 const allAsked = ({ journal }: Deps): readonly Asked[] => journal.since(0, ['question.asked']).flatMap(askedIn)
 
 const isAbout = ({ work, workspace }: PrHistory, { problem }: Question): boolean =>
@@ -59,15 +64,16 @@ const questionsOf = ({ journal }: Deps, asked: readonly Asked[]): readonly Found
   })
 }
 
+const isOpen = ({ question }: Found): boolean => question.state === 'open'
+
 // A repo that is only watched asks nothing, so what it asked before that is left alone.
 export const questions = (deps: Deps): Commands['questions'] => async () => {
-  const active = deps.config.current().repos.filter((r) => r.mode === 'act')
-  const asked = allAsked(deps).filter(({ repo }) => active.some((r) => isSameRepo(r.repo, repo)))
+  const asked = allAsked(deps).filter(activeIn(deps))
   let [open, problems]: readonly [readonly OpenQuestion[], readonly string[]] = [[], []]
-  for (const ofPr of Map.groupBy(asked, (a) => `${a.repo}#${a.pr}`).values()) {
+  for (const ofPr of Map.groupBy(asked, placeOf).values()) {
     // One damaged history must not hide the questions of the other PRs.
     try {
-      open = [...open, ...questionsOf(deps, ofPr).filter(({ question }) => question.state === 'open').map(shown)]
+      open = [...open, ...questionsOf(deps, ofPr).filter(isOpen).map(shown)]
     } catch (error) {
       problems = [...problems, reasonOf(error)]
     }
@@ -75,11 +81,17 @@ export const questions = (deps: Deps): Commands['questions'] => async () => {
   return { questions: open, problems }
 }
 
+// The IDs are short, so two PRs can share one. Only where the program acts does anything follow from an answer.
 const find = (deps: Deps, id: string): Found => {
-  const places = Map.groupBy(allAsked(deps).filter((a) => a.id === id), (a) => `${a.repo}#${a.pr}`)
-  const all = [...places.values()].flatMap((asked) => questionsOf(deps, asked)).filter(({ question }) => question.id === id)
-  // The IDs are short, so two PRs can share one.
-  const found = all.find(({ question }) => question.state === 'open') ?? all.at(-1)
+  const asked = allAsked(deps).filter((a) => a.id === id)
+  const active = activeIn(deps)
+  const within = (some: readonly Asked[]): readonly Found[] =>
+    [...Map.groupBy(some, placeOf).values()].flatMap((ofPr) => questionsOf(deps, ofPr))
+  const here = within(asked.filter(active))
+  const open = here.filter(isOpen)
+  if (open.length > 1)
+    throw new Error(`question ${id} is open for ${open.map(placeOf).join(' and ')}, so nobody knows which one you mean, and nothing was changed. Settle one of the PRs on GitHub yourself. When it is closed, its question closes too, and you can answer the other one.`)
+  const found = open[0] ?? here.at(-1) ?? within(asked.filter((a) => !active(a))).at(-1)
   if (found === undefined) throw new Error(`there is no question ${id}. ${SEE_OPEN}`)
   return found
 }

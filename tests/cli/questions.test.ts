@@ -45,6 +45,11 @@ const stored = async (...questions: readonly Question[]) => {
   })
   return b
 }
+// The same short ID in another PR.
+const alsoIn = (b: World, repo: string, pr: number, question: Question) => journalOf(b, (j) => {
+  j.update(repo, pr, { questions: [question] })
+  j.append({ at: 2, repo, pr, type: 'question.asked', actionId: null, reason: 'x', data: { id: question.id, title: 'Another PR', url: 'https://example.com/8' } })
+})
 const PRODUCT = aQuestion({ id: 'q1234567', situation: 'product_decision', canBeAlways: true, text: 'Which one?\nProposal: both.\nApprove: yes.', proposal: 'both' })
 
 describe('questions', () => {
@@ -137,6 +142,21 @@ describe('answer', () => {
     const b = await stored()
     expect(await b.run('answer', 'q0\u001b', '--approve')).toMatchObject({ code: 1, err: 'there is no question q0\\u{1b}. See the open ones with: babysit questions\n' })
     expect(await inTerminal(b.home, [], 'answer', 'q0')).toMatchObject({ code: 1, err: 'there is no question q0. See the open ones with: babysit questions\n' })
+  })
+  test('goes to the repo in which the program acts, if a question of another one has the same ID', async () => {
+    const b = await stored(PRODUCT)
+    alsoIn(b, 'a/former', 3, PRODUCT)
+    expect(await b.run('answer', PRODUCT.id, '--approve')).toMatchObject({ code: 0, out: expect.stringContaining('a/app#7 goes on') })
+    // Answered here, but open there, where nothing would follow.
+    expect(await b.run('answer', PRODUCT.id, '--reject')).toMatchObject({ code: 1, err: expect.stringContaining('is answered already') })
+  })
+  test('is refused with both PRs if two open questions have that ID', async () => {
+    const b = await stored(PRODUCT)
+    alsoIn(b, APP, 8, PRODUCT)
+    const err = `question ${PRODUCT.id} is open for a/app#7 and a/app#8, so nobody knows which one you mean, and nothing was changed. Settle one of the PRs on GitHub yourself. When it is closed, its question closes too, and you can answer the other one.\n`
+    expect(await b.run('answer', PRODUCT.id, '--approve')).toEqual({ code: 1, out: '', err })
+    expect(await inTerminal(b.home, [], 'answer', PRODUCT.id)).toEqual({ code: 1, out: '', err })
+    expect(events(b, 'question.answered')).toEqual([])
   })
   test('that drops a held change is stored together with that', async () => {
     const b = await stored(PRODUCT)
