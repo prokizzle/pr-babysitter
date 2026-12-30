@@ -105,6 +105,7 @@ the command failed before the change**. So use one that passes on your default b
 
 Those that print data also take `--json`. You get a notification when a question is open, when a repo reached its limit for the
 day, when babysit itself cannot work, and once a day with a summary. A day with nothing to report has none.
+A problem is told once. While it is not over, `status` and each summary name it.
 
 ### What an answer does
 

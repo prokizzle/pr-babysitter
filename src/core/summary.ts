@@ -1,6 +1,6 @@
 // The daily summary: when it is due, and what it says.
 import type { JournalEvent } from './history.js'
-import type { RepoStatus, StatusView } from './status.js'
+import type { OpenProblem, RepoStatus, StatusView } from './status.js'
 import { oneLine } from './text.js'
 
 const partsOf = (now: number, zone: string): Readonly<Record<string, string>> => {
@@ -46,6 +46,16 @@ export const neverRead = (repos: readonly RepoStatus[]): readonly string[] =>
   repos.flatMap(({ repo, neverRead: isWhole, prs }) =>
     isWhole ? [repo] : prs.filter((p) => p.neverRead).map(({ pr }) => nameOf({ repo, pr })))
 
+// A PR that is blocked by its problem is in the list of those.
+const openOnes = (problems: readonly OpenProblem[], blocked: readonly string[], zone: string): readonly string[] =>
+  problems.filter((p) => p.pr === null || !blocked.includes(nameOf(p))).map((p) => {
+    const reason = oneLine(p.reason).replace(/[.\s]+$/, '')
+    return `${p.repo === '' ? '' : `${nameOf(p)}: `}${reason} (since ${localDay(p.since, zone)})`
+  })
+
+const countsOf = (counts: readonly (readonly [number, string])[]): string =>
+  counts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`).join(', ')
+
 const spending = ({ usd, estimated }: StatusView['today']): readonly string[] => {
   if (usd === 0) return []
   return [estimated ? `about $${usd.toFixed(2)} (an estimate)` : `$${usd.toFixed(2)}`]
@@ -55,7 +65,8 @@ const spending = ({ usd, estimated }: StatusView['today']): readonly string[] =>
 // nothing to report.
 export const summarize = (
   events: readonly JournalEvent[],
-  { repos, today }: StatusView,
+  { repos, problems, today }: StatusView,
+  zone: string,
 ): { readonly title: string; readonly body: string } | null => {
   const named = (type: string) => [...new Set(events.filter((e) => e.type === type).map(nameOf))]
   const merged = named('pr.merged')
@@ -63,7 +74,9 @@ export const summarize = (
   const requests = events.filter((e) => e.type === 'request.noted').map((e) => `${nameOf(e)}: ${oneLine(e.reason)}`)
   const blocked = stuckPrs(repos, 'blocked')
   const waiting = stuckPrs(repos, 'person')
+  const wrong = openOnes(problems, blocked.map((p) => p.name), zone)
   const sections: readonly (readonly [string, readonly string[], string])[] = [
+    ['babysit cannot work', wrong, '; '],
     ['Merged', merged, ', '],
     ['Hard calls decided', calls, '; '],
     ['Refactored more than the PR was about', named('note_scope.done'), ', '],
@@ -76,11 +89,17 @@ export const summarize = (
   ]
   const lines = sections.filter(([, items]) => items.length > 0).map(([name, items, gap]) => `${name}: ${items.join(gap)}.`)
   if (lines.length === 0) return null
-  const counts = [[merged.length, 'merged'], [blocked.length, 'blocked'], [waiting.length, 'waiting for a person']] as const
-  const title = counts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}`).join(', ')
+  const title = countsOf([
+    [wrong.length, wrong.length === 1 ? 'problem' : 'problems'], [merged.length, 'merged'], [blocked.length, 'blocked'],
+    [waiting.length, 'waiting for a person'],
+  ])
   const [first] = blocked
+  const next = [
+    ...(wrong.length === 0 ? [] : ['To see how to repair it, run: babysit doctor']),
+    ...(first === undefined ? [] : [`To see why, run: babysit why ${first.name}`]),
+  ]
   return {
     title: title === '' ? 'Daily summary' : `Daily summary: ${title}`,
-    body: [...lines, ...(first === undefined ? [] : [`To see why, run: babysit why ${first.name}`])].join('\n'),
+    body: [...lines, ...next].join('\n'),
   }
 }

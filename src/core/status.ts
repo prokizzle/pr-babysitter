@@ -37,8 +37,18 @@ export interface RepoStatus {
   readonly prs: readonly PrLine[]
 }
 
+// It was told once, and is not over.
+export interface OpenProblem {
+  // '': the program itself.
+  readonly repo: string
+  readonly pr: number | null
+  readonly reason: string
+  readonly since: number
+}
+
 export interface StatusView {
   readonly repos: readonly RepoStatus[]
+  readonly problems: readonly OpenProblem[]
   readonly today: {
     readonly merged: number
     readonly hardCalls: number

@@ -18,17 +18,22 @@ export const keyOf = ({ data }: Pick<JournalEvent, 'data'>): string | null => {
   return found.success ? found.data.key : null
 }
 
-// The keys of the problems of this repo that were open before the event `before`. The program itself is the repo ''.
-export const openProblems = (journal: Journal, repo: string, before = Infinity): ReadonlySet<string> =>
+// The first event of each problem that was open before the event `before`. The program itself is the repo ''.
+export const openEvents = (journal: Journal, isWanted: (repo: string) => boolean, before = Infinity): readonly JournalEvent[] =>
   journal
     .since(0, [...PROBLEMS, PROBLEM_OVER])
-    .filter((e) => e.repo === repo && e.id < before)
-    .reduce<ReadonlySet<string>>((open, e) => {
+    .filter((e) => isWanted(e.repo) && e.id < before)
+    .reduce<readonly JournalEvent[]>((open, e) => {
       const key = keyOf(e)
+      const isSame = (o: JournalEvent) => o.repo === e.repo && keyOf(o) === key
       if (key === null) return open
-      const others = [...open].filter((k) => k !== key)
-      return new Set(e.type === PROBLEM_OVER ? others : [...others, key])
-    }, new Set())
+      if (e.type === PROBLEM_OVER) return open.filter((o) => !isSame(o))
+      return open.some(isSame) ? open : [...open, e]
+    }, [])
+
+// Their keys, for one repo.
+export const openProblems = (journal: Journal, repo: string, before = Infinity): ReadonlySet<string> =>
+  new Set(openEvents(journal, (name) => name === repo, before).flatMap((e) => keyOf(e) ?? []))
 
 export interface Problems {
   // `key` says which problem it is, also if its words change.

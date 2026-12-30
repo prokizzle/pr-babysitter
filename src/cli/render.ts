@@ -1,5 +1,5 @@
 // The text that the commands print. Everything that others wrote goes through `safeText`.
-import type { RepoStatus } from '../core/status.js'
+import type { OpenProblem, RepoStatus } from '../core/status.js'
 import type { StatusReply, Timeline, WhyReply } from '../protocol/commands.js'
 import { safeText } from '../shared/safe-text.js'
 
@@ -56,11 +56,25 @@ const todayLine = ({ merged, hardCalls, questions, usd, estimated }: StatusReply
 
 const asText = (lines: readonly string[]): string => lines.map((line) => `${line}\n`).join('')
 
-export const renderStatus = ({ repos, today, problem }: StatusReply, now: number): string => {
+// Without those that are said elsewhere: the config above, and a repo or PR in its own lines.
+const problemLines = ({ repos, problems, problem }: StatusReply): readonly string[] => {
+  const said = [problem, ...repos.map((r) => r.problem)].filter((words) => words !== null)
+  const isSaid = ({ repo, pr, reason }: OpenProblem): boolean =>
+    said.some((words) => reason.includes(words)) || repos.some((r) => r.repo === repo && r.prs.some((p) => p.pr === pr && p.line.includes(reason)))
+  return problems.filter((p) => !isSaid(p)).map(({ repo, pr, reason, since }) => {
+    const name = repo === '' ? '' : `${repo}${pr === null ? '' : `#${pr}`}: `
+    const repair = repo === '' ? '. To repair it, run: babysit doctor' : ''
+    return `Problem: ${safeText(`${name}${reason.replace(/[.\s]+$/, '')}`)} (since ${momentOf(new Date(since))})${repair}`
+  })
+}
+
+export const renderStatus = (reply: StatusReply, now: number): string => {
+  const { repos, today, problem } = reply
   const names = namesOf(repos)
   const width = widest(names)
   return asText([
     ...(problem === null ? [] : [`Problem: ${safeText(problem)}`]),
+    ...problemLines(reply),
     ...(repos.length === 0 ? ['No repo is watched. Add one with: babysit add <path>'] : []),
     ...repos.flatMap((r, i) => repoLines(r, names[i] ?? r.repo, width, now)),
     todayLine(today),

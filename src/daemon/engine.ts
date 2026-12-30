@@ -6,6 +6,7 @@ import { reasonOf, type EngineDeps } from './context.js'
 import { createCrew, type Crew } from './crew.js'
 import { createForgeTrouble, type ForgeTrouble } from './forge-trouble.js'
 import { logSafe } from './plugin-calls.js'
+import { problemsNow } from './open-problems.js'
 import { createProblems } from './problems.js'
 import { RepoWatch } from './repo-watch.js'
 import { createWakefulness, startLoop, type Loop, type Wakefulness } from './scheduler.js'
@@ -103,7 +104,7 @@ class RunningEngine implements Engine {
       const found = this.#watching.get(repo)
       return found === undefined ? [] : [found.watch.status()]
     })
-    return { repos, today: todayOf(this.#deps) }
+    return { repos, problems: problemsNow(this.#deps.journal, this.#deps.config), today: todayOf(this.#deps) }
   }
 
   wake(repo: string, prs: readonly number[] | 'all'): void {

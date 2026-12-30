@@ -65,7 +65,7 @@ const send = (deps: SummaryDeps, day: string): void => {
   const last = lastOf(journal)
   const status = engine.status()
   const today = { ...status.today, ...spentOn(deps, daysToReport(dayOf(last), day)) }
-  const summary = summarize(eventsSince(deps, last), { ...status, today })
+  const summary = summarize(eventsSince(deps, last), { ...status, today }, deps.zone)
   const place = { at: clock.now(), repo: '', pr: null, actionId: null }
   if (summary === null) journal.append({ ...place, type: 'summary.empty', reason: 'there is nothing to report', data: { day } })
   else journal.append({ ...place, type: 'summary.ready', reason: summary.title, data: { ...summary, day } })

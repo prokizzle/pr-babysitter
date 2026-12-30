@@ -9,7 +9,7 @@ const repo = (over: Partial<RepoStatus> = {}): RepoStatus => ({
   repo: 'me/goodparts', mode: 'act', paused: false, quietSince: null, problem: null, problemKind: null, checkedAt: null, neverRead: false, working: 0, needYou: 0, prs: [], ...over,
 })
 const reply = (repos: readonly RepoStatus[], over: Partial<StatusReply> = {}): StatusReply =>
-  ({ repos, problem: null, today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false }, ...over })
+  ({ repos, problem: null, problems: [], today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false }, ...over })
 const pr = (n: number, line = 'l') => ({ pr: n, title: `title ${n}`, line, stuck: null, neverRead: false })
 
 test('is exactly the example of the design', () => {
@@ -37,6 +37,22 @@ goodparts   2 open   0 working   1 need you   quiet since 2026-12-28 09:14   wat
   #12  l
 Today: 0 merged, 0 hard calls decided, 0 questions
 `)
+})
+test('begins with what is wrong for longer, and says nothing twice', () => {
+  const problem = (reason: string, over: object = {}) => ({ repo: '', pr: null, reason, since: at(9, 5, 28), ...over })
+  const ofApp = { repo: 'me/goodparts' }
+  const problems = [
+    problem('the agent claude\u001b cannot be used'), problem('The last good config stays in force. bad config'),
+    problem('the clone is gone', ofApp), problem('odd', { ...ofApp, pr: 5 }), problem('a job may still run', { ...ofApp, pr: 6 }),
+  ]
+  const [state] = [repo({ problem: 'the clone is gone', prs: [pr(5, 'cannot be handled: odd')] })]
+  expect(renderStatus(reply([state], { problem: 'bad config', problems }), NOW).split('\n').slice(0, 5)).toEqual([
+    'Problem: bad config',
+    'Problem: the agent claude\\u{1b} cannot be used (since 2026-12-28 09:05). To repair it, run: babysit doctor',
+    'Problem: me/goodparts#6: a job may still run (since 2026-12-28 09:05)',
+    'goodparts   1 open   0 working   0 need you',
+    '  the clone is gone',
+  ])
 })
 test('gives the full name of two repos that share a short one, and counts one as one', () => {
   const today = { merged: 1, hardCalls: 1, questions: 1, usd: 1.5, estimated: true }

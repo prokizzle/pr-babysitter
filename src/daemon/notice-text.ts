@@ -14,7 +14,9 @@ const plain = (words: string): string => safeText(words.replace(/\s+/g, ' ').tri
 const sentence = (words: string): string => (/[.!?]$/.test(words) ? words : `${words}.`)
 
 const ofProblem = (e: JournalEvent, name: string, reason: string): NoticeText => {
-  const command = e.pr === null ? 'babysit status' : `babysit why ${name}`
+  // The status tells no more of the program itself. The doctor says how to repair it.
+  const ofRepo = e.pr === null ? 'babysit status' : `babysit why ${name}`
+  const command = e.repo === '' ? 'babysit doctor' : ofRepo
   return { title: `${name === '' ? 'babysit' : name} has a problem`, body: `${reason} For more, run: ${command}` }
 }
 

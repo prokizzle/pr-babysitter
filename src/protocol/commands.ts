@@ -7,7 +7,7 @@ import { z } from 'zod'
 import type { Answer, JournalEvent, Question } from '../core/history.js'
 import type { Nothing } from '../core/ports.js'
 import { MODES, SITUATIONS, STOP_ITEMS, type Mode } from '../core/settings-schema.js'
-import { REPO_PROBLEMS, type RepoStatus, type StatusView } from '../core/status.js'
+import { REPO_PROBLEMS, type OpenProblem, type RepoStatus, type StatusView } from '../core/status.js'
 import type { MethodsOf } from './messages.js'
 
 interface Watched {
@@ -112,6 +112,7 @@ const repoStatus: z.ZodType<RepoStatus> = z.object({
   problemKind: z.enum(REPO_PROBLEMS).nullable(),
   checkedAt: z.number().nullable(), neverRead: z.boolean(), working: count, needYou: count, prs: z.array(line),
 })
+const openProblem: z.ZodType<OpenProblem> = z.object({ repo: z.string(), pr: z.int().nullable(), reason: z.string(), since: z.number() })
 const event: z.ZodType<JournalEvent> = z.object({
   id: z.int(), at: z.number(), repo: z.string(), pr: z.int().nullable(), type: z.string(),
   actionId: z.string().nullable(), reason: z.string(), data: z.unknown(),
@@ -135,7 +136,7 @@ export const COMMANDS: MethodsOf<Commands> = {
   status: {
     params: nothing,
     result: z.object({
-      repos: z.array(repoStatus), problem: z.string().nullable(),
+      repos: z.array(repoStatus), problems: z.array(openProblem), problem: z.string().nullable(),
       today: z.object({ merged: count, hardCalls: count, questions: count, usd: z.number(), estimated: z.boolean() }),
     }),
   },

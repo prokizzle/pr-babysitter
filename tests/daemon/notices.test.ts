@@ -93,7 +93,7 @@ describe('the words', () => {
     ['repo.problem', { reason: 'It is damaged.' }, 'a/app#5 has a problem', 'It is damaged. For more, run: babysit why a/app#5'],
     ['config.invalid', { repo: '', pr: null, reason: 'config.toml: line 1: bad' }, 'The config of babysit has an error',
       'config.toml: line 1: bad. Correct the file. It applies without a restart.'],
-    ['program.problem', { repo: '', pr: null, reason: 'x' }, 'babysit has a problem', 'x. For more, run: babysit status'],
+    ['program.problem', { repo: '', pr: null, reason: 'x' }, 'babysit has a problem', 'x. For more, run: babysit doctor'],
   ])('of %s name what it is about and say what to do', async (type, over, title, body) => {
     const w = world()
     await w.say(type, over)

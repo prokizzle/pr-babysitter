@@ -20,6 +20,8 @@ const keyOfAgent = (name: string): string => `agent ${name}`
 const keyOfLogin = (name: string): string => `login of agent ${name}`
 // Its service took no work, such as at a usage limit.
 const keyOfService = (name: string): string => `service of agent ${name}`
+// The agent that a problem is about. null: it is about something else.
+export const agentOfKey = (key: string): string | null => /^(?:(?:login|service) of )?agent (.+)$/.exec(key)?.[1] ?? null
 // How long an agent that refused comes after the others. A usage limit ends by itself, and nobody says when.
 const LAST_FOR_MS = 60 * 60 * 1000
 

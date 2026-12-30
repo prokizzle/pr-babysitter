@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'vitest'
 import type { JournalEvent } from '../../src/core/history.js'
-import type { PrLine, RepoStatus, StatusView } from '../../src/core/status.js'
-import { localDay, summarize, summaryDue } from '../../src/core/summary.js'
+import type { OpenProblem, PrLine, RepoStatus, StatusView } from '../../src/core/status.js'
+import { localDay, summarize as summarizeIn, summaryDue } from '../../src/core/summary.js'
 
 const LA = 'America/Los_Angeles'
+const summarize = (events: readonly JournalEvent[], view: StatusView) => summarizeIn(events, view, LA)
 const HOUR = 60 * 60_000
 let id = 0
 const event = (type: string, over: Partial<JournalEvent> = {}): JournalEvent =>
@@ -12,7 +13,7 @@ const pr = (over: Partial<PrLine> = {}): PrLine => ({ pr: 7, title: 't', line: '
 const repo = (prs: readonly PrLine[], over: Partial<RepoStatus> = {}): RepoStatus =>
   ({ repo: 'a/app', mode: 'act', paused: false, quietSince: null, problem: null, problemKind: null, checkedAt: null, neverRead: false, working: 0, needYou: 0, prs, ...over })
 const status = (repos: readonly RepoStatus[] = [], today: Partial<StatusView['today']> = {}): StatusView =>
-  ({ repos, today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false, ...today } })
+  ({ repos, problems: [], today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false, ...today } })
 
 describe('the summary', () => {
   test('names the repos that could not be read, also when there is nothing else to report', () => {
@@ -52,6 +53,26 @@ describe('the summary', () => {
         'Spent on agents: about $4.20 (an estimate).',
         'To see why, run: babysit why a/app#10',
       ].join('\n'),
+    })
+  })
+  describe('while something is wrong for longer', () => {
+    const since = Date.parse('2026-12-28T02:00Z')
+    const problem = (over: Partial<OpenProblem> = {}): OpenProblem => ({ repo: '', pr: null, reason: 'the agent claude cannot be used: no\nlogin.', since, ...over })
+    const withProblems = (problems: readonly OpenProblem[], repos: readonly RepoStatus[] = []) => summarize([], { ...status(repos), problems })
+    test('says so first, each day, also when there is nothing else to report', () =>
+      expect(withProblems([problem(), problem({ repo: 'a/app', reason: 'The clone /x is not there' })])).toEqual({
+        title: 'Daily summary: 2 problems',
+        body: [
+          'babysit cannot work: the agent claude cannot be used: no login (since 2026-12-27); a/app: The clone /x is not there (since 2026-12-27).',
+          'To see how to repair it, run: babysit doctor',
+        ].join('\n'),
+      }))
+    test('says it once for a PR that is blocked by it', () => {
+      const ofPr = [problem({ repo: 'a/app', pr: 7, reason: 'odd' }), problem({ repo: 'a/app', pr: 8, reason: 'a job may still run' })]
+      const { title, body } = withProblems(ofPr, [repo([pr({ line: 'cannot be handled: odd', stuck: 'blocked' })])]) ?? { title: '', body: '' }
+      expect(title).toBe('Daily summary: 1 problem, 1 blocked')
+      expect(body).toContain('babysit cannot work: a/app#8: a job may still run (since 2026-12-27).')
+      expect(body.match(/odd/g)).toHaveLength(1)
     })
   })
   test('of a day with nothing to report is null', () => {
