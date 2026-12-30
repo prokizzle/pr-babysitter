@@ -158,6 +158,7 @@ const pathsIn = (output: JobOutput): readonly string[] => ('commits' in output ?
 type Judged = Ran | { readonly is: 'unfit'; readonly detail: string } | { readonly is: 'logged_out'; readonly detail: string }
 
 const judge = async (w: Work, d: RunDeps, target: AgentTarget, result: AgentResult): Promise<Judged> => {
+  if (result.ok) d.choice.hasWorked(target)
   const answer = result.ok ? checkAnswer(w, result.output) : null
   if (answer?.is === 'secret') return answer
   try {
@@ -188,8 +189,8 @@ export const runJob = async (w: Work, deps: RunDeps): Promise<Ran> => {
     }
     if (judged !== null && judged.is !== 'logged_out') return judged
     if (judged !== null) deps.choice.loggedOut(target, judged.detail)
-    if (left <= 0) return failed('budget', 'nothing is left for another agent')
     candidates = candidates.slice(1)
+    if (candidates.length > 0 && left <= 0) return failed('budget', 'nothing is left for another agent')
   }
   return { is: 'no_agent' }
 }

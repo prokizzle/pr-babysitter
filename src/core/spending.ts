@@ -31,11 +31,10 @@ export const mayStartJob = (i: {
 export const jobLimit = ({ jobLimitUsd, dailyLimitUsd }: RepoSettings, spentToday: number): number =>
   Math.max(0, Math.min(jobLimitUsd, dailyLimitUsd - spentToday))
 
-// What nobody knows counts as the most that it can have been.
+// What nobody knows counts as the most that it can have been, also after a login that ended: that can be in the middle of
+// a run. A plugin that knows that no model was asked reports 0 dollars.
 export const costOf = (r: AgentResult, price: Price | null, jobLimitUsd: number): { readonly usd: number; readonly estimated: boolean } => {
   if (r.usd !== null) return { usd: r.usd, estimated: false }
-  // Without a login no model was asked.
-  if (!r.ok && r.why === 'login' && r.tokens === null) return { usd: 0, estimated: true }
   if (r.tokens === null || price === null) return { usd: jobLimitUsd, estimated: true }
   return { usd: (r.tokens.in * price.in + r.tokens.out * price.out) / MILLION, estimated: true }
 }

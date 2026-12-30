@@ -19,12 +19,13 @@ describe('what a job cost', () => {
     expect(costOf(result({ usd: 0.12, tokens: TOKENS }), PRICE, 5)).toEqual({ usd: 0.12, estimated: false }))
   test('tokens use the prices for a million of them', () =>
     expect(costOf(result({ tokens: TOKENS }), PRICE, 5)).toEqual({ usd: 2, estimated: true }))
-  test('without a login there was nothing to pay', () =>
-    expect(costOf({ ok: false, why: 'login', detail: '', usd: null, tokens: null }, PRICE, 5)).toEqual({ usd: 0, estimated: true }))
+  test('a plugin that knows that no model was asked says so', () =>
+    expect(costOf({ ok: false, why: 'login', detail: '', usd: 0, tokens: null }, PRICE, 5)).toEqual({ usd: 0, estimated: false }))
   test.each([
     ['there is no price', result({ tokens: TOKENS }), null],
     ['nothing was reported', result({}), PRICE],
     ['a failed job says nothing', { ok: false, why: 'time', detail: '', usd: null, tokens: null } as const, PRICE],
+    ['the login ended at an unknown point of the run', { ok: false, why: 'login', detail: '', usd: null, tokens: null } as const, PRICE],
   ])('the full limit of the job counts when %s', (_, r, price) =>
     expect(costOf(r, price, 5)).toEqual({ usd: 5, estimated: true }))
 })

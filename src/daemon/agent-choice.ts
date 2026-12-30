@@ -13,6 +13,8 @@ import type { Problems } from './problems.js'
 
 const NO_AGENT = 'no agent'
 const keyOfAgent = (name: string): string => `agent ${name}`
+// A login that ended during a run. The check may not notice it, so only a run that goes well ends this problem.
+const keyOfLogin = (name: string): string => `login of agent ${name}`
 
 // Whose work a second opinion is about.
 const AUTHORS: Partial<Readonly<Record<JobKind, readonly JobKind[]>>> = { check_decision: ['decide'], review_change: ['change', 'refactor'] }
@@ -30,11 +32,18 @@ export interface AgentChoice {
   candidates(repo: string, pr: number, request: JobRequest): readonly AgentTarget[]
   // Whether it is up and logged in. The owner is told once if not, and once when it is again.
   isReady(target: AgentTarget, handle: PluginHandle): Promise<boolean>
+  // A run said so, although the check before it passed. The owner is told once, until `hasWorked`.
   loggedOut(target: AgentTarget, detail: string): void
+  // A run gave an answer.
+  hasWorked(target: AgentTarget): void
 }
 
 export const createAgentChoice = (journal: Journal, problems: Problems, global: () => GlobalSettings): AgentChoice => {
-  const unusable = ({ name }: AgentTarget, why: string) => problems.report(keyOfAgent(name), null, `the agent ${name} cannot be used: ${why}`)
+  const tell = (key: string, { name }: AgentTarget, why: string) => problems.report(key, null, `the agent ${name} cannot be used: ${why}`)
+  // The owner knows already if a run said it before the check did.
+  const unusable = (target: AgentTarget, why: string) => {
+    if (!problems.isOpen(keyOfLogin(target.name))) tell(keyOfAgent(target.name), target, why)
+  }
   return {
     candidates: (repo, pr, request) => {
       const allowed = agentsInUse(global()).filter((a) => mayUse(a.use, request.kind))
@@ -57,6 +66,7 @@ export const createAgentChoice = (journal: Journal, problems: Problems, global: 
         return false
       }
     },
-    loggedOut: (target, detail) => unusable(target, detail),
+    loggedOut: (target, detail) => tell(keyOfLogin(target.name), target, detail),
+    hasWorked: ({ name }) => problems.isOver(keyOfLogin(name)),
   }
 }

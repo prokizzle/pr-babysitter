@@ -6,6 +6,7 @@ import type { RepoSettings } from '../../src/core/settings-schema.js'
 import { createFence } from '../../src/daemon/prompts/common.js'
 import { buildPrompt, type Material } from '../../src/daemon/prompts/build.js'
 import { credentialPathsIn } from '../../src/sandbox/credential-paths.js'
+import { ANSWERS } from '../fakes/agent.js'
 import { aHardCall, aRound } from '../fakes/decide.js'
 import { aComment, aKnown, aPr, aReading, aThread, bot, read, someSettings, stranger, unreadable, writer } from '../fakes/facts.js'
 
@@ -27,7 +28,7 @@ const INPUTS: Readonly<Record<JobKind, unknown>> = {
   refactor: code,
   decide: decideJob(CALL, guided(['Prefer speed.']), 'too slow').input,
   check_decision: checkJob(CALL, guided(['Prefer speed.'])).input,
-  review_change: { summary: EVIL },
+  review_change: { facts: EVIL },
   assess_irreversible: { patch: 'patch-1' },
 }
 const FILES: readonly ChangedFile[] = [{ path: 'db/migrations/1.sql', status: 'added', patch: `@@ -0,0 +1 @@\n+${EVIL}` }, { path: 'src/app.ts', status: 'modified', patch: '@@ -1 +1 @@\n-a\n+HARMLESS' }]
@@ -172,6 +173,14 @@ describe('the other jobs', () => {
     expect(prompt('review_change')).toContain('HARMLESS')
     expect(prompt('review_change')).not.toContain('is missing above')
     expect(prompt('review_change', { diff: [{ path: 'a.png', status: 'added', patch: null }] })).toContain('is missing above')
+  })
+  test('a review never sees why the author made the change, and only the code can show it', () => {
+    const output = { ...(ANSWERS.change as object), summary: 'SECRET REASON', commits: [{ message: 'fix: SECRET REASON', paths: ['a.test.ts'] }] }
+    const text = prompt('review_change', { input: { facts: 'the check "test" failed', ...output } })
+    expect(text).toContain('the check "test" failed')
+    expect(text).not.toContain('SECRET REASON')
+    expect(text).not.toMatch(/summary|explains/)
+    expect(text).toContain('the code itself shows')
   })
   test('the answer to a person is written as it is posted', () => {
     const input = decideJob(aHardCall({ situation: 'question_from_person' }), someSettings(), null).input

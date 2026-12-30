@@ -203,6 +203,12 @@ describe('money', () => {
     w.agents.answerNext(failedWith('budget', 2))
     expect(await w.run('decide')).toMatchObject({ is: 'waits', why: 'limit', retryAt: Date.UTC(2026, 11, 31) })
   })
+  test('a job that got the most that any day allows is a failed attempt when it runs out, also if the day allows less than a job', async () => {
+    const w = jobsWorld()
+    w.agents.answerNext(failedWith('budget', 3))
+    expect(await w.run('decide', { settings: someSettings({ dailyLimitUsd: 3, jobLimitUsd: 5 }) })).toMatchObject({ is: 'failed', why: 'budget' })
+    expect(runs(w)[0]?.limitUsd).toBe(3)
+  })
   test('at the daily limit no job starts, and that is told once a day', async () => {
     const w = jobsWorld()
     const settings = someSettings()

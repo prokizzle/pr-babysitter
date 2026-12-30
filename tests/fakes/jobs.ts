@@ -21,7 +21,7 @@ const INPUTS: Partial<Record<JobKind, unknown>> = {
   refactor: { facts: 'too big', decisions: [] },
   decide: { call: { situation: 'product_decision', facts: 'which one?' }, guidance: [], before: null, objection: null },
   check_decision: { call: { situation: 'product_decision', facts: 'which one?' }, guidance: [], choices: [] },
-  review_change: { summary: 'renamed it' },
+  review_change: { facts: 'the test fails' },
   assess_irreversible: { patch: 'patch-1' },
 }
 export const aRequest = (kind: JobKind, over: Partial<JobRequest> = {}): JobRequest =>

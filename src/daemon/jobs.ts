@@ -7,7 +7,7 @@ import type { ChangedFile, PrFacts } from '../core/facts.js'
 import type { Known } from '../core/people.js'
 import type { Clone, Forge } from '../core/ports.js'
 import type { GlobalSettings, RepoSettings } from '../core/settings-schema.js'
-import { nextLocalDay } from '../core/spending.js'
+import { jobLimit, nextLocalDay } from '../core/spending.js'
 import { localDay } from '../core/summary.js'
 import type { Journal } from '../journal/journal.js'
 import { createAgentChoice } from './agent-choice.js'
@@ -120,7 +120,7 @@ export const createJobs = (deps: JobDeps): Jobs => {
   const outcomeOf = (ran: Exclude<Ran, { is: 'not_ended' }>, isCut: boolean, isWorktreeGone: boolean): EndedJob => {
     if (ran.is === 'no_agent') return { ...waits('agents', 'no agent can be used now'), isWorktreeGone }
     if (ran.is !== 'failed') return { ...ran, isWorktreeGone }
-    // More money would have helped, so this says nothing about the problem.
+    // Another day gives more, and that would have helped, so this says nothing about the problem.
     if (ran.why === 'budget' && isCut) return { ...waits('limit', ran.detail, tomorrow()), isWorktreeGone }
     return { is: 'failed', why: ran.why, detail: ran.detail, isWorktreeGone }
   }
@@ -188,7 +188,7 @@ export const createJobs = (deps: JobDeps): Jobs => {
     }
     const isGone = isBegun && worktree !== null && isSpoiled(ran, job)
     if (isGone) await discard(worktree.path)
-    const outcome = outcomeOf(ran, at.limitUsd < settings.jobLimitUsd, isGone)
+    const outcome = outcomeOf(ran, at.limitUsd < jobLimit(settings, 0), isGone)
     if (!isBegun) return outcome
     const data = { kind, problem, agent: outcome.is === 'done' ? outcome.agent : null, usd: total }
     finishJob(journal, id, { ok: outcome.is === 'done', detail: detailOf(outcome), data }, () => job.store(outcome))
