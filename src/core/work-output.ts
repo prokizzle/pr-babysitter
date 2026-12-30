@@ -12,6 +12,9 @@ const shape = z.object({
   // Where the worktree was when the agent began, and what git was in the middle of.
   startedAt: z.string(),
   how: z.enum(['rebase', 'merge']).nullable(),
+  // The commit of the base branch that the rebase or merge under it brings in, also if a refactor before it finished that.
+  // null: there is none.
+  onto: z.string().nullable().default(null),
   // The last commit of the work. null: nothing was committed yet.
   head: z.string().nullable(),
   // One sentence for each check that it makes easier to pass.

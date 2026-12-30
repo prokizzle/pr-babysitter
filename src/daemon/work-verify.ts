@@ -59,10 +59,9 @@ const drop = (b: Bench, why: string, results?: PrHistory['results']): NonNullabl
 // Also of a rebase that is not finished: what it has made so far is published with the rest.
 const secretsIn = async (b: Bench): Promise<NonNullable<Verified> | null> => {
   const h = historyOf(b)
-  const onto = b.output.how === null ? null : (h.refreshed?.stopped?.onto ?? null)
   const problems = [
     ...outgoingProblems({ texts: b.output.commits.map((c) => c.message), addedLines: [] }),
-    ...(await secretsToPublish(b.path, b.facts.headSha, onto)),
+    ...(await secretsToPublish(b.path, b.facts.headSha, b.output.onto)),
   ]
   if (problems.length === 0) return null
   const places = inWords(problems)

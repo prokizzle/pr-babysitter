@@ -90,8 +90,9 @@ const newWork = (h: PrHistory, a: JobAsked & { readonly begun: NonNullable<JobAs
   const before = h.work?.job === 'refactor' ? h.work : null
   const isToPush = o.commits.length > 0 || begun.how !== null || begun.startedAt !== pr.headSha
   const named = problemOfWork(h, problem)
+  const onto = begun.how === null ? (outputOf(before)?.onto ?? null) : (h.refreshed?.stopped?.onto ?? null)
   const output: WorkOutput = {
-    facts, comments, summary: o.summary, commits: o.commits, items, ...begun, head: null, checkFolder: null,
+    facts, comments, summary: o.summary, commits: o.commits, items, ...begun, onto, head: null, checkFolder: null,
     weakened: outputOf(before)?.weakened ?? [],
     files: outputOf(before)?.files ?? [],
     refactored: job === 'refactor' ? o.summary : (outputOf(before)?.refactored ?? null),
