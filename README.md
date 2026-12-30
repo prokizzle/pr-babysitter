@@ -35,6 +35,7 @@ which takes at most an hour. `babysit status` shows it. You get no notification,
 - Claude Code with a login (`claude auth login`). An API key in the environment does not work, because babysit gives
   agents almost nothing of the environment.
 - a local clone of each repo
+- pnpm 12, to build it: `npm install -g pnpm@12.31.0`
 
 ## Install
 
@@ -43,7 +44,7 @@ The package is not published, so you build it from its sources. In the folder of
 ```sh
 pnpm install
 pnpm build
-alias babysit="node --disable-warning=ExperimentalWarning $PWD/dist/cli/main.js"
+alias babysit="node --disable-warning=ExperimentalWarning '$PWD/dist/cli/main.js'"
 babysit install
 babysit doctor
 ```

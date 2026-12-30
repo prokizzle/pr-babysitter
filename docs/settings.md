@@ -238,8 +238,8 @@ With Claude, this was closed in the same test.
 | `name` | `"claude"`, `"codex"`, or the name of a `[[plugin]]` | must be set | Which agent this is about |
 | `use` | `"off"`, `"second-opinion"` or `"everything"` | `"everything"` for claude, `"off"` for codex, must be set for a plugin | What it may do |
 | `models.cheap` | the name of a model | `"haiku"` for claude, none for others | For reading comments, and for the first look at a log |
-| `models.mid` | the name of a model | `"sonnet"` for claude, none for others | For most changes, and for second opinions |
-| `models.strong` | the name of a model | `"opus"` for claude, none for others | For refactors and hard calls |
+| `models.mid` | the name of a model | `"sonnet"` for claude, none for others | For most changes, for the second look at a log, and for the review of a change to a test or CI file |
+| `models.strong` | the name of a model | `"opus"` for claude, none for others | For refactors, hard calls, and the second opinion on a hard call |
 | `prices.cheap` | `{ in = 1, out = 2 }` | none | US dollars for a million tokens in and out |
 | `prices.mid` | the same | none | The same |
 | `prices.strong` | the same | none | The same |
