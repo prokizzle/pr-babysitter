@@ -567,7 +567,7 @@ interface WatchedRepo { repo: string; path: string; mode: 'act' | 'watch-only'; 
   - A merge that a harmless comment interrupted succeeds later on the same commit. A failed action is tried again after 1, 2, 4, up to 60 minutes.
   - `clean_up` discards for a closed PR, watch-only, a moved head, or dropped work. What was discarded is journaled first. The same transaction clears `workspace`, `work` and `refreshed`, so a conflict is rebased again before its next job, one that applies a hard call included. If the script refuses, the path is reported once.
   - The SHA of a push is journaled in `ourPushes` before the push.
-  - The engine passes its clock to `openJournal`. The journal's folder has mode 0700. A PR whose journal row is damaged is reported once and never merged; the other PRs go on.
+  - The engine passes its clock to `openJournal`. The journal's folder has mode 0700. The clock is the `Clock` of `src/daemon/clock.ts`. A plugin gets only the environment it is given, so pass `PATH` and `HOME`. A PR whose journal row is damaged, or whose update the journal refuses because an ID holds a secret pattern, is reported once and never merged; the other PRs go on.
   - A red default branch emits `default_branch.red` once per commit.
 - [ ] **Step 2: Config-store tests.** A bad edit keeps the last good config and emits `config.invalid` once. A valid edit applies without a restart. Files are written to a temporary file and renamed. `addRule` appends, so the owner's comments survive.
   - An invalid `.babysit.toml` is never treated as a missing one, because its stricter settings would be lost. The last valid version stays in force. If there is none, the repo is watched but nothing merges until the file is valid. It emits `repo.problem` once.
@@ -779,7 +779,7 @@ What each `change` or `refactor` output leads to:
   - *Pause:* a job that ends while paused is pushed only after `resume`.
   - *Moved head:* if a person pushes during a job, the result is not pushed; it is journaled, the worktree is discarded and the next pass works from the new head.
   - *Spending:* a second pass over an unchanged PR runs zero jobs.
-- [ ] **Step 5: Extend the crash test** to every step of a `change` job, reply and resolve included. A `runningJob` that no process owns is cleared at start. If a push was unfinished and the PR's head is the SHA journaled for it, the work becomes `pushed` before anything is decided, so that it is still answered. A crash right after a conflicting rebase recovers. Also test: two PRs in one repo need a job, and the second starts when the first ends, with an unchanged signature. A worktree with finished, unpushed work is checked and used after a restart, not redone or deleted.
+- [ ] **Step 5: Extend the crash test** to every step of a `change` job, reply and resolve included. A worktree is not touched after a cancelled or timed-out run until the agent's process group has ended. A `runningJob` that no process owns is cleared at start. If a push was unfinished and the PR's head is the SHA journaled for it, the work becomes `pushed` before anything is decided, so that it is still answered. A crash right after a conflicting rebase recovers. Also test: two PRs in one repo need a job, and the second starts when the first ends, with an unchanged signature. A worktree with finished, unpushed work is checked and used after a restart, not redone or deleted.
 - [ ] **Step 6: Run, see FAIL, implement, run again.** Expected: PASS.
 - [ ] **Step 7: Commit** `feat: run agent jobs`
 
