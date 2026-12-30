@@ -55,6 +55,9 @@ this folder and the programs in your `PATH` are. Run `babysit install` again aft
 folder, or install a missing program. If you forget it and the old Node is gone, the service takes another Node 24 from the
 folders in that `PATH`. If it finds none, or if the folder was moved, a notification tells you so once a day.
 
+`babysit install` also sends one notification. You should see it. If not, allow it in System Settings, Notifications,
+Script Editor. macOS does not tell babysit that it hides them, so neither babysit nor `babysit doctor` can warn you.
+
 `babysit doctor` checks logins, programs, config, plugins, repos and the service, and says how to repair what is wrong.
 
 ## Your first repo

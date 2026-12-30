@@ -32,7 +32,7 @@ export const notifierErrors = ({ notify, plugins }: GlobalSettings): readonly st
 
 const DEFAULT: GlobalSettings['notify'] = [{ plugin: DESKTOP, command: null, events: null }]
 
-export const targetsOf = ({ notify, plugins }: GlobalSettings): readonly NotifierTarget[] =>
+export const targetsOf = ({ notify, plugins }: Pick<GlobalSettings, 'notify' | 'plugins'>): readonly NotifierTarget[] =>
   (notify.length === 0 ? DEFAULT : notify).map(({ plugin, command: own, events }) => {
     const command = own ?? plugins.find((p) => p.name === plugin)?.command ?? []
     return { plugin, command, events, id: sha256(canonical([plugin, command])).slice(0, ID_LENGTH) }

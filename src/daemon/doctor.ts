@@ -17,7 +17,7 @@ import { parseConfig, readTexts, type Config } from './config-files.js'
 import { unknownEvents } from './config-store.js'
 import { reasonOf } from './context.js'
 import { LOG_FILE } from './log-file.js'
-import { startNotifier, targetsOf, type StartNotifier } from './notifiers.js'
+import { DESKTOP, startNotifier, targetsOf, type StartNotifier } from './notifiers.js'
 import { logSafe } from './plugin-calls.js'
 import { agentClient, forgeClient, notifierClient } from './plugin-clients.js'
 import { PluginError, type Log, type PluginHandle } from './plugin-host.js'
@@ -127,11 +127,14 @@ const agentChecks = ({ startAgent: start }: Starters, { owner: { global } }: Con
     return during(handle, () => askPlugin({ name: target.name, isGood: `${target.name} works, and has a login` }, handle, () => agentClient(handle).check({})))
   })
 
+// Its check cannot see whether macOS shows a notification.
+const DESKTOP_IS_GOOD = 'osascript runs. Whether macOS shows its notifications can only be seen on the screen.'
+
 const notifierChecks = ({ startNotifier: start }: Starters, { owner: { global } }: Config): readonly Promise<Asked>[] =>
   targetsOf(global).map((target) => {
     const { plugin } = target
     const handle = start(target, unheard)
-    return during(handle, () => askPlugin({ name: plugin, isGood: `The notifier ${plugin} works` }, handle, () => notifierClient(handle).check({})))
+    return during(handle, () => askPlugin({ name: plugin, isGood: plugin === DESKTOP ? DESKTOP_IS_GOOD : `The notifier ${plugin} works` }, handle, () => notifierClient(handle).check({})))
   })
 
 const configChecks = (config: Config): readonly Check[] => {

@@ -59,7 +59,7 @@ describe('when all is well', () => {
     expect({ code, err }).toEqual({ code: 0, err: '' })
     for (const line of [
       /^ok    Node 24\.13\.0/m, /^ok    gh, git and jq work, and GitHub accepts the login$/m, /^ok    claude works, and has a login$/m,
-      /^ok    The notifier macos works$/m, /^ok    Plugins: github 0\.1\.0, claude 0\.1\.0, macos 0\.1\.0$/m, /^ok    The config is valid$/m,
+      /^ok    osascript runs\. Whether macOS shows its notifications can only be seen on the screen\.$/m, /^ok    Plugins: github 0\.1\.0, claude 0\.1\.0, macos 0\.1\.0$/m, /^ok    The config is valid$/m,
       /^ok    a\/app: its clone is at /m, /^ok    a\/app: \.babysit\.toml: there is none$/m, /^ok    a\/app: last checked 0 min ago$/m,
       /^ok    The service is installed and loaded$/m, /^ok    The background program answers$/m,
       /^note  Claude: .*Claude Code 2\.1\.358/m,

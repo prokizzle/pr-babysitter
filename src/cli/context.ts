@@ -18,7 +18,7 @@ export interface Machine {
   readonly uid: number
   readonly launchctl: Launchctl
   readonly wait: (ms: number) => Promise<void>
-  // null: the real plugins.
+  // null: the real plugins. `install` takes only the notifier, for one notification.
   readonly starters: Starters | null
 }
 

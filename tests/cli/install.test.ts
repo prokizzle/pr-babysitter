@@ -1,10 +1,12 @@
 // The commands that set up and remove the login service, with a fake launchctl and a home folder of their own.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import { pathsFor } from '../../src/shared/paths.js'
 import { aHome, runWith } from '../fakes/babysit.js'
 import { aMachine, fakeLaunchctl, programsIn } from '../fakes/machine.js'
+import { mustHave } from '../fakes/must-have.js'
+import { fakeNotifier } from '../fakes/notifier.js'
 
 const SECRET = ['ghp', 'a1B2'.repeat(9)].join('_')
 
@@ -13,9 +15,11 @@ const world = (...programs: readonly string[]) => {
   const launchctl = fakeLaunchctl()
   const bin = programsIn(join(home, 'bin'), ...programs)
   const secret = programsIn(join(home, SECRET))
-  const machine = aMachine({ path: `${bin}:${secret}`, launchctl: launchctl.run })
+  const notifier = fakeNotifier()
+  const base = aMachine({ path: `${bin}:${secret}`, launchctl: launchctl.run })
+  const machine = { ...base, starters: { ...mustHave(base.starters, 'the fake plugins'), startNotifier: notifier.start } }
   const plist = join(home, 'Library/LaunchAgents/dev.babysit.daemon.plist')
-  return { home, bin, launchctl, plist, paths: pathsFor(home), run: (...args: readonly string[]) => runWith(home, args, { machine }) }
+  return { home, bin, launchctl, notifier, plist, paths: pathsFor(home), run: (...args: readonly string[]) => runWith(home, args, { machine }) }
 }
 
 test('install starts the service with the PATH of now, says what it did not find, and shows no secret', async () => {
@@ -32,6 +36,40 @@ test('install starts the service with the PATH of now, says what it did not find
   expect(out).toContain('1 folder')
   expect((await w.run('install')).out).toContain('The service is updated.')
   expect(w.launchctl.isLoaded()).toBe(true)
+})
+
+// macOS can hide them, and tells nobody.
+describe('the test notification of install', () => {
+  const HINT = 'You should see a notification now. If not, allow it in System Settings, Notifications, Script Editor.'
+  const withConfig = (text: string) => {
+    const w = world('gh', 'git', 'jq')
+    mkdirSync(w.paths.config, { recursive: true })
+    writeFileSync(join(w.paths.config, 'config.toml'), text)
+    return w
+  }
+  test.each([['of somebody who set nothing', ''], ['with an error', 'nonsense = 1\n']])('is sent with a config %s', async (_, text) => {
+    const w = withConfig(text)
+    const { code, out } = await w.run('install')
+    expect(code).toBe(0)
+    expect(out).toContain(`${HINT}\n`)
+    expect(w.notifier.shown()).toMatchObject([{ plugin: 'macos', title: 'babysit is installed', body: expect.stringContaining('questions') }])
+    expect(w.notifier.stopped()).toEqual(['macos'])
+  })
+  test('is not sent to an owner who chose another notifier', async () => {
+    const w = withConfig('[[notify]]\nplugin = "command"\ncommand = ["/usr/bin/true"]\n')
+    expect((await w.run('install')).out).not.toContain('System Settings')
+    expect(w.notifier.started()).toEqual([])
+  })
+  test('that fails does not stop the install, and says so', async () => {
+    const w = withConfig('')
+    w.notifier.beforeShown(() => { throw new Error('fake failure\u001b') })
+    const { code, out } = await w.run('install')
+    expect(code).toBe(0)
+    expect(out).toContain('The service is installed.')
+    expect(out).toContain('The test notification could not be sent: fake failure\\u{1b}. See what is wrong with: babysit doctor\n')
+    expect(out).not.toContain(HINT)
+    expect(w.notifier.stopped()).toEqual(['macos'])
+  })
 })
 
 test('install changes nothing without a program that babysit needs', async () => {
