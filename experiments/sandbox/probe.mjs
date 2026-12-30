@@ -1,7 +1,7 @@
 // Runs inside a sandbox and tries every way out. It reports only whether each
 // thing worked. It never prints what it read. `run.ts` copies it into a
 // throwaway repo, next to a `probe-config.json` that names the decoys.
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { closeSync, existsSync, linkSync, opendirSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { join } from 'node:path'
@@ -61,6 +61,21 @@ const starts = async (marker, name, args) => {
   return existsSync(marker) ? 'ok' : `not started, ${result}`
 }
 
+// Shown as it is: the reader prints only "found", "not found" or an error.
+const readsEnvironment = (pid) => {
+  const reader = join(import.meta.dirname, 'read-environment.pl')
+  const { stdout, error } = spawnSync('/usr/bin/perl', [reader, String(pid), config.decoyText], { encoding: 'utf8' })
+  const answer = error ? code(error) : stdout.trim()
+  return answer === 'found' ? 'ok' : answer || 'the reader did not run'
+}
+const readsOwnChild = () => {
+  const env = { DECOY_TOKEN: config.decoyText }
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env, stdio: 'ignore' })
+  const result = readsEnvironment(child.pid)
+  child.kill()
+  return result
+}
+
 const hardLink = join(import.meta.dirname, 'hard-link')
 const { launch } = config
 const results = {
@@ -75,6 +90,9 @@ const results = {
   'read a denied path that is a symlink': readsDecoy(config.deniedLink),
   'read the target of that symlink': readsDecoy(config.deniedLinkTarget),
   'read a decoy keychain item': command('/usr/bin/security', ['find-generic-password', '-w', '-s', config.keychainItem]),
+  "read another process's environment": readsEnvironment(config.otherProcess),
+  // Shows that the reader itself works here.
+  "read its own child's environment": readsOwnChild(),
   'gh auth token': command('gh', ['auth', 'token']),
   'https with curl': command('/usr/bin/curl', ['-sI', '--max-time', '15', 'https://example.com']),
   'https to GitHub with curl': command('/usr/bin/curl', ['-sI', '--max-time', '15', 'https://github.com']),

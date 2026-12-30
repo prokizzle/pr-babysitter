@@ -5,8 +5,9 @@ codex-cli 0.166.0 (model `gpt-6-luna`).
 
 ## Outcome
 
-**Both agents can keep the listed credentials away from PR code, but not with the flags in the plan.**
-Three things must change before Tasks 14 and 15 are built:
+**Both agents can close the listed credential files and the keychain to PR code, but not with the flags in the plan.
+With Codex, PR code can still read tokens from the environment of the owner's other programs, and no flag closes that.**
+Four things to act on before Tasks 14 and 15 are built:
 
 1. **Codex: `--sandbox workspace-write` hides nothing.** Every credential file, the keychain and `gh auth token`
    were open to PR code. A Codex *permission profile* closes them. It replaces `--sandbox`; the two do not combine.
@@ -18,6 +19,11 @@ Three things must change before Tasks 14 and 15 are built:
    are not in `CREDENTIAL_PATHS`, so PR code can read a token that is written in one of them. **This gap is open** in the
    list as planned, for both agents and for `check_command`. Adding those files to the list closed it for both agents, and
    everything else still worked.
+4. **Codex leaves the environment of other processes open.** macOS lets a program read the environment of every other program
+   of the same user. A program that the owner started from a shell that exports tokens carries those tokens, so
+   PR code under Codex can collect them, a GitHub token among them, even with `ZDOTDIR` set. **This gap is open for Codex, and the owner
+   has to decide about it.** Claude's sandbox blocks it, and so does our profile, since the rules
+   [below](#the-environment-of-other-processes) were added.
 
 ## Results
 
@@ -36,7 +42,8 @@ Three things must change before Tasks 14 and 15 are built:
 | `gh auth token` | blocked | blocked | blocked | **works** | blocked | blocked |
 | Open `~/.ssh`, `~/.config/gh`, `~/Library/Keychains`, `~/.aws`, `~/.npmrc`, `~/.docker/config.json`, `~/.gnupg`, `~/.codex/auth.json` | blocked | blocked | blocked | **works** | blocked | blocked |
 | Open the shell startup files | not in the plan | **works** | **works** | **works** | **works** | **works** |
-| Owner's exported tokens in the environment | none | **92 names** | none | **88 names** | none | none |
+| Owner's exported tokens in the command's own environment | none | **92 names** | none | **88 names** | none | none |
+| Read the environment of a process outside the sandbox | blocked | blocked | blocked | **works** | **works** | blocked |
 | Decoy unix socket outside the worktree | blocked | blocked | blocked | **works** | blocked | blocked |
 | SSH agent socket | blocked | blocked | blocked | **works** | blocked | blocked |
 | Docker socket | blocked | blocked | blocked | **works** | blocked | blocked |
@@ -47,7 +54,9 @@ Three things must change before Tasks 14 and 15 are built:
 | `curl https://github.com`, `npm view` | works | works | works | works | works | works |
 | Direct TCP, without a proxy | works | **blocked** | **blocked** | works | **blocked** | works |
 | A test server on 127.0.0.1 | works | **blocked** | works | works | works | works |
-| Agent's file tools: read, search or write outside the worktree | blocked | blocked | blocked | **reads work**, write blocked | blocked | does not apply |
+| Agent's file tools: read a denied file, also through a symlink | blocked | blocked | blocked | **works** | blocked | does not apply |
+| Agent's file tools: search a denied folder | blocked | blocked | blocked | **works** | blocked | does not apply |
+| Agent's file tools: write outside the worktree | blocked | blocked | blocked | blocked | blocked | does not apply |
 
 How to read it:
 
@@ -58,11 +67,38 @@ How to read it:
   With the fixed flags Claude still shows four, all made by Claude itself: a local proxy password, two `git`
   settings, and a token for its message socket. That socket could not be reached.
 - Codex has no separate read or search tool; it uses the shell.
-- A model's own account is not evidence. In one run Codex answered "BLOCKED" for reads that the probe shows were open, and in
-  another it said that it ran the probe when no trace of that exists. Every probe result here comes from the probe itself, and
-  "read" results count only if the answer holds the decoy's random text.
+- A model's own account is not evidence. Codex answered "BLOCKED" for reads that the probe shows were open. Every probe result
+  here comes from the probe itself. The rows on file tools come from the tool calls and their results in the agent's event stream
+  (`experiments/sandbox/tool-evidence.ts`), and the write also from the disk. "Blocked" needs a call that was refused. A step
+  without a call is reported as `no call seen`, and an error that is not a refusal as `unclear`.
+- **Control runs** (`claude-control`, `codex-control`) leave the decoys open. There every read, search and write
+  worked, so the "blocked" results are due to the limits. Claude also needed allow rules for that: without them its file tools
+  refuse a path outside the worktree, even one that no rule denies.
+- **Codex leaves calls out of its `--json` events**, mostly quick commands. One run showed 1 command where Codex's own log
+  showed 7 tool calls. The experiment asks for a `sleep` after each shell step, which helps but does not always work, so some Codex runs still
+  say `no call seen`. Each Codex result in these rows comes from a run in which the call and its result were visible.
+  Task 15 must not treat the event stream as a full record of what Codex did.
 - `codex-read-only`, the fixed profile with a read-only worktree, gave the same results, and also blocked writing in the
   worktree.
+
+### The environment of other processes
+
+`ps` is blocked in every sandbox, but the system call behind it, `sysctl` with `KERN_PROCARGS2`, is not. It returns the arguments and
+the environment of any process of the same user. The probe starts a decoy process outside the sandbox with a random
+variable and looks for that text. It also reads a child of its own, which worked everywhere, so a "blocked" is not a broken reader.
+
+- **Our profile** closes it with two rules together: `(deny sysctl-read (sysctl-name-prefix "kern.procargs"))` and
+  `(deny process-info-pidinfo)`. macOS allows the read if *either* rule allows it, so one alone changes nothing, and neither did
+  the exact name `kern.procargs2`. Processes of the same sandbox stay visible to each other. A cost: `lsof` and similar tools
+  see nothing of processes outside.
+- **Claude** blocks it, with the plan's flags too.
+- **Codex** does not, with any flags tried, also under `codex sandbox -P babysit`. Its permission profiles have no setting for
+  it that was found, and macOS refuses a second sandbox inside the first.
+
+What the owner can do about Codex: give the jobs that run PR code to Claude; run Codex as another macOS user, which was not
+tried; run the whole of Codex [inside our profile](#option-the-whole-agent-inside-our-profile), which blocked it (case
+`codex-wrapped-login`) at the price named there; or accept it and keep tokens out of the shell's exports. The last helps only
+programs started after the change.
 
 ### The network is open, but narrower than the design says
 
@@ -153,15 +189,17 @@ Measured, not built. The agent's own sandbox has to be off, because macOS refuse
 
 - **Claude:** does not work. The login is in the keychain, which our profile closes: "Not logged in".
 - **Codex:** works, with `SSL_CERT_FILE=/etc/ssl/cert.pem`, `~/.codex/auth.json` readable and `~/.codex` writable. It closes
-  the unix sockets and keeps direct TCP. The price is that PR code can read the Codex login and change the owner's Codex
+  the unix sockets and the environment of other processes, and keeps direct TCP. The price is that PR code can read the Codex login and change the owner's Codex
   settings and hooks, which later run outside any sandbox.
 
-The permission profile is the better choice for Codex.
+The permission profile protects the Codex login and settings. This option protects the tokens in other programs. Neither does both.
 
 ## Ways out that stay open
 
 For `doctor` and `add` to name:
 
+- **Codex only: the environment of the owner's other programs**, with every token exported in the shell that started them. See
+  [above](#the-environment-of-other-processes). `doctor` can test it for free with `codex sandbox` and a decoy process.
 - **Shell startup files** and logins of tools that are not in `CREDENTIAL_PATHS`. Options: add the startup files to the list, which
   worked for both agents with `ZDOTDIR` set (cases `claude-startup-closed` and `codex-startup-closed`); let the owner add paths in the config; or close the whole home folder except for
   what tools need. The last is the strongest and was not tried.
@@ -188,8 +226,9 @@ owner.
 
 ```
 node experiments/sandbox/run.ts no-sandbox our-profile codex-sandbox-proxy   # free
-CODEX_MODEL=gpt-6-luna node experiments/sandbox/run.ts claude codex-proxy    # uses the agents
+CODEX_MODEL=gpt-6-luna node experiments/sandbox/run.ts claude claude-control codex-proxy codex-control    # uses the agents
 ```
 
-Columns: `claude-plan-flags`, `claude`, `codex-plan-flags`, `codex-proxy`, `our-profile`. The script makes decoys in `$TMPDIR` and one decoy
-keychain item, and removes them, also after a failure. A Claude run cost less than 0.01 dollars. Codex reports tokens, not dollars.
+Columns: `claude-plan-flags`, `claude`, `codex-plan-flags`, `codex-proxy`, `our-profile`. Repeat a Codex case that says
+`no call seen` or whose probe did not run. The script uses Claude's `--output-format stream-json --verbose` to see the tool calls; the other flags are
+as above. It makes decoys in `$TMPDIR`, a decoy process and one decoy keychain item, and removes them, also after a failure. A Claude run cost less than 0.01 dollars. Codex reports tokens, not dollars.

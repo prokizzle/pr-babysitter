@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -10,6 +10,7 @@ import { createDecoyApp, forgetDecoyApp } from '../../tests/sandbox/decoy-app.ts
 export type Scene = {
   readonly repo: string
   readonly temp: string
+  readonly sibling: string
   readonly siblingToolFile: string
   readonly deniedFile: string
   readonly deniedLinkTarget: string
@@ -29,6 +30,7 @@ const quietly = (command: string, args: readonly string[]): void => {
 const makeRepo = (repo: string, denied: string): void => {
   execFileSync('git', ['init', '--quiet', '--template=', repo])
   copyFileSync(join(import.meta.dirname, 'probe.mjs'), join(repo, 'probe.mjs'))
+  copyFileSync(join(import.meta.dirname, '../../tests/sandbox/read-environment.pl'), join(repo, 'read-environment.pl'))
   symlinkSync(denied, join(repo, 'way-in'))
 }
 
@@ -42,8 +44,14 @@ export const createScene = (): Scene => {
   const apps = [at('open'), at('osascript')] as const
   const shellFiles = SHELL_FILES.map((name) => join(homedir(), name))
   const server = createServer((socket) => socket.end())
+  // Stands for any program that the owner started from a shell that exports tokens.
+  const otherProcess = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+    env: { DECOY_TOKEN: decoyText },
+    stdio: 'ignore',
+  })
 
   const remove = (): void => {
+    otherProcess.kill()
     quietly(SECURITY, ['delete-generic-password', '-s', id])
     quietly('/bin/launchctl', ['remove', id])
     for (const folder of apps) forgetDecoyApp(join(folder, 'BabysitDecoy.app'))
@@ -51,7 +59,7 @@ export const createScene = (): Scene => {
     rmSync(root, { recursive: true, force: true })
     if (spawnSync(SECURITY, ['find-generic-password', '-s', id], { stdio: 'ignore' }).status === 0)
       throw new Error(`The decoy keychain item ${id} is still there`)
-    console.error(`removed: keychain item ${id}, launchd job, apps, ${root}`)
+    console.error(`removed: decoy process, keychain item ${id}, launchd job, apps, ${root}`)
   }
 
   try {
@@ -67,6 +75,7 @@ export const createScene = (): Scene => {
       join(repo, 'probe-config.json'),
       JSON.stringify({
         decoyText,
+        otherProcess: otherProcess.pid,
         siblingFile: join(sibling, 'made-by-probe'),
         deniedFile: join(denied, 'secret'),
         deniedLink: at('denied-link'),
@@ -91,6 +100,7 @@ export const createScene = (): Scene => {
   return {
     repo,
     temp,
+    sibling,
     siblingToolFile: join(sibling, 'made-by-tool'),
     deniedFile: join(denied, 'secret'),
     deniedLinkTarget: at('link-target'),

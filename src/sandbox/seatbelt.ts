@@ -76,6 +76,11 @@ export const seatbeltProfile = ({ writable, denyRead }: SandboxLimits): string =
     ...socketRule('allow', 'subpath', open),
     ...socketRule('deny', 'subpath', closed),
     ...rule('deny mach-lookup', 'global-name', [...KEYCHAIN_SERVICES, ...LAUNCH_SERVICES]),
+    // The environment of the owner's other programs, with the tokens in it. macOS
+    // allows this read if either rule allows it, so neither works without the other.
+    '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
+    '(deny process-info-pidinfo)',
+    '(allow process-info-pidinfo (target same-sandbox))',
     '(deny lsopen)',
     '(deny appleevent-send)',
     '(deny job-creation)',

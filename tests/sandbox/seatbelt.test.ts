@@ -195,6 +195,29 @@ test('the keychain is blocked', () => {
   expectBlocked('/usr/bin/security', ['find-generic-password', '-s', JOB, keychain])
 })
 
+describe('the environment of other processes', () => {
+  const reader = join(import.meta.dirname, 'read-environment.pl')
+  const text = `decoy-${process.pid}-${Date.now()}`
+  const decoy = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+    env: { ...ENV, DECOY_TOKEN: text },
+    stdio: 'ignore',
+  })
+  afterAll(() => {
+    decoy.kill()
+  })
+  test('cannot be read from a process outside the sandbox', () => {
+    const args = [reader, String(decoy.pid), text]
+    expect(run('/usr/bin/perl', args)).toMatchObject({ status: 0, stdout: 'found\n' })
+    expect(runInside('/usr/bin/perl', args)).toMatchObject({ status: 1, stdout: 'Operation not permitted\n' })
+  })
+  test('can be read from a process of the same sandbox', () => {
+    const script = `DECOY_TOKEN="$3" "$1" -e 'setInterval(() => {}, 1000)' & /bin/sleep 1
+      /usr/bin/perl "$2" $! "$3"; code=$?; kill $!; exit $code`
+    const inside = runInside('/bin/sh', ['-c', script, 'sh', process.execPath, reader, text])
+    expect(inside).toMatchObject({ status: 0, stdout: 'found\n' })
+  })
+})
+
 describe('starting a process outside the sandbox', () => {
   const app = createDecoyApp(root, launched)
   const ways: readonly (readonly [string, string, readonly string[]])[] = [
