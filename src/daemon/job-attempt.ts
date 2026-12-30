@@ -48,6 +48,8 @@ const isSpoiled = (ran: Ran, job: JobToRun): boolean => {
 
 const outcomeOf = ({ deps: { clock, zone }, choice }: AttemptDeps, job: JobToRun, { limitUsd }: Place, ran: Exclude<Ran, { is: 'not_ended' }>, isWorktreeGone: boolean): EndedJob => {
   if (ran.is === 'no_agent') return { ...waits('agents', 'no agent can be used now', choice.noneFound(job.clone.repo, job.facts.number)), isWorktreeGone }
+  // It has its own gap, because the other PRs can go on.
+  if (ran.is === 'other_agent') return { ...waits('agents', 'its agent could not end it, so another one starts anew'), isWorktreeGone }
   if (ran.is !== 'failed') return { ...ran, isWorktreeGone }
   // Another day gives more, and that would have helped, so this says nothing about the problem.
   if (ran.why === 'budget' && limitUsd < jobLimit(job.settings, 0))

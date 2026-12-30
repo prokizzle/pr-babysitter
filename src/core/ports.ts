@@ -111,7 +111,8 @@ export type AgentResult =
   | (AgentCost & { readonly ok: true; readonly output: unknown })
   | (AgentCost & {
       readonly ok: false
-      readonly why: 'budget' | 'time' | 'login' | 'crash' | 'bad_output'
+      // unavailable: its service takes no work now, such as at a usage limit. It says nothing about the job.
+      readonly why: 'budget' | 'time' | 'login' | 'unavailable' | 'crash' | 'bad_output'
       readonly detail: string
     })
 

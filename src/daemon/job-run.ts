@@ -13,7 +13,7 @@ import type { AgentResult } from '../core/ports.js'
 import { costOf } from '../core/spending.js'
 import { credentialPathsIn } from '../sandbox/credential-paths.js'
 import { endJob, type JobMark } from '../sandbox/end-job.js'
-import type { AgentChoice } from './agent-choice.js'
+import type { AgentChoice, Refusal } from './agent-choice.js'
 import type { AgentTarget } from './agents.js'
 import { reasonOf } from './context.js'
 import { checkAnswer, type JobOutput } from './job-answers.js'
@@ -69,6 +69,8 @@ export type Ran =
   | { readonly is: 'failed'; readonly why: FailedWhy; readonly detail: string; readonly isBroken: boolean }
   | { readonly is: 'secret'; readonly problems: readonly OutgoingProblem[] }
   | { readonly is: 'no_agent' }
+  // One refused after it had begun to work. Another one can do the job, but only from the start.
+  | { readonly is: 'other_agent' }
   | { readonly is: 'cancelled' }
   // Something of it may still run.
   | { readonly is: 'not_ended'; readonly detail: string }
@@ -170,7 +172,7 @@ const runOnce = async (w: Work, d: RunDeps, t: Omit<Try, 'log'>): Promise<Tried>
 
 const pathsIn = (output: JobOutput): readonly string[] => ('commits' in output ? output.commits.flatMap((c) => c.paths) : [])
 
-type Judged = Ran | { readonly is: 'unfit'; readonly detail: string } | { readonly is: 'logged_out'; readonly detail: string }
+type Judged = Ran | { readonly is: 'unfit'; readonly detail: string } | { readonly is: 'refused'; readonly why: Refusal; readonly detail: string }
 
 const judge = async (w: Work, d: RunDeps, target: AgentTarget, result: AgentResult): Promise<Judged> => {
   if (result.ok) d.choice.hasWorked(target)
@@ -184,28 +186,36 @@ const judge = async (w: Work, d: RunDeps, target: AgentTarget, result: AgentResu
   if (answer?.is === 'good') return { is: 'done', output: answer.output, agent: target.name }
   if (result.ok) return { is: 'unfit', detail: `${target.name} did not return what was asked for` }
   if (result.why === 'bad_output') return { is: 'unfit', detail: result.detail }
-  if (result.why === 'login') return { is: 'logged_out', detail: result.detail }
+  if (result.why === 'login' || result.why === 'unavailable') return { is: 'refused', why: result.why, detail: result.detail }
   return failed(result.why, result.detail)
 }
+
+// A writer may have changed the worktree, and nothing of that may reach the next agent.
+const mustStartAnew = ({ request }: Work, hasWorked: boolean, left: number): boolean =>
+  left <= 0 || (hasWorked && !onlyReads(request.kind))
 
 export const runJob = async (w: Work, deps: RunDeps): Promise<Ran> => {
   let left = w.limitUsd
   const d: RunDeps = { ...deps, spent: (usd, estimated) => { left -= usd; deps.spent(usd, estimated) } }
   let isAgain = false
+  let hasWorked = false
   let candidates = w.candidates
   for (let [target] = candidates; target !== undefined; [target] = candidates) {
     const tried = await runOnce(w, d, { target, limitUsd: left, isAgain })
     if (tried.is !== 'result' && tried.is !== 'unusable') return tried
+    // Only with a cost of 0 it is known that no model answered.
+    if (tried.is === 'result' && tried.result.usd !== 0) hasWorked = true
     const judged = tried.is === 'result' ? await judge(w, d, target, tried.result) : null
     if (judged?.is === 'unfit') {
       if (isAgain || left <= 0) return failed('bad_output', judged.detail)
       isAgain = true
       continue
     }
-    if (judged !== null && judged.is !== 'logged_out') return judged
-    if (judged !== null) deps.choice.loggedOut(target, judged.detail)
+    if (judged !== null && judged.is !== 'refused') return judged
+    if (judged !== null) deps.choice.refused(target, judged.why, judged.detail)
     candidates = candidates.slice(1)
-    if (candidates.length > 0 && left <= 0) return failed('budget', 'nothing is left for another agent')
+    const [next] = candidates
+    if (next !== undefined && mustStartAnew(w, hasWorked, left)) return { is: deps.choice.hasRefused(next) ? 'no_agent' : 'other_agent' }
   }
   return { is: 'no_agent' }
 }

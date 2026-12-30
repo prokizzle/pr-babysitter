@@ -187,7 +187,7 @@ export const patchFor = (h: PrHistory, a: JobAsked, o: EndedJob): Patch => {
       return { ...gone, ...afterSecret(h, a, inWords(o.problems)) }
     case 'failed':
       if (isWriter(a.request.kind)) return { ...gone, ...failedChange(h, a.request, o.detail) }
-      // The others are simply asked again, after a growing gap.
+      // The others are asked again after a gap, and `giveUp` counts from the journal how often that may cost money.
       return a.request.kind === 'diagnose_ci' ? { ...gone, attempts: oneMore(h.attempts, a.request.problem) } : gone
     case 'waits':
     case 'cancelled':

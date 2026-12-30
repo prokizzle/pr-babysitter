@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { JobRequest } from '../core/actions.js'
 import { mayUse } from '../core/agent-use.js'
 import type { JobKind } from '../core/history.js'
+import type { AgentResult } from '../core/ports.js'
 import { retryDelay } from '../core/schedule.js'
 import type { GlobalSettings } from '../core/settings-schema.js'
 import type { Journal } from '../journal/journal.js'
@@ -17,6 +18,10 @@ const NO_AGENT = 'no agent'
 const keyOfAgent = (name: string): string => `agent ${name}`
 // A login that ended during a run. The check may not notice it, so only a run that goes well ends this problem.
 const keyOfLogin = (name: string): string => `login of agent ${name}`
+// Its service took no work, such as at a usage limit.
+const keyOfService = (name: string): string => `service of agent ${name}`
+// How long an agent that refused comes after the others. A usage limit ends by itself, and nobody says when.
+const LAST_FOR_MS = 60 * 60 * 1000
 
 // Whose work a second opinion is about.
 const AUTHORS: Partial<Readonly<Record<JobKind, readonly JobKind[]>>> = { check_decision: ['decide'], review_change: ['change', 'refactor'] }
@@ -35,13 +40,17 @@ const authorOf = (journal: Journal, repo: string, pr: number, { kind, problem }:
   return jobs.findLast((j) => j.problem === problem && kinds.includes(j.kind))?.agent ?? null
 }
 
+export type Refusal = Extract<AgentResult, { ok: false }>['why'] & ('login' | 'unavailable')
+
 export interface AgentChoice {
   // Only those that the owner lets do this. Empty: there is none, and the owner was told.
   candidates(repo: string, pr: number, request: JobRequest): readonly AgentTarget[]
   // Whether it is up and logged in. The owner is told once if not, and once when it is again.
   isReady(target: AgentTarget, handle: PluginHandle): Promise<boolean>
   // A run said so, although the check before it passed. The owner is told once, until `hasWorked`.
-  loggedOut(target: AgentTarget, detail: string): void
+  refused(target: AgentTarget, why: Refusal, detail: string): void
+  // Whether a run said so not long ago.
+  hasRefused(target: AgentTarget): boolean
   // A run gave an answer.
   hasWorked(target: AgentTarget): void
   // No agent could be used for a job of this PR. An agent serves all PRs, so all of them wait, each time longer.
@@ -81,10 +90,13 @@ export const createAgentChoice = ({ journal, problems, clock, global }: ChoiceDe
     if (!problems.isOpen(keyOfLogin(target.name))) tell(keyOfAgent(target.name), target, why)
   }
   // A check that passes says little about a login that ended during a run, and each such run can cost its full limit.
-  const loggedInFirst = (agents: readonly AgentTarget[]) => {
-    const isOut = (a: AgentTarget) => problems.isOpen(keyOfLogin(a.name))
-    return [...agents.filter((a) => !isOut(a)), ...agents.filter(isOut)]
-  }
+  // Only in memory: after a restart, trying one that still refuses costs little.
+  let refusals: ReadonlyMap<string, number> = new Map()
+  const refusedAt = ({ name }: AgentTarget): number => refusals.get(name) ?? 0
+  const hasRefused = (a: AgentTarget) => problems.isOpen(keyOfLogin(a.name)) || clock.now() - refusedAt(a) < LAST_FOR_MS
+  // Of those that refused, the one that did so longest ago is first, so that each gets its turn.
+  const readyFirst = (agents: readonly AgentTarget[]) =>
+    [...agents.filter((a) => !hasRefused(a)), ...agents.filter(hasRefused).toSorted((a, b) => refusedAt(a) - refusedAt(b))]
   return {
     ...createWaits(journal, clock),
     candidates: (repo, pr, request) => {
@@ -93,9 +105,9 @@ export const createAgentChoice = ({ journal, problems, clock, global }: ChoiceDe
         problems.report(NO_AGENT, null, `no agent may do the job ${request.kind}. Set \`use = "everything"\` for one in config.toml`)
       // One that only gives second opinions does not end the problem of the other jobs.
       if (allowed.some((a) => a.use === 'everything')) problems.isOver(NO_AGENT)
-      if (request.vendor === 'any') return loggedInFirst(allowed)
+      if (request.vendor === 'any') return readyFirst(allowed)
       const author = authorOf(journal, repo, pr, request)
-      return loggedInFirst([...allowed.filter((a) => a.name !== author), ...allowed.filter((a) => a.name === author)])
+      return readyFirst([...allowed.filter((a) => a.name !== author), ...allowed.filter((a) => a.name === author)])
     },
     isReady: async (target, handle) => {
       try {
@@ -108,7 +120,16 @@ export const createAgentChoice = ({ journal, problems, clock, global }: ChoiceDe
         return false
       }
     },
-    loggedOut: (target, detail) => tell(keyOfLogin(target.name), target, detail),
-    hasWorked: ({ name }) => problems.isOver(keyOfLogin(name)),
+    hasRefused,
+    refused: (target, why, detail) => {
+      refusals = new Map([...refusals, [target.name, clock.now()]])
+      if (why === 'login') return tell(keyOfLogin(target.name), target, detail)
+      problems.report(keyOfService(target.name), null, `the agent ${target.name} cannot be used now: ${detail.replace(/[.\s]+$/, '')}. It is tried again by itself`)
+    },
+    hasWorked: ({ name }) => {
+      refusals = new Map([...refusals].filter(([n]) => n !== name))
+      problems.isOver(keyOfLogin(name))
+      problems.isOver(keyOfService(name))
+    },
   }
 }

@@ -17,7 +17,11 @@ describe('a failure', () => {
     ['a missing login', 'login', { result: 'Not logged in · Please run /login' }],
     ['a login that ended', 'login', { result: 'Failed to authenticate: OAuth token revoked. Log in again.' }],
     ['a login that is refused', 'login', { api_error_status: 401, result: 'API Error: 401' }],
-    ['an error of the service', 'crash', { api_error_status: 529, result: 'API Error: Overloaded' }],
+    ['a usage limit', 'unavailable', { api_error_status: 429, result: "You've hit your session limit" }],
+    ['a service with too much to do', 'unavailable', { api_error_status: 529, result: 'API Error: Overloaded' }],
+    ['an error of the service', 'unavailable', { api_error_status: 500, result: 'API Error: 500' }],
+    ['a service that cannot be reached', 'unavailable', { api_error_status: null, result: 'API Error: Unable to connect to API (ECONNREFUSED)' }],
+    ['a request that the service does not take', 'crash', { api_error_status: 400, result: 'API Error: 400' }],
     ['no output that fits the schema', 'bad_output', { subtype: 'error_max_structured_output_retries', errors: ['no valid output'] }],
     ['an error with an output', 'crash', { result: 'API Error: 500', structured_output: { a: 1 } }],
   ])('%s gives %s, with its text and cost', (_, why, over) => {

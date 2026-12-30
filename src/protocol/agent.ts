@@ -35,7 +35,7 @@ export const AGENT_METHODS: MethodsOf<Agent> = {
       z.object({ ok: z.literal(true), output: z.unknown(), ...cost }),
       z.object({
         ok: z.literal(false),
-        why: z.enum(['budget', 'time', 'login', 'crash', 'bad_output']),
+        why: z.enum(['budget', 'time', 'login', 'unavailable', 'crash', 'bad_output']),
         detail: text,
         ...cost,
       }),

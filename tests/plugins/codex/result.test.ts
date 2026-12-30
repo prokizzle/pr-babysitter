@@ -28,10 +28,24 @@ describe('a failure', () => {
     ['unexpected status 401 Unauthorized: Missing bearer or basic authentication in header', 'login'],
     ['Your access token could not be refreshed. Please log out and sign in again.', 'login'],
     ['Not logged in', 'login'],
-    ["You've hit your usage limit.", 'crash'],
-    ['stream disconnected before completion', 'crash'],
+    ['unexpected status 400 Bad Request: no such model', 'crash'],
   ])('of the turn has its text: %s gives %s', (message, why) =>
     expect(turnFailed(message)).toEqual({ ok: false, why, detail: message, usd: null, tokens: null }))
+  test.each([
+    "You've hit your usage limit.",
+    'exceeded retry limit, last status: 429 Too Many Requests',
+    'Quota exceeded. Check your plan and billing details.',
+    'Selected model is at capacity. Please try a different model.',
+    'unexpected status 503 Service Unavailable',
+    'stream disconnected before completion',
+  ])('of the service says nothing about the job, and costs nothing if no model answered: %s', (message) => {
+    const failure = { type: 'turn.failed', error: { message } }
+    expect(turnFailed(message)).toEqual({ ok: false, why: 'unavailable', detail: message, usd: 0, tokens: null })
+    const worked = { type: 'item.completed', item: { id: 'item_0', type: 'reasoning', text: 'x' } }
+    expect(ended({ code: 1, answer: null, stdout: lines(worked, failure) })).toMatchObject({ why: 'unavailable', usd: null, tokens: null })
+    expect(ended({ code: 1, answer: null, stdout: lines({ ...worked, type: 'item.started' }, failure) })).toMatchObject({ usd: null })
+    expect(ended({ code: 1, answer: null, stdout: lines(DONE, failure) })).toMatchObject({ why: 'unavailable', usd: null, tokens: { in: 20, out: 10 } })
+  })
   test('of a turn counts also with code 0 and an answer', () =>
     expect(ended({ stdout: lines(DONE, { type: 'turn.failed', error: { message: 'broken' } }) })).toMatchObject({ ok: false, why: 'crash', tokens: { in: 20, out: 10 } }))
   test('of the program has its code and its last words, also with an answer', () => {

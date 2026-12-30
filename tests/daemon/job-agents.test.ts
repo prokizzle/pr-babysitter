@@ -104,8 +104,11 @@ describe('which agent runs it', () => {
   test('nobody else is asked when the first one used all the money before its login ended', async () => {
     const w = jobsWorld(CODEX)
     w.agents.answerNext(failedWith('login', 5))
-    expect(await w.run('decide')).toMatchObject({ is: 'failed', why: 'budget' })
+    // It says nothing about the job, so it is no failure. The next try has its own limit, and begins with the other one.
+    expect(await w.run('decide')).toMatchObject({ is: 'waits', why: 'agents', retryAt: null })
     expect(used(w)).toEqual(['claude'])
+    await w.run('decide')
+    expect(used(w)).toEqual(['claude', 'codex'])
   })
   test('a second opinion comes from another one than the choice, or from a fresh run of the same', async () => {
     const other = { request: aRequest('check_decision', { vendor: 'other' }) }

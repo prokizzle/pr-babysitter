@@ -5,7 +5,11 @@ import { howItEnded, shortened, withLastWords } from '../../shared/agent-failure
 import type { Ended } from '../../shared/agent-program.js'
 
 const UNAUTHORIZED = 401
+const TOO_MANY_REQUESTS = 429
+// This and above: the fault of the service.
+const SERVER_ERROR = 500
 const NO_LOGIN = /^(?:Not logged in|Failed to authenticate)\b/
+const NO_CONNECTION = /^API Error: (?:Unable to connect|Connection error)\b/
 
 type Why = Extract<AgentResult, { readonly ok: false }>['why']
 
@@ -39,7 +43,9 @@ const findResults = (stdout: string): readonly ClaudeResult[] =>
 const reasonOf = ({ subtype, result = '', api_error_status }: ClaudeResult): Why => {
   if (subtype === 'error_max_budget_usd') return 'budget'
   if (subtype === 'error_max_structured_output_retries') return 'bad_output'
-  return api_error_status === UNAUTHORIZED || NO_LOGIN.test(result) ? 'login' : 'crash'
+  if (api_error_status === UNAUTHORIZED || NO_LOGIN.test(result)) return 'login'
+  const status = api_error_status ?? 0
+  return status === TOO_MANY_REQUESTS || status >= SERVER_ERROR || NO_CONNECTION.test(result) ? 'unavailable' : 'crash'
 }
 
 export const readResult = (ended: Ended): AgentResult => {
