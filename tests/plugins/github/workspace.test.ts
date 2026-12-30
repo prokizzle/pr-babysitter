@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync,
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { BRANCH, githubClone, type GithubClone } from '../../fakes/github-clone.js'
+import { mustHave } from '../../fakes/must-have.js'
 
 const GONE = 'e'.repeat(40)
 const SCRIPT = join(import.meta.dirname, '../../../vendor/babysit-prs/references/pr-branch.sh')
@@ -25,7 +26,7 @@ describe('start', () => {
     const { status, path, headSha } = await g.ask('start', g.head)
     expect([status, headSha]).toEqual(['ok', g.head])
     expect(path?.startsWith(`${realpathSync(g.folder)}/`)).toBe(true)
-    expect(readFileSync(join(path ?? '', 'button.txt'), 'utf8')).toBe('button\n')
+    expect(readFileSync(join(mustHave(path, 'the worktree'), 'button.txt'), 'utf8')).toBe('button\n')
   })
   test('uses the worktree again, with what was done in it, and never marks it as kept', async () => {
     const g = githubClone()
@@ -67,7 +68,7 @@ describe('start', () => {
     rmSync(await started(g), { recursive: true })
     const { status, path } = await g.ask('start', g.head)
     expect(status).toBe('ok')
-    expect(existsSync(join(path ?? '', 'button.txt'))).toBe(true)
+    expect(existsSync(join(mustHave(path, 'the worktree'), 'button.txt'))).toBe(true)
   })
   test('the script’s reason to stop is the detail', async () => {
     const g = githubClone()
@@ -158,7 +159,7 @@ describe('push', () => {
     const head = g.commit(BRANCH, Object.fromEntries(['pre-push', 'post-checkout', 'pre-rebase', 'post-rewrite'].map((h) => [`.husky/${h}`, hook])))
     const { path, status } = await g.ask('start', head)
     expect([status, existsSync(mark)]).toEqual(['ok', false])
-    g.change(path ?? '', 'fix.txt', 'x')
+    g.change(mustHave(path, 'the worktree'), 'fix.txt', 'x')
     g.commit('main', { 'app.txt': 'two\n' })
     // The test's own commits run the hooks.
     rmSync(mark, { force: true })
@@ -192,7 +193,7 @@ test('a file watcher that the clone names never runs', async () => {
   expect(wasRun()).toBe(false)
   const { status, headSha } = await g.ask('push', g.head)
   expect([status, wasRun()]).toEqual(['ok', false])
-  expect((await g.ask('leave', headSha ?? '')).status).toBe('ok')
+  expect((await g.ask('leave', mustHave(headSha, 'the pushed commit'))).status).toBe('ok')
   expect(wasRun()).toBe(false)
 })
 
@@ -246,7 +247,7 @@ test('the owner’s checkout, branches and stashes stay as they are', async () =
   expect((await g.ask('rebase', g.head)).status).toBe('ok')
   const pushed = await g.ask('push', g.head)
   expect(pushed).toMatchObject({ status: 'ok', headSha: g.tip(BRANCH) })
-  expect((await g.ask('leave', pushed.headSha ?? '')).status).toBe('ok')
+  expect((await g.ask('leave', mustHave(pushed.headSha, 'the pushed commit'))).status).toBe('ok')
 
   expect(g.ownersView()).toEqual(before)
   expect(g.worktrees()).toEqual([])

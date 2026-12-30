@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest'
 import type { Forge, PrRef } from '../../src/core/ports.js'
 import { forgeClient } from '../../src/daemon/plugin-clients.js'
 import type { PluginHandle } from '../../src/daemon/plugin-host.js'
+import { mustHave } from '../fakes/must-have.js'
 
 export interface ForgeWorld {
   // An open PR on a branch of the repo itself, which its author may push to. `path` is a clone.
@@ -57,7 +58,7 @@ export const forgeContract = (start: () => PluginHandle, world: () => ForgeWorld
       const { forge, w } = ready()
       const first = await workspace(forge, w, 'start', w.headSha())
       expect(first).toMatchObject({ status: 'ok', headSha: w.headSha() })
-      expect(existsSync(first.path ?? '')).toBe(true)
+      expect(existsSync(mustHave(first.path, 'the worktree'))).toBe(true)
       expect((await workspace(forge, w, 'start', w.headSha())).path).toBe(first.path)
       expect((await workspace(forge, w, 'leave', w.headSha())).status).toBe('ok')
       expect(worktrees(w)).toEqual([])

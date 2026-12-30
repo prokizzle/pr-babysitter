@@ -11,6 +11,7 @@ import { endJob } from '../../src/sandbox/end-job.js'
 import { ANSWERS, answered, failedWith } from '../fakes/agent.js'
 import { aRequest, jobsWorld, LOG_TEXT, type JobsWorld } from '../fakes/jobs.js'
 import { REPO } from '../fakes/journal.js'
+import { mustHave } from '../fakes/must-have.js'
 import { NOW, someSettings } from '../fakes/facts.js'
 
 vi.mock(import('../../src/sandbox/end-job.js'), async (original) => ({ ...(await original()), endJob: vi.fn(async () => 0) }))
@@ -22,7 +23,7 @@ beforeEach(() => {
 
 const SECRET = ['ghp', 'a1B2'.repeat(9)].join('_')
 const runs = (w: JobsWorld) => w.agents.asked().map(({ run }) => run)
-const markOf = ({ denyRead }: AgentRun) => dirname(denyRead.find((p) => p.endsWith('/closed')) ?? '')
+const markOf = ({ denyRead }: AgentRun) => dirname(mustHave(denyRead.find((p) => p.endsWith('/closed')), 'the folder of the job'))
 const history = (w: JobsWorld) => w.journal.history(REPO, 7)
 
 describe('a job that goes well', () => {

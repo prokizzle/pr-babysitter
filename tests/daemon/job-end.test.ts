@@ -10,6 +10,7 @@ import * as unlock from '../../src/sandbox/unlock-folder.js'
 import { ANSWERS, answered, DOWN, failedWith } from '../fakes/agent.js'
 import { jobsWorld, type JobsWorld } from '../fakes/jobs.js'
 import { REPO } from '../fakes/journal.js'
+import { mustHave } from '../fakes/must-have.js'
 import { aWorktree } from '../fakes/worktree.js'
 
 vi.mock(import('../../src/sandbox/end-job.js'), async (original) => ({ ...(await original()), endJob: vi.fn(async () => 0) }))
@@ -20,7 +21,7 @@ beforeEach(() => {
   vi.mocked(endJob).mockReset().mockResolvedValue(0)
 })
 
-const markOf = ({ denyRead }: AgentRun) => dirname(denyRead.find((p) => p.endsWith('/closed')) ?? '')
+const markOf = ({ denyRead }: AgentRun) => dirname(mustHave(denyRead.find((p) => p.endsWith('/closed')), 'the folder of the job'))
 const history = (w: JobsWorld) => w.journal.history(REPO, 7)
 
 describe('the end of a job', () => {
