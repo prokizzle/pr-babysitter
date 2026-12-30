@@ -6,6 +6,7 @@ import {
   PERSON_RETRY_AFTER,
   wait,
   waitForAgent,
+  waitForOwner,
   waitForPerson,
   type DecideInput,
   type Decision,
@@ -71,7 +72,7 @@ export const gateFailed: Row = (c) => {
 
 // Row 20
 export const neverMerges: Row = ({ i }) =>
-  i.settings.merge === 'never' ? waitForPerson('the owner to merge it', null, 'merge-ready') : null
+  i.settings.merge === 'never' ? waitForOwner('the owner to merge it', null, 'merge-ready') : null
 
 // Row 21
 export const approvalRequired: Row = ({ i: { settings, facts, now } }) =>

@@ -21,8 +21,8 @@ export interface DecideInput extends GateInput {
 export interface Decision {
   readonly action: Action
   readonly reason: string
-  // Whose move is next, if somebody has to make one.
-  readonly by?: 'person' | 'agent'
+  // Whose move is next, if somebody has to make one. Only the owner can do what waits for the owner.
+  readonly by?: 'person' | 'owner' | 'agent'
 }
 
 // A row that wants an agent while none may start. The rows after it that need no agent still run.
@@ -57,6 +57,7 @@ export const wait = (
   reason: `waits for: ${waitsFor}`,
 })
 export const waitForPerson = (...words: Parameters<typeof wait>): Decision => ({ ...wait(...words), by: 'person' })
+export const waitForOwner = (...words: Parameters<typeof wait>): Decision => ({ ...wait(...words), by: 'owner' })
 export const block = (why: string, retryAt: number | null = null): Decision => ({
   action: { type: 'block', why, retryAt },
   reason: why,

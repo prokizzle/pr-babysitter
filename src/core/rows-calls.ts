@@ -8,7 +8,7 @@ import {
   forge,
   job,
   wait,
-  waitForPerson,
+  waitForOwner,
   type AgentRow,
   type Context,
   type DecideInput,
@@ -48,7 +48,7 @@ import { lastRefresh } from './work.js'
 // Row 9
 export const openQuestion: Row = ({ i: { history } }) => {
   const question = history.questions.find((q) => q.state === 'open')
-  return question === undefined ? null : waitForPerson(`the owner to answer question ${question.id}`)
+  return question === undefined ? null : waitForOwner(`the owner to answer question ${question.id}`)
 }
 
 const stepOf = ({ history, settings }: DecideInput, call: HardCall): HardCallStep => {
@@ -203,7 +203,7 @@ const whatIsLost = ({ facts, history }: DecideInput): readonly string[] => {
 const irreversible = (c: Context): Decision | PassedOver => {
   const { facts, history, settings } = c.i
   // An answer would change nothing.
-  if (settings.merge === 'never') return waitForPerson('the owner to merge it: a change in it cannot be undone', null, 'merge-ready')
+  if (settings.merge === 'never') return waitForOwner('the owner to merge it: a change in it cannot be undone', null, 'merge-ready')
   const what = whatIsLost(c.i)
   const answer = answerTo(history, IRREVERSIBLE, facts)
   if (answer?.choice !== 'instead') return ask(c.i, irreversibleQuestion(facts, what))

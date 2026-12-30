@@ -15,7 +15,6 @@ const MINUTE = 60_000
 // More than any PR needs. If its state keeps changing, the next check goes on.
 const MOST_LOOKS = 25
 const JOB_ROW = 4
-const OWNER_ROWS: readonly number[] = [9, 20]
 const LIFE = ['pr.seen', 'pr.merged', 'pr.closed']
 
 type Tell = (type: string, reason: string, data?: unknown) => void
@@ -86,14 +85,14 @@ const mustLookAgain = (ctx: RepoContext, { decision: { row }, facts }: Look): bo
 
 const endOf = (ctx: RepoContext, look: Look): Ended | null => {
   const { decision, facts, history } = look
-  const { action, row, by } = decision
+  const { action, by } = decision
   if (action.type !== 'none' && action.type !== 'block') return null
   return {
     outcome: action.type === 'block' ? 'blocked' : action.outcome,
     retryAt: mustLookAgain(ctx, look) ? ctx.clock.now() + MINUTE : action.retryAt,
     line: `${statusLine(decision, facts)}${requestWords(facts, knownFrom(history, new Set()))}`,
-    needsOwner: action.type === 'block' || OWNER_ROWS.includes(row),
-    stuck: action.type === 'block' ? 'blocked' : by === 'person' ? by : null,
+    needsOwner: action.type === 'block' || by === 'owner',
+    stuck: action.type === 'block' ? 'blocked' : by === 'person' || by === 'owner' ? 'person' : null,
     waitsForAgent: by === 'agent',
   }
 }
