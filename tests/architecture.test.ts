@@ -57,10 +57,22 @@ const crossPluginImports = (root: string): readonly string[] =>
       .map((s) => `${path}: ${s}`)
   })
 
+// A date built from a value is pure; `new Date`, `new Date()` and `Date()` read the clock.
+const IMPURE = new RegExp(
+  [
+    /Date\.now|new Date\b(?!\s*\(\s*[^\s)])|\bDate\(\s*\)|\bperformance\./,
+    /Math\.random|\bcrypto\./,
+    /node:|process\./,
+    /\bfetch\(|\bset(?:Timeout|Interval|Immediate)\b/,
+  ]
+    .map((part) => part.source)
+    .join('|'),
+)
+
 test('core imports only core, zod and smol-toml', () =>
   expect(badImports('src/core', ['zod', 'smol-toml'])).toEqual([]))
-test('core never reads the clock, randomness, disk or processes', () =>
-  expect(matches('src/core', /Date\.now|new Date\(\)|Math\.random|node:|process\./)).toEqual([]))
+test('core never reads the clock, randomness, disk, network or processes', () =>
+  expect(matches('src/core', IMPURE)).toEqual([]))
 test('core names no product', () =>
   expect(matches('src/core', /github|claude|codex|dependabot|renovate/i)).toEqual([]))
 // protocol re-exports the core types that plugins need
@@ -72,6 +84,10 @@ test('the checker sees every way of importing', () =>
   expect(badImports('tests/fixtures/sneaky-core', [])).toHaveLength(6))
 test('the checker finds a planted word', () =>
   expect(matches('tests/fixtures/bad-core', /node:/)).toEqual(['tests/fixtures/bad-core/index.ts:2']))
+test('the checker finds every planted impurity and spares a date built from a value', () =>
+  expect(matches('tests/fixtures/impure-core', IMPURE)).toEqual(
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((line) => `tests/fixtures/impure-core/index.ts:${line}`),
+  ))
 test('the checker finds a plugin reaching outside itself', () =>
   expect(crossPluginImports('tests/fixtures/bad-plugins')).toEqual([
     'tests/fixtures/bad-plugins/one/index.ts: ../two/index.js',
