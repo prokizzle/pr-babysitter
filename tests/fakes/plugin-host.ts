@@ -1,4 +1,5 @@
 // Starts fake plugins, and ends all of them after each test, also after a failed one.
+import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { afterEach, expect, vi } from 'vitest'
 import type { Clock } from '../../src/daemon/clock.js'
@@ -61,11 +62,12 @@ export const fakeClock = () => {
   }
 }
 
+// One that has ended, but that its parent has not cleared away yet, does nothing any more. The system still knows its
+// number, so a signal would find it.
 export const isAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
+  const { status, stdout } = spawnSync('/bin/ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' })
+  // null: ps itself did not run, which says nothing about the process.
+  if (status === null) throw new Error('ps could not be run')
+  const state = stdout.trim()
+  return state !== '' && !state.startsWith('Z')
 }
