@@ -215,7 +215,7 @@ export const fakeForge = (clock: Clock) => {
   const forge: Forge = {
     check: answering('check', () => ({ ok: true, problems: [] })),
     identify: answering('identify', ({ path }) => {
-      const repo = [...repos.keys()].find((name) => path.endsWith(name))
+      const repo = [...repos.keys()].find((name) => `${path}/`.includes(`/${name}/`))
       if (repo === undefined) throw new PluginError('failed', `${path} is no clone`)
       return { repo, defaultBranch: 'main' }
     }),

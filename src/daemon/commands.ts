@@ -1,11 +1,14 @@
 // What the owner's commands do in the background program.
+import { execFile } from 'node:child_process'
 import { realpathSync, statSync } from 'node:fs'
+import { promisify } from 'node:util'
 import type { Forge } from '../core/ports.js'
 import type { Journal } from '../journal/journal.js'
 import type { Added, Commands, Timeline } from '../protocol/commands.js'
 import type { ConfigStore, WatchedRepo } from './config-store.js'
 import { reasonOf } from './context.js'
 import type { Engine } from './engine.js'
+import { pluginEnvironment } from './state.js'
 
 const OTHER_LOOPS =
   'Do not run it on a repo that another babysitting loop also covers. babysit cannot detect that reliably.'
@@ -35,6 +38,19 @@ const isFolder = (path: string): boolean => statSync(path, { throwIfNoEntry: fal
 // A link to a folder is the same clone. One that is gone has only its written path.
 const realPath = (path: string): string => (isFolder(path) ? realpathSync(path) : path)
 
+const GIT_TIMEOUT_MS = 10_000
+
+// The top folder of the clone that the folder is in. Worktrees are made from there, and `remove` looks for it.
+const topOf = async (path: string): Promise<string> => {
+  const options = { cwd: path, env: pluginEnvironment(process.env), timeout: GIT_TIMEOUT_MS }
+  try {
+    const { stdout } = await promisify(execFile)('git', ['rev-parse', '--show-toplevel'], options)
+    return stdout.replace(/\n$/, '')
+  } catch (error) {
+    throw new Error(`${path} is not a clone of a GitHub repo: ${reasonOf(error)}`, { cause: error })
+  }
+}
+
 const repoOf = async (forge: CommandDeps['forge'], path: string): Promise<string> => {
   try {
     return (await forge.identify({ path })).repo
@@ -53,7 +69,7 @@ const alreadyThere = (found: WatchedRepo, path: string, mode: WatchedRepo['mode'
 
 const add = ({ config, forge }: CommandDeps): Commands['add'] => async ({ path: given, watchOnly }) => {
   if (!isFolder(given)) throw new Error(`${given} is not a folder`)
-  const path = realpathSync(given)
+  const path = await topOf(realpathSync(given))
   const mode = watchOnly ? 'watch-only' : 'act'
   const repo = await repoOf(forge, path)
   // Read after the wait: another command can have changed the list meanwhile.

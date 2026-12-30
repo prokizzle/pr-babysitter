@@ -2,7 +2,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
-import { aBabysit, aHome, command } from '../fakes/babysit.js'
+import { aBabysit, aHome, command, makeClone } from '../fakes/babysit.js'
 
 const APP = 'a/app'
 const OTHER = 'b/app'
@@ -33,6 +33,15 @@ describe('add', () => {
     expect((await b.run('add', 'clones/a/app')).code).toBe(0)
     expect(repos(b)).toContain(`path = "${b.clone(APP)}"`)
   })
+  test('of a folder inside a clone watches the whole clone', async () => {
+    const b = await aBabysit([APP])
+    const inside = join(b.clone(APP), 'src', 'deep')
+    mkdirSync(inside, { recursive: true })
+    expect((await b.run('add', inside)).code).toBe(0)
+    expect(repos(b)).toContain(`path = "${b.clone(APP)}"`)
+    expect((await b.run('add', b.clone(APP))).out).toContain('already watched')
+    expect((await b.run('remove', inside)).code).toBe(0)
+  })
   test('twice changes nothing', async () => {
     const b = await aBabysit([APP])
     await b.run('add', b.clone(APP))
@@ -48,7 +57,7 @@ describe('add', () => {
     const before = repos(b)
     expect(before).toContain('mode = "watch-only"')
     const other = join(b.home, 'second', APP)
-    mkdirSync(other, { recursive: true })
+    makeClone(other)
     for (const args of [[b.clone(APP)], [other, '--watch-only']]) {
       const { code, err } = await b.run('add', ...args)
       expect(code).toBe(1)

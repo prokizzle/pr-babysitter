@@ -1,5 +1,6 @@
 // The background program in this process, with the fake forge and folders of its own, and the commands beside it.
 // Every one is stopped after its test, also after a failed one.
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -26,6 +27,12 @@ export const aHome = (): string => {
   return home
 }
 
+// Without a template, the owner's own git hooks are not in it.
+export const makeClone = (path: string): void => {
+  mkdirSync(path, { recursive: true })
+  execFileSync('git', ['init', '--quiet', '--template=', path])
+}
+
 export interface Ran { readonly code: number; readonly out: string; readonly err: string }
 
 export const command = async (home: string, ...args: readonly string[]): Promise<Ran> => {
@@ -48,7 +55,7 @@ export const aBabysit = async (repos: readonly string[] = [], settings = '') => 
   const clone = (repo: string) => join(home, 'clones', repo)
   for (const repo of repos) {
     fake.addRepo(repo)
-    mkdirSync(clone(repo), { recursive: true })
+    makeClone(clone(repo))
   }
   mkdirSync(paths.config, { recursive: true })
   if (settings !== '') writeFileSync(join(paths.config, 'config.toml'), settings)

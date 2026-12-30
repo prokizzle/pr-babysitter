@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, vi } from 'vitest'
 import { pathsFor } from '../../src/shared/paths.js'
-import { aHome, afterwards, type Ran } from '../fakes/babysit.js'
+import { aHome, afterwards, makeClone, type Ran } from '../fakes/babysit.js'
 import { fakeGitHub } from '../fakes/github.js'
 import { isAlive } from '../fakes/plugin-host.js'
 
@@ -80,6 +80,7 @@ test('of several that start at the same moment one runs, and the others are refu
 
 test('watches a clone through the real plugin, and writes nothing to GitHub when it only watches', async () => {
   const w = world()
+  makeClone(w.home)
   w.gh.answer('repo view', { json: { nameWithOwner: 'octo/app', defaultBranchRef: { name: 'main' } } })
   w.gh.answer('graphql ReadFile', { json: { data: { repository: { object: null } } } })
   await w.daemon()

@@ -66,10 +66,11 @@ export class RepoWatch {
     return this.#rules !== before
   }
 
-  // Makes the next check look at these PRs again, also if it is running now.
+  // Makes the next check look at these PRs again, also if it is running now. If the journal fails, this throws, and
+  // the next check forgets all PRs: the caller may not come back with the same change.
   forget(prs: readonly number[] | 'all', except: number | null = null): void {
     const { journal } = this.#deps
-    const known = new Set([...journal.unsettledPrs(this.repo), ...this.#prs.map((p) => p.number)])
+    const known = new Set([...this.#unsettled(), ...this.#prs.map((p) => p.number)])
     const chosen = [...known].filter((pr) => pr !== except && (prs === 'all' || prs.includes(pr)))
     this.#forgotten = new Set([...this.#forgotten, ...chosen])
     for (const pr of chosen) {
@@ -81,12 +82,11 @@ export class RepoWatch {
     }
   }
 
-  // The same for a caller that cannot handle a journal that fails: then the next check forgets all PRs.
+  // The same for a caller that cannot handle a journal that fails.
   forgetSafely(prs: readonly number[] | 'all'): void {
     try {
       this.forget(prs)
     } catch (error) {
-      this.#mustForgetAll = true
       this.#problem = `The repo could not be checked: ${reasonOf(error)}`
     }
   }
@@ -116,6 +116,15 @@ export class RepoWatch {
       working: 0,
       needYou: views.filter(({ view }) => view.needsOwner).length,
       prs: views.map(({ p, view }) => ({ pr: p.number, title: p.title, line: view.line })),
+    }
+  }
+
+  #unsettled(): readonly number[] {
+    try {
+      return this.#deps.journal.unsettledPrs(this.repo)
+    } catch (error) {
+      this.#mustForgetAll = true
+      throw error
     }
   }
 

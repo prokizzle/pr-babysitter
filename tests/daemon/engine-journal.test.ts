@@ -72,6 +72,23 @@ describe('a journal that fails', () => {
     await w.time.pass(5 * MINUTE)
     expect(factsOf(w)).toBeGreaterThan(1)
   })
+  test('when the repo gets new rules of its own does not lose that change', async () => {
+    const w = aWorld()
+    w.fake.addPr(APP, unread)
+    let isBroken = false
+    const e = await w.start({ journal: breaking(w, ['unsettledPrs'], () => isBroken) })
+    await w.time.pass(5 * MINUTE)
+    expect(factsOf(w)).toBe(1)
+    // The disk fails at the very moment when the new rules are known.
+    w.fake.putFile(APP, 'merge = "never"\n')
+    w.fake.beforeCall(({ method }) => { isBroken = method === 'readFile' })
+    await w.time.pass(MINUTE)
+    expect(e.status().repos[0]?.problem).toContain('the disk is full')
+    w.fake.beforeCall(() => {})
+    isBroken = false
+    await w.time.pass(5 * MINUTE)
+    expect(factsOf(w)).toBeGreaterThan(1)
+  })
   test('at the end of a PR notes neither the end nor how its last action ended, and then both', async () => {
     const w = aWorld()
     w.fake.addPr(APP, { state: 'merged' })
