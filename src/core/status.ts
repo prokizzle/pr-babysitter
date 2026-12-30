@@ -18,6 +18,8 @@ export interface RepoStatus {
   // null: something moves.
   readonly quietSince: number | null
   readonly problem: string | null
+  // No check since the program began has come to its end, so `prs` can be empty or say too little.
+  readonly neverRead: boolean
   readonly working: number
   readonly needYou: number
   readonly prs: readonly PrLine[]

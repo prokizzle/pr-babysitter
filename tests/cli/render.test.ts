@@ -6,7 +6,7 @@ import type { StatusReply } from '../../src/protocol/commands.js'
 const at = (hour: number, minute: number, day = 30) => new Date(2026, 11, day, hour, minute).getTime()
 const NOW = at(12, 0)
 const repo = (over: Partial<RepoStatus> = {}): RepoStatus => ({
-  repo: 'me/goodparts', mode: 'act', paused: false, quietSince: null, problem: null, working: 0, needYou: 0, prs: [], ...over,
+  repo: 'me/goodparts', mode: 'act', paused: false, quietSince: null, problem: null, neverRead: false, working: 0, needYou: 0, prs: [], ...over,
 })
 const reply = (repos: readonly RepoStatus[], over: Partial<StatusReply> = {}): StatusReply =>
   ({ repos, problem: null, today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false }, ...over })

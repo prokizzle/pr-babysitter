@@ -10,11 +10,15 @@ const event = (type: string, over: Partial<JournalEvent> = {}): JournalEvent =>
   ({ id: ++id, at: 0, repo: 'a/app', pr: 7, type, actionId: null, reason: 'r', data: null, ...over })
 const pr = (over: Partial<PrLine> = {}): PrLine => ({ pr: 7, title: 't', line: 'green', stuck: null, ...over })
 const repo = (prs: readonly PrLine[], over: Partial<RepoStatus> = {}): RepoStatus =>
-  ({ repo: 'a/app', mode: 'act', paused: false, quietSince: null, problem: null, working: 0, needYou: 0, prs, ...over })
+  ({ repo: 'a/app', mode: 'act', paused: false, quietSince: null, problem: null, neverRead: false, working: 0, needYou: 0, prs, ...over })
 const status = (repos: readonly RepoStatus[] = [], today: Partial<StatusView['today']> = {}): StatusView =>
   ({ repos, today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false, ...today } })
 
 describe('the summary', () => {
+  test('names the repos that could not be read, also when there is nothing else to report', () => {
+    const repos = [repo([], { neverRead: true }), repo([], { repo: 'b/lib' }), repo([], { repo: 'c/web', neverRead: true })]
+    expect(summarize([], status(repos))).toEqual({ title: 'Daily summary', body: 'Could not be read: a/app, c/web.' })
+  })
   test('lists the seven things of the design', () => {
     const events = [
       event('pr.merged'),

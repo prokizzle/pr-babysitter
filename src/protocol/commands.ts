@@ -57,7 +57,7 @@ const count = z.int().nonnegative()
 const line = z.object({ pr: z.int(), title: z.string(), line: z.string(), stuck: z.enum(['blocked', 'person']).nullable() })
 const repoStatus: z.ZodType<RepoStatus> = z.object({
   repo: z.string(), mode, paused: z.boolean(), quietSince: z.number().nullable(), problem: z.string().nullable(),
-  working: count, needYou: count, prs: z.array(line),
+  neverRead: z.boolean(), working: count, needYou: count, prs: z.array(line),
 })
 const event: z.ZodType<JournalEvent> = z.object({
   id: z.int(), at: z.number(), repo: z.string(), pr: z.int().nullable(), type: z.string(),

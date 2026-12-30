@@ -12,6 +12,8 @@ import { logSafe } from './plugin-calls.js'
 import type { Log } from './plugin-host.js'
 
 const LOOK_EVERY_MS = 60_000
+// About an hour while the Mac is awake: a sleep does not count.
+const MOST_LOOKS = 60
 const DAY = 24 * 60 * 60_000
 // The second one is of a day with nothing to report. Without it, the first merge of that day would send a summary.
 const SUMMARIES = ['summary.ready', 'summary.empty']
@@ -69,13 +71,34 @@ const send = (deps: SummaryDeps, day: string): void => {
   else journal.append({ ...place, type: 'summary.ready', reason: summary.title, data: { ...summary, day } })
 }
 
-const sendIfDue = async (deps: SummaryDeps, signal: AbortSignal): Promise<void> => {
-  const { journal, config, engine, clock, zone } = deps
+// A summary that is due, but waits for a repo that was never read.
+interface Waiting {
+  readonly day: string
+  readonly looks: number
+}
+
+const dueDay = ({ journal, config, clock, zone }: SummaryDeps): string | null => {
   const now = clock.now()
-  if (!summaryDue(now, config.current().owner.global.summaryAt, dayOf(lastOf(journal)), zone)) return
+  const isDue = summaryDue(now, config.current().owner.global.summaryAt, dayOf(lastOf(journal)), zone)
+  return isDue ? localDay(now, zone) : null
+}
+
+// Gives what to wait for. null: nothing is due any more.
+const sendIfDue = async (deps: SummaryDeps, waiting: Waiting | null, signal: AbortSignal): Promise<Waiting | null> => {
+  const { engine } = deps
+  // The wait can go on past midnight, when nothing is due yet for the new day.
+  const day = dueDay(deps) ?? waiting?.day
+  if (day === undefined) return null
+  const looks = waiting?.day === day ? waiting.looks + 1 : 1
+  const mustWait = () => looks < MOST_LOOKS && engine.status().repos.some((r) => r.neverRead)
+  // The repo is tried again by its own loop. To ask for more checks here would make a short failure look like a long one.
+  if (looks > 1 && mustWait()) return { day, looks }
   // After a start or a sleep, nobody knows yet how the PRs are.
   await engine.checkNow()
-  if (!signal.aborted) send(deps, localDay(now, zone))
+  if (signal.aborted) return null
+  if (mustWait()) return { day, looks }
+  send(deps, day)
+  return null
 }
 
 export const startSummaries = (deps: SummaryDeps): Summaries => {
@@ -83,9 +106,10 @@ export const startSummaries = (deps: SummaryDeps): Summaries => {
   const stopping = new AbortController()
   const { signal } = stopping
   const run = async (): Promise<void> => {
+    let waiting: Waiting | null = null
     while (!signal.aborted) {
       try {
-        await sendIfDue(deps, signal)
+        waiting = await sendIfDue(deps, waiting, signal)
       } catch (error) {
         if (!signal.aborted) log(logSafe(`The daily summary failed, and is tried again: ${reasonOf(error)}`))
       }

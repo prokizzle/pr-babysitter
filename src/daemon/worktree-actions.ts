@@ -1,6 +1,7 @@
 // The actions that need the PR's worktree: bringing its branch up to date, and cleaning up.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { z } from 'zod'
 import type { Action } from '../core/actions.js'
 import type { PrHistory } from '../core/history.js'
 import type { WorkspaceRequest, WorkspaceResult } from '../core/ports.js'
@@ -13,6 +14,8 @@ type RefreshStatus = NonNullable<PrHistory['refreshed']>['status']
 interface Rebased {
   readonly status: RefreshStatus
   readonly detail: string
+  // The new head, if it was pushed.
+  readonly pushed?: string
 }
 
 const workspace = (ctx: RepoContext, { facts }: Look, op: WorkspaceRequest['op'], expectSha = facts.headSha) =>
@@ -47,6 +50,24 @@ const leaveTree = async (ctx: RepoContext, look: Look, headSha: string): Promise
   ctx.problems.isOver(problemOf(look))
 }
 
+const UPDATED = 'pr.updated'
+
+const tellUpdated = ({ journal, clock, clone: { repo } }: RepoContext, pr: number, headSha: string): void =>
+  void journal.append({
+    at: clock.now(), repo, pr, type: UPDATED, actionId: null, reason: 'the program pushed a new head', data: { headSha },
+  })
+
+const updated = z.object({ headSha: z.string() })
+
+// For a push whose end nobody noted, because of a crash or an error right after it.
+export const noteLostPush = (ctx: RepoContext, { facts: { number: pr, headSha }, history }: Look): void => {
+  if (!history.ourPushes.has(headSha)) return
+  const isTold = ctx.journal
+    .timeline(ctx.clone.repo, pr)
+    .some((e) => e.type === UPDATED && updated.safeParse(e.data).data?.headSha === headSha)
+  if (!isTold) tellUpdated(ctx, pr, headSha)
+}
+
 const push = async (ctx: RepoContext, look: Look, headSha: string): Promise<Rebased> => {
   // Known before it happens: afterwards the push must not look like one by somebody else.
   const { ourPushes } = ctx.journal.history(ctx.clone.repo, look.facts.number)
@@ -54,7 +75,7 @@ const push = async (ctx: RepoContext, look: Look, headSha: string): Promise<Reba
   const { status, detail } = await workspace(ctx, look, 'push')
   if (status !== 'ok') return { status: 'stopped', detail }
   await leaveTree(ctx, look, headSha)
-  return { status, detail }
+  return { status, detail, pushed: headSha }
 }
 
 const rebase = async (ctx: RepoContext, look: Look): Promise<Rebased> => {
@@ -81,10 +102,13 @@ export const refresh = async (ctx: RepoContext, look: Look, { begin, done, faile
   } catch (error) {
     return failed(reasonOf(error))
   }
-  const { status, detail } = result
+  const { status, detail, pushed } = result
   const refreshed = { headSha, baseSha, status, detail, retryAt: null }
   if (status === 'ok') {
-    done(detail, { refreshed })
+    ctx.journal.transaction(() => {
+      done(detail, { refreshed })
+      if (pushed !== undefined) tellUpdated(ctx, look.facts.number, pushed)
+    })
     // The forge has to see the new head first, and starts the checks again.
     return { ...blocked('was brought up to date, waits for its new checks', null), outcome: 'updated' }
   }

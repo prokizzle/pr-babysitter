@@ -46,6 +46,7 @@ export class RepoWatch {
   #profile: { readonly value: RepoProfile; readonly at: number } | null = null
   #rules = ''
   #problem: string | null = null
+  #neverRead = true
   #failures = 0
   #lastChangeAt: number
   #quietSince: number | null = null
@@ -116,6 +117,8 @@ export class RepoWatch {
       paused,
       quietSince: this.#quietSince,
       problem: this.#problem,
+      // Nobody waits for what a paused repo has to say.
+      neverRead: this.#neverRead && !paused,
       // Stage B: the PRs with a running job.
       working: 0,
       needYou: views.filter(({ view }) => view.needsOwner).length,
@@ -177,6 +180,7 @@ export class RepoWatch {
     await this.#readFile(overview.health?.sha ?? null, this.#needsPass(overview))
     this.#problem = this.#file.problem
     await this.#passAll(overview, signal)
+    this.#neverRead = false
     return this.#wait(overview)
   }
 
@@ -191,6 +195,8 @@ export class RepoWatch {
   #cloneIsGone(): number {
     this.#problem = `The clone ${this.#path} is not there`
     this.#problems.report('clone', null, this.#problem)
+    // There is nothing to read, and the owner is told of it.
+    this.#neverRead = false
     return MINUTE
   }
 

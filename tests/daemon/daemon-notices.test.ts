@@ -2,6 +2,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
+import { startSummaries } from '../../src/daemon/daily-summary.js'
 import { startNotices } from '../../src/daemon/notices.js'
 import { aBabysit } from '../fakes/babysit.js'
 import { APP, aWorld, type World } from '../fakes/engine.js'
@@ -120,6 +121,60 @@ describe('a login that expired', () => {
     await w.time.pass(2 * 60 * MINUTE)
     expect(notifier.shown()).toMatchObject([{ title: 'a/app has a problem', body: expect.stringContaining('404') }])
   })
+})
+
+describe('a program that starts while the forge is down', () => {
+  const requested = read([{ name: 'sam', kind: 'person' as const, members: [], at: 0 }])
+  const summaries = (w: World) => events(w, 'summary.ready').map((e) => (e.data as { body: string }).body)
+  const startedWhileDown = async (method: 'overview' | 'profile') => {
+    const w = aWorld('[summary]\nat = "00:00"\n')
+    w.fake.addPr(APP, { requested })
+    let isDown = true
+    w.fake.beforeCall((call) => { if (isDown && call.method === method) throw new Error('no network') })
+    const engine = await w.start()
+    const { journal, config, time: { clock } } = w
+    const running = startSummaries({ journal, config, engine, clock, zone: LA, log: () => {} })
+    return { w, engine, running, up: () => { isDown = false } }
+  }
+  test.each(['overview', 'profile'] as const)('sends one summary, with the PR that waits, once %s works', async (method) => {
+    const { w, engine, running, up } = await startedWhileDown(method)
+    await w.time.pass(MINUTE)
+    expect(engine.status().repos).toMatchObject([{ neverRead: true }])
+    expect(w.journal.since(0, ['summary.ready', 'summary.empty'])).toEqual([])
+    up()
+    await w.time.pass(6 * MINUTE)
+    expect(engine.status().repos).toMatchObject([{ neverRead: false }])
+    expect(summaries(w)).toEqual([expect.stringMatching(/^Waiting for a person: a\/app#7: /)])
+    await w.time.pass(60 * MINUTE)
+    expect(summaries(w)).toHaveLength(1)
+    await running.stop()
+  })
+  test('does not wait for a repo that is paused, or whose clone is gone', async () => {
+    const { w, engine, running } = await startedWhileDown('overview')
+    w.config.saveRepos([w.watched(APP, { paused: true })])
+    expect(engine.status().repos).toMatchObject([{ neverRead: false }])
+    w.config.saveRepos([w.watched()])
+    expect(engine.status().repos).toMatchObject([{ neverRead: true }])
+    rmSync(w.watched().path, { recursive: true })
+    await w.time.pass(20 * MINUTE)
+    expect(engine.status().repos).toMatchObject([{ neverRead: false }])
+    await running.stop()
+  })
+})
+
+test('a hook for pr.updated gets each push of the program once', async () => {
+  const w = aWorld('[[notify]]\nplugin = "command"\ncommand = ["hook"]\nevents = ["pr.updated"]\n')
+  const notifier = withNotices(w)
+  w.fake.addPr(APP, { behindBase: true, mustBeCurrent: true, pending: 1 })
+  await w.start()
+  const first = w.fake.factsOf(APP, 7).headSha
+  expect(notifier.shown()).toMatchObject([{ plugin: 'command', event: 'pr.updated', data: { repo: APP, pr: 7, data: { headSha: first } } }])
+  await w.time.pass(30 * MINUTE)
+  expect(notifier.shown()).toHaveLength(1)
+  w.fake.change(APP, 7, { behindBase: true, pending: 1 })
+  await w.time.pass(30 * MINUTE)
+  expect(w.fake.effects()).toEqual(['push a/app#7', 'push a/app#7'])
+  expect(notifier.events()).toEqual(['pr.updated', 'pr.updated'])
 })
 
 test('a refresh that keeps stopping gives one notice of a blocked PR', async () => {

@@ -65,6 +65,7 @@ export const summarize = (
     ['Waiting for a person', waiting.map((p) => p.text), '; '],
     ['The default branch fails', redBranches(events), '; '],
     ['Spent on agents', spending(today), ''],
+    ['Could not be read', repos.filter((r) => r.neverRead).map((r) => r.repo), ', '],
   ]
   const lines = sections.filter(([, items]) => items.length > 0).map(([name, items, gap]) => `${name}: ${items.join(gap)}.`)
   if (lines.length === 0) return null

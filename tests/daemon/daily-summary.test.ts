@@ -40,6 +40,51 @@ const world = (at: string, firstCheck = async () => {}) => {
   }
 }
 
+const statusOf = (neverRead: boolean): StatusView => ({
+  repos: [{
+    repo: 'a/app', mode: 'act', paused: false, quietSince: null, problem: null, neverRead, working: 0, needYou: 0,
+    prs: neverRead ? [] : [{ pr: 7, title: 't', line: 'waits for a review', stuck: 'person' }],
+  }],
+  today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false },
+})
+
+describe('while a repo was never read', () => {
+  test('the summary waits, and is sent within a minute after it was read', async () => {
+    const w = world('2026-12-30T17:00Z')
+    w.setStatus(statusOf(true))
+    await w.time.pass(30 * MINUTE)
+    expect(w.log.since(0, ['summary.ready', 'summary.empty'])).toEqual([])
+    // The repo looks again by itself, after its own gaps.
+    expect(w.checks()).toBe(1)
+    w.setStatus(statusOf(false))
+    await w.time.pass(MINUTE)
+    expect(w.sent()).toMatchObject([{ data: { day: '2026-12-30', body: 'Waiting for a person: a/app#7: waits for a review.' } }])
+    await w.time.pass(5 * HOUR)
+    expect(w.sent()).toHaveLength(1)
+  })
+  test('the summary waits for an hour in which the Mac is awake, and then names the repo', async () => {
+    const w = world('2026-12-30T17:00Z')
+    w.setStatus(statusOf(true))
+    await w.time.pass(10 * MINUTE)
+    w.time.jump(3 * HOUR)
+    await w.time.pass(45 * MINUTE)
+    expect(w.sent()).toEqual([])
+    await w.time.pass(10 * MINUTE)
+    expect(w.sent()).toMatchObject([{ data: { body: 'Could not be read: a/app.' } }])
+    expect(w.checks()).toBe(2)
+  })
+  test('the summary that waits past midnight is still sent, for the day on which it was due', async () => {
+    const w = world('2026-12-31T07:50Z')
+    w.setStatus(statusOf(true))
+    await w.time.pass(20 * MINUTE)
+    w.setStatus(statusOf(false))
+    await w.time.pass(MINUTE)
+    expect(w.sent()).toMatchObject([{ data: { day: '2026-12-30' } }])
+    await w.time.pass(10 * HOUR)
+    expect(w.sent().map((e) => e.data)).toMatchObject([{ day: '2026-12-30' }, { day: '2026-12-31' }])
+  })
+})
+
 describe('the daily summary', () => {
   test('is sent at 09:00 while awake, after a fresh look', async () => {
     const w = world('2026-12-30T16:00Z')

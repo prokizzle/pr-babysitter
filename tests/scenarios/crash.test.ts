@@ -117,11 +117,13 @@ test.each<[string, Scenario, number]>([
   ['queued by the program', armedByProgram('queue', true), 12],
 ])('a kill after any step repeats nothing and leaves nothing out: %s', async (_, scenario, fewest) => {
   const { w, steps } = await run(scenario, Infinity)
+  const pushes = scenario.effects.filter((e) => e.startsWith('push '))
   expect(w.fake.effects()).toEqual(scenario.effects)
   expect(steps).toBeGreaterThan(fewest)
   for (let killedAfter = 1; killedAfter <= steps; killedAfter += 1) {
     const { w: after } = await run(scenario, killedAfter)
     expect(after.fake.effects(), `killed after step ${killedAfter}`).toEqual(scenario.effects)
+    expect(after.types().filter((t) => t === 'pr.updated'), `killed after step ${killedAfter}`).toHaveLength(pushes.length)
     expect(after.worktrees(), `killed after step ${killedAfter}`).toEqual([])
     expect(after.journal.unfinished().filter((e) => e.type === 'disarm'), `killed after step ${killedAfter}`).toEqual([])
   }
