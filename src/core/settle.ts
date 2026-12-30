@@ -3,11 +3,11 @@
 import { dependencyLevel } from './dependencies.js'
 import type { PrFacts } from './facts.js'
 import { knownFrom } from './gate-input.js'
-import { callStillApplies, isActive, needsCode, nextHardCallStep, questionSubject } from './hard-calls.js'
-import type { HardCall, PrHistory, Question } from './history.js'
+import { bothViews, callStillApplies, isActive, needsCode, nextHardCallStep, questionSubject } from './hard-calls.js'
+import type { HardCall, PrHistory, Question, Work } from './history.js'
 import { openQuestions } from './people.js'
 import { isGone, isTakenBack } from './problem.js'
-import { IRREVERSIBLE, isLasting, isSamePatch, stillApplies } from './questions.js'
+import { callQuestion, IRREVERSIBLE, isLasting, isSamePatch, stillApplies } from './questions.js'
 import type { RepoSettings } from './settings-schema.js'
 
 export interface Note {
@@ -31,7 +31,7 @@ interface Input {
 // What the head brings since the last one that was judged. Only a person, or the bot whose PR it is, brings new commits.
 // A formatter that pushes after every push must not count, or the attempts would never end. A push that brings no
 // change in substance is only a rebase.
-const judgeHead = ({ h, f }: Input): 'new_commits' | 'nothing_new' | 'unknown' => {
+const judgeHead = ({ h, f }: Pick<Input, 'h' | 'f'>): 'new_commits' | 'nothing_new' | 'unknown' => {
   const last = h.judgedHead
   if (last === null || last.sha === f.headSha || h.ourPushes.has(f.headSha)) return 'nothing_new'
   if (last.patchId !== null && last.patchId === f.patchId) return 'nothing_new'
@@ -39,6 +39,9 @@ const judgeHead = ({ h, f }: Input): 'new_commits' | 'nothing_new' | 'unknown' =
   if (by === undefined) return 'unknown'
   return by.kind === 'person' || by.login === f.author.login ? 'new_commits' : 'nothing_new'
 }
+
+// Whether somebody pushed something new and nobody can say who.
+export const isPusherUnknown = (h: PrHistory, f: PrFacts): boolean => judgeHead({ h, f }) === 'unknown'
 
 // A head can be judged long after it was first seen. What was asked about that same change by then stays.
 const startOver = (h: PrHistory, f: PrFacts): PrHistory => {
@@ -81,6 +84,26 @@ const isPointless = (situation: Question['situation'], subject: string | null, i
 const isOver = (problem: string, { h, f }: Input): boolean =>
   f.state !== 'open' || isGone(problem, f) || isTakenBack(problem, f, knownFrom(h, new Set()))
 
+// Finished work that waits for the owner. After a push by somebody else, or a new base branch, it can no longer be
+// pushed.
+const heldWork = ({ h: { work, workspace }, f }: Input): Work | null => {
+  if (work === null || !work.needsAnswer || work.state === 'dropped') return null
+  const isStale = work.headSha !== f.headSha || (workspace !== null && workspace.baseBranch !== f.baseBranch)
+  return isStale ? null : work
+}
+
+// Without the work that it was asked with, a question may not promise to push it. What the owner decided about a hard
+// call still counts, so that question stays. The next change can weaken another check, so that one is asked again.
+const withoutWork = (q: Question, i: Input): Question => {
+  if (q.state !== 'open' || heldWork(i)?.problem === q.problem) return q
+  if (q.situation === 'weakened_check') return { ...q, state: 'closed' }
+  const call = i.h.hardCalls.find((c) => c.state === 'asked' && c.problem === q.problem && needsCode(c.situation))
+  const round = call?.rounds.at(-1)
+  if (call === undefined || round === undefined) return q
+  const { text } = callQuestion(i.f, call, round, bothViews(round), false)
+  return text === q.text ? q : { ...q, text }
+}
+
 const closeQuestion = (q: Question, i: Input): Question => {
   const stands = stillApplies(q, i.f) && !isOver(q.problem, i) && !isPointless(q.situation, q.subject, i)
   return q.state === 'open' && !stands ? { ...q, state: 'closed' } : q
@@ -115,6 +138,7 @@ const advance = (c: HardCall, { s }: Input): HardCall => {
 const closeHeldWork = (i: Input, questions: readonly Question[]): PrHistory['work'] => {
   const { work } = i.h
   if (work === null || !work.needsAnswer || work.state === 'dropped') return work
+  if (heldWork(i) === null) return { ...work, state: 'dropped' }
   const lostQuestion = questions.some((q, n) =>
     q.state === 'closed' && i.h.questions[n]?.state === 'open' && q.problem === work.problem)
   return lostQuestion || isOver(work.problem, i) ? { ...work, state: 'dropped' } : work
@@ -144,7 +168,7 @@ const isSame = <T>(a: readonly T[], b: readonly T[]): boolean => a.every((item, 
 export const settle = (h: PrHistory, f: PrFacts, s: RepoSettings): Settled => {
   const old: Input = { h, f, s }
   const i: Input = { ...old, h: withHeadJudged(old) }
-  const questions = i.h.questions.map((q) => closeQuestion(q, i))
+  const questions = i.h.questions.map((q) => withoutWork(closeQuestion(q, i), i))
   const hardCalls = i.h.hardCalls.map((c) => advance(closeCall(c, i), i))
   const work = closeHeldWork(i, questions)
   return {

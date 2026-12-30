@@ -28,7 +28,7 @@ import {
   updatesIn,
   type HardCallStep,
 } from './hard-calls.js'
-import type { HardCall } from './history.js'
+import type { HardCall, Question, Round } from './history.js'
 import { touchesRiskyPlace } from './irreversible.js'
 import { openQuestions } from './people.js'
 import { attemptsAt, hasAttemptsLeft } from './problem.js'
@@ -38,9 +38,11 @@ import {
   callQuestion,
   IRREVERSIBLE,
   irreversibleQuestion,
+  isLasting,
   refusal,
   wasRefused,
 } from './questions.js'
+import { isPusherUnknown } from './settle.js'
 
 export const ask = ({ facts, history }: DecideInput, question: NewQuestion): Decision =>
   wasRefused(history, question, facts)
@@ -76,8 +78,9 @@ const prepareOrAsk = (c: Context, call: HardCall, step: Asking): Decision | Pass
 const commentOf = ({ facts }: DecideInput, subject: string | null): string | undefined =>
   facts.comments.ok ? facts.comments.value.find((c) => questionSubject(c.id, c.version) === subject)?.id : undefined
 
-const carryOut = (i: DecideInput, call: HardCall, choice: string): Decision => {
-  if (call.situation === 'superseded_pr') {
+const carryOut = (i: DecideInput, call: HardCall, { choice, proceed }: Round): Decision => {
+  // Any other choice about such a PR changes only what is remembered.
+  if (call.situation === 'superseded_pr' && proceed === true) {
     const why = `#${call.subject} replaces this PR`
     return forge({ type: 'close', text: `${why}, so it is closed.` }, why)
   }
@@ -100,7 +103,7 @@ const nextIn = (c: Context, call: HardCall): Decision | PassedOver => {
     case 'block':
       return block(step.why)
     case 'apply':
-      return carryOut(c.i, call, step.round.choice)
+      return carryOut(c.i, call, step.round)
   }
 }
 
@@ -159,10 +162,18 @@ const superseded = (i: DecideInput): HardCall | null => {
   })
 }
 
+const refusedWhy = ({ history, facts }: DecideInput, refused: Question): string => {
+  const no = `the owner said no in question ${refused.id} (${refused.situation.replaceAll('_', ' ')})`
+  // The owner may have pushed to end it, and would not see why that did not help.
+  return !isLasting(refused) && isPusherUnknown(history, facts)
+    ? `${no}. It is not known yet who pushed the newest commits, so they do not end that no`
+    : no
+}
+
 // Row 12. After row 7, a missing permission can only be the one for a major update.
 export const newHardCall: AgentRow = (c) => {
   const refused = refusal(c.i.history, c.i.facts)
-  if (refused !== undefined) return block(`the owner said no in question ${refused.id} (${refused.situation.replaceAll('_', ' ')})`)
+  if (refused !== undefined) return block(refusedWhy(c.i, refused))
   const call = major(c) ?? openPersonsQuestion(c.i) ?? superseded(c.i)
   return call === null ? null : nextIn(c, call)
 }
