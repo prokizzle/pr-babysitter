@@ -8,7 +8,7 @@ const CHANGE = { summary: 'renamed it', commits: [{ message: 'fix: rename it', p
 
 // One good output of each kind.
 export const ANSWERS: Readonly<Record<JobKind, unknown>> = {
-  read_comments: { readings: [{ commentId: 'issue-1', version: 'v1', kind: 'none', quote: 'text', settles: [], waitsForPr: null }] },
+  read_comments: { readings: [{ commentId: 'issue-1', version: 'v1', kind: 'none', quote: 'text', settles: [], waitsForPr: null, isOnlyCondition: false }] },
   diagnose_ci: { failure: 'expected 1', file: 'a.ts:3', cause: 'typo', fix: 'fix it', flake: false, kind: 'code', gaps: [], needsRefactor: false },
   change: { ...CHANGE, items: [{ commentId: 'issue-1', result: 'fixed', reply: 'Renamed.' }] },
   refactor: CHANGE,

@@ -95,6 +95,8 @@ describe('reading comments', () => {
     expect(text).not.toMatch(/RITA NEW|OLGA OLD|LINT|TITLE/)
   })
   test('it says when a comment is a hold', () => expect(ask('a')).toContain('If you cannot tell'))
+  test('it says that a wait ends by itself only for one PR of this repo and nothing else', () =>
+    expect(ask('a')).toMatch(/waitsForPr: .*null.* another repo, more than one PR, or any other condition.*\n.*isOnlyCondition: /))
 })
 
 describe('changing code', () => {

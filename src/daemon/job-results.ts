@@ -142,7 +142,7 @@ const afterAnswer = (h: PrHistory, a: JobAsked, output: EndedJob & { readonly is
       const { readings } = o as JobOutputs['read_comments']
       const isNew = (r: { readonly commentId: string; readonly version: string }) =>
         !readings.some((n) => n.commentId === r.commentId && n.version === r.version)
-      return { readings: [...h.readings.filter(isNew), ...readings] }
+      return { readings: [...h.readings.filter(isNew), ...readings.map(({ isOnlyCondition: _, ...reading }) => reading)] }
     }
     case 'diagnose_ci':
       return withResult(h, problem, kind, { ...o, at: a.now })

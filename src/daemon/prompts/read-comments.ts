@@ -35,7 +35,8 @@ export const readCommentsPrompt = (m: Material, fence: Fence): string => {
       'kind: hold, question, change or none.',
       'quote: the decisive words, copied exactly from that comment. Never empty.',
       'settles: the IDs of the earlier comments that it settles. Mostly empty.',
-      'waitsForPr: the number of the PR whose merge it waits for, if it names one. Otherwise null.',
+      'waitsForPr: the number of the PR whose merge it waits for, if it names one of this repo. null if it names a PR of another repo, more than one PR, or any other condition.',
+      'isOnlyCondition: true only if the merge of that PR is all that it waits for. false if waitsForPr is null, or if you are not sure.',
     ),
   )
 }

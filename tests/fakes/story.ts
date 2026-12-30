@@ -45,6 +45,7 @@ interface Says {
   // How an agent reads it. For the comments of people.
   readonly means?: 'hold' | 'change' | 'question' | 'none'
   readonly settles?: readonly string[]
+  readonly waitsForPr?: number
   readonly pr?: number
 }
 
@@ -159,10 +160,10 @@ export const aStory = async (o: StoryOptions = {}) => {
 
   const readings: Answer = async ({ prompt }) =>
     answered({
-      readings: [...meanings.values()].filter(({ id }) => prompt.includes(`"id":"${id}"`)).map(({ id, means = 'none', settles = [], pr = 7 }) => {
+      readings: [...meanings.values()].filter(({ id }) => prompt.includes(`"id":"${id}"`)).map(({ id, means = 'none', settles = [], waitsForPr = null, pr = 7 }) => {
         const { comments } = fake.factsOf(APP, pr)
         const c = comments.ok ? comments.value.find((m) => m.id === id) : undefined
-        return { commentId: id, version: c?.version ?? '', kind: means, quote: c?.body ?? '', settles, waitsForPr: null }
+        return { commentId: id, version: c?.version ?? '', kind: means, quote: c?.body ?? '', settles, waitsForPr, isOnlyCondition: true }
       }),
     })
   agents.usually('read_comments', readings)

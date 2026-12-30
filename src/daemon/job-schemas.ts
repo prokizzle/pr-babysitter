@@ -14,6 +14,7 @@ const reading = z.strictObject({
   quote: text,
   settles: z.array(text),
   waitsForPr: z.number().nullable(),
+  isOnlyCondition: z.boolean(),
 })
 
 const changed = {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { checkedReadings, groupFor, readCommentsJobs } from '../../src/core/comment-groups.js'
-import type { Comment, PrFacts, Reading } from '../../src/core/facts.js'
+import { checkedReadings, groupFor, readCommentsJobs, type Answered } from '../../src/core/comment-groups.js'
+import type { Comment, PrFacts } from '../../src/core/facts.js'
 import type { Known } from '../../src/core/people.js'
 import { aComment, aKnown, aPr, aReading, bot, NOW, read, stranger, unreadable, writer } from '../fakes/facts.js'
 
@@ -61,12 +61,13 @@ describe('what a job gets to see', () => {
 
 describe('readings are checked against the comment', () => {
   const asked = [aComment({ id: 'a', body: 'Please wait\n  for #12 first.' })]
-  const checked = (...readings: readonly Partial<Reading>[]) =>
-    checkedReadings({ asked, earlier: [aComment({ id: 'z' })], outside: [] }, readings.map((r) => aReading({ commentId: 'a', quote: 'wait', ...r })))
-  const HOLD = [{ commentId: 'a', version: 'v1', kind: 'hold', quote: 'Please wait for #12 first.', settles: [], waitsForPr: null }]
+  const URL = 'https://forge.example/a/app/pull/7'
+  const checked = (...readings: readonly Partial<Answered>[]) =>
+    checkedReadings({ asked, earlier: [aComment({ id: 'z' })], outside: [], url: URL }, readings.map((r) => ({ ...aReading({ commentId: 'a', quote: 'wait' }), isOnlyCondition: true, ...r })))
+  const HOLD = [{ commentId: 'a', version: 'v1', kind: 'hold', quote: 'Please wait for #12 first.', settles: [], waitsForPr: null, isOnlyCondition: false }]
   test('one that fits is kept', () => {
     const reading = { kind: 'hold', quote: 'wait for #12', settles: ['z'], waitsForPr: 12 } as const
-    expect(checked(reading)).toEqual([aReading({ commentId: 'a', ...reading })])
+    expect(checked(reading)).toEqual([{ ...aReading({ commentId: 'a', ...reading }), isOnlyCondition: true }])
   })
   test('no reading, a quote that is not there, or two readings count as a hold', () => {
     expect(checked()).toEqual(HOLD)
@@ -75,14 +76,34 @@ describe('readings are checked against the comment', () => {
     expect(checked({ kind: 'none' }, { kind: 'hold' })).toEqual(HOLD)
   })
   test('readings of other comments are ignored', () =>
-    expect(checked({}, { commentId: 'b', kind: 'none' }, { commentId: 'z', kind: 'none' })).toEqual([aReading({ commentId: 'a', quote: 'wait' })]))
+    expect(checked({}, { commentId: 'b', kind: 'none' }, { commentId: 'z', kind: 'none' })).toEqual([{ ...aReading({ commentId: 'a', quote: 'wait' }), isOnlyCondition: true }]))
   test('the version is that of the comment that was shown', () => expect(checked({ version: 'v9' })).toMatchObject([{ version: 'v1' }]))
   test('it can only settle what was shown, and only wait for a PR that the comment names', () => {
     expect(checked({ settles: ['z', 'unknown', 'a'] })).toMatchObject([{ settles: ['z'] }])
     expect([1, 2, 123].map((waitsForPr) => checked({ waitsForPr })[0]?.waitsForPr)).toEqual([null, null, null])
   })
+  const waits = (body: string, isOnlyCondition = true) =>
+    checkedReadings(
+      { asked: [aComment({ id: 'a', body })], earlier: [], outside: [], url: URL },
+      [{ ...aReading({ commentId: 'a', kind: 'hold', quote: body, waitsForPr: 12 }), isOnlyCondition }],
+    )[0]?.waitsForPr
+  test.each([
+    'after #12', '#12', '(#12)', 'wait for **#12**.', 'after https://forge.example/a/app/pull/12', 'see [#12](https://forge.example/a/app/pull/12/files)', '#12, really #12!',
+    'https://forge.example/A/App/pull/12#issuecomment-99',
+  ])('it can wait for a PR of this repo: %s', (body) => expect(waits(body)).toBe(12))
+  test.each([
+    'after acme/api#12', 'after api#12', 'after https://forge.example/acme/api/pull/12', 'after https://forge.example/a/app/pull/123', 'after 12 hours', 'after #120',
+    'wait for #12 and #13', 'after #12 and acme/api#13', 'after #12 and acme/api#12', 'after #12 and https://forge.example/acme/api/pull/3', 'after #12 and PROJ-13',
+    'after #12 and acme/api/pull/13', 'after #12 and https://status.example/',
+  ])('it waits until a person ends it if the comment is not only about one PR of this repo: %s', (body) => expect(waits(body)).toBeNull())
+  test('it waits on if the agent saw another condition', () => expect(waits('wait until #12 is merged and the migration has run', false)).toBeNull())
+  test('a long comment takes no time', () => {
+    const start = performance.now()
+    for (const part of ['#1', 'A', 'https://', '/1', 'a/b#', ' #']) waits(part.repeat(65_536 / part.length))
+    expect(performance.now() - start).toBeLessThan(1000)
+  })
   test('a long comment that counts as a hold is quoted in short', () => {
-    const [hold] = checkedReadings({ asked: [aComment({ body: 'x'.repeat(5000) })], earlier: [], outside: [] }, [])
+    const [hold] = checkedReadings({ asked: [aComment({ body: 'x'.repeat(5000) })], earlier: [], outside: [], url: URL }, [])
     expect(hold?.quote.length).toBeLessThan(400)
   })
 })

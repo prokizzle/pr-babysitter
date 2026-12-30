@@ -3,6 +3,7 @@
 import type { JobRequest } from './actions.js'
 import type { Comment, PrFacts, Reading } from './facts.js'
 import type { PrHistory } from './history.js'
+import { onlyPrNamedIn } from './named-pr.js'
 import { openHolds, openQuestions, unreadComments, type Known } from './people.js'
 
 export interface CommentRef {
@@ -16,6 +17,14 @@ export interface CommentGroup {
   readonly earlier: readonly Comment[]
   // What is open by anybody else, without a word of it.
   readonly outside: readonly { readonly id: string; readonly author: string; readonly at: number; readonly kind: 'hold' | 'question' }[]
+  // Of the PR.
+  readonly url: string
+}
+
+// What an agent returns for one comment.
+export interface Answered extends Reading {
+  // Nothing but the merge of `waitsForPr` ends the wait. Code cannot see another condition in the words.
+  readonly isOnlyCondition: boolean
 }
 
 const LONGEST_QUOTE = 300
@@ -62,33 +71,34 @@ export const groupFor = (f: PrFacts, k: Known, refs: readonly CommentRef[]): Com
       const kind = kindOf(id)
       return kind === null ? [] : [{ id, author: author.login, at, kind }]
     }),
+    url: f.url,
   }
 }
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
-const names = (body: string, pr: number): boolean => new RegExp(`(?<!\\d)${pr}(?!\\d)`).test(body)
-
-const asHold = ({ id, version, body }: Comment): Reading => ({
-  commentId: id, version, kind: 'hold', quote: oneLine(body).slice(0, LONGEST_QUOTE), settles: [], waitsForPr: null,
+const asHold = ({ id, version, body }: Comment): Answered => ({
+  commentId: id, version, kind: 'hold', quote: oneLine(body).slice(0, LONGEST_QUOTE), settles: [], waitsForPr: null, isOnlyCondition: false,
 })
 
 // One reading for each comment that was asked about. A comment without a clear reading that quotes it counts as a hold.
-export const checkedReadings = ({ asked, earlier, outside }: CommentGroup, readings: readonly Reading[]): readonly Reading[] => {
+export const checkedReadings = ({ asked, earlier, outside, url }: CommentGroup, readings: readonly Answered[]): readonly Answered[] => {
   const shown = new Set([...asked, ...earlier, ...outside].map((c) => c.id))
   return asked.map((comment) => {
     const [reading, ...more] = readings.filter((r) => r.commentId === comment.id)
     const quote = oneLine(reading?.quote ?? '')
     if (reading === undefined || more.length > 0 || quote === '' || !oneLine(comment.body).includes(quote)) return asHold(comment)
-    const { kind, settles, waitsForPr } = reading
+    const { kind, settles, waitsForPr, isOnlyCondition } = reading
+    const isSure = isOnlyCondition && waitsForPr !== null && onlyPrNamedIn(comment.body, url) === waitsForPr
     return {
       commentId: comment.id,
       version: comment.version,
       kind,
       quote,
       settles: settles.filter((id) => id !== comment.id && shown.has(id)),
-      // A wrong number would end the wait when that PR merges.
-      waitsForPr: waitsForPr !== null && names(comment.body, waitsForPr) ? waitsForPr : null,
+      // Without one, the wait lasts until a person ends it.
+      waitsForPr: isSure ? waitsForPr : null,
+      isOnlyCondition,
     }
   })
 }
