@@ -43,6 +43,15 @@ describe('commits', () => {
     expect(existsSync(w.mark)).toBe(false)
     expect(log(w, '%s')).toEqual(['fix: c', 'fix: b'])
   })
+  test('are made too if the owner lets git status show stashes, and has one', async () => {
+    const w = aWorktree()
+    w.write('src/a.ts', 'stashed\n')
+    w.git('stash')
+    w.inClone('config', 'status.showStash', 'true')
+    w.write('src/a.ts', 'b\n')
+    expect(w.git('status', '--porcelain=v2')).toContain('# stash 1')
+    expect(await one(w, 'fix: b', 'src/a.ts')).toMatchObject({ status: 'done' })
+  })
   test('do not take a path as a pattern', async () => {
     const w = aWorktree()
     w.write('*.ts', 'star\n')

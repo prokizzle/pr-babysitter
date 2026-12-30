@@ -69,6 +69,18 @@ describe('tests', () => {
     expect(kinds(JS, "-it.skip('a', f)", ' x', "+  it.skip('a', f)")).toEqual([])
     expect(kinds(JS, "-it.skip('a', f)", "+it('a', f)")).toEqual([])
   })
+  test('a marker that is removed once and added twice is found', () =>
+    expect(kinds('tests/test_a.py', '-@pytest.mark.skip', ' def test_a():', '+@pytest.mark.skip', ' def test_b():', '+@pytest.mark.skip', ' def test_c():'))
+      .toEqual(['skipped test', 'skipped test']))
+  test.each<[string, string, readonly [string, string]]>([
+    ['tests/test_a.py', '@pytest.mark.skip', ['def test_a():', 'def test_b():']],
+    ['src/lib.rs', '#[ignore]', ['fn a() {', 'fn b() {']],
+  ])('in %s, a marker that moves to another test is found: %s', (path, line, [a, b]) => {
+    expect(kinds(path, `-${line}`, ` ${a}`, `+${line}`, ` ${b}`)).toEqual(['skipped test'])
+    expect(kinds(path, `-${line}`, `-${a}`, ` ${b}`, `+  ${line}`, '+', `+  ${a}`)).not.toContain('skipped test')
+  })
+  test('a marker that only changes places with another one of its test is not found', () =>
+    expect(kinds('tests/test_a.py', '-@pytest.mark.skip', ' @pytest.mark.slow', '+@pytest.mark.skip', ' def test_a():')).toEqual([]))
   test('a new test is not found', () => {
     expect(find(JS, hunk("+it('a', () => {", '+  expect(1).toBe(1)', '+})'), 'added')).toEqual([])
     expect(find(JS, '', 'added')).toEqual([])
@@ -90,6 +102,19 @@ describe('thresholds', () => {
     expect(find(path, hunk(`-${before}`, `+${after}`))).toEqual([{ path, line: after.trim(), kind: 'lowered threshold' }])
     expect(kinds(path, `-${after}`, `+${before}`).filter((k) => k !== 'lowered threshold')).toEqual([])
   })
+  test.each<[string, string, readonly string[], string, string]>([
+    ['Jest in package.json', 'package.json', ['     "coverageThreshold": {', '       "global": {'], '"branches": 90,', '"branches": 50,'],
+    // The name of the setting is too far above for the hunk to show it.
+    ['the last of four in package.json', 'package.json', ['         "branches": 90,', '         "functions": 90,', '         "lines": 90,'], '"statements": 90', '"statements": 50'],
+    ['codecov', 'codecov.yml', ['   status:', '     project:', '       default:'], 'target: 80%', 'target: 60%'],
+    ['codecov in a folder', '.github/codecov.yml', [], 'target: 80%', 'target: 60%'],
+  ])('a lower or removed number is found, wherever the config is kept: %s', (_, path, above, before, after) => {
+    expect(find(path, hunk(...above, `-  ${before}`, `+  ${after}`))).toEqual([{ path, line: after, kind: 'lowered threshold' }])
+    expect(find(path, hunk(...above, `-  ${before}`))).toEqual([{ path, line: before, kind: 'removed threshold' }])
+    expect(kinds(path, ...above, `-  ${after}`, `+  ${before}`)).toEqual([])
+  })
+  test('a target is a threshold for codecov only', () =>
+    expect(kinds('vite.config.ts', '-  target: 2022,', '+  target: 2020,')).toEqual([]))
   test('a raised one is not found', () => {
     expect(kinds('vitest.config.ts', '-  thresholds: { lines: 90 }', '+  thresholds: { lines: 95 }')).toEqual([])
     expect(kinds('jest.config.js', '-      lines: 90,', '+      lines: 100,')).toEqual([])
@@ -137,6 +162,8 @@ describe('coverage and lint', () => {
     '// @ts-ignore', '// @ts-nocheck',
   ])('a suppression is found: %s', (line) =>
     expect(find('src/a.x', hunk(`+${line}`))).toEqual([{ path: 'src/a.x', line, kind: 'lint suppression' }]))
+  test('a suppression that is removed once and added twice is found once', () =>
+    expect(kinds('src/a.ts', '-// @ts-ignore', ' a()', '+// @ts-ignore', ' b()', '+// @ts-ignore')).toEqual(['lint suppression']))
   test.each<[string, string]>([
     ['eslint.config.js', "'no-x': 'off',"], ['eslint.config.js', "'no-x': ['off', {}],"], ['.eslintrc.json', '"no-x": 0,'], ['.eslintrc.yml', 'no-x: off'],
     ['biome.json', '"noX": "off"'], ['package.json', '"no-x": "off"'], ['.rubocop.yml', '  Enabled: false'], ['src/a.js', '/* eslint no-x: "off" */'],
@@ -161,14 +188,31 @@ describe('CI files', () => {
   })
   test('a trigger that goes is found too', () =>
     expect(kinds(CI, ' on:', '-  pull_request:', '   push:')).toEqual(['removed CI job']))
-  test('a job that is new, renamed or changed is not found', () => {
+  test('a job that another one replaces is found, and each one that goes', () => {
+    const notify = ['+  notify:', '+    runs-on: macos-latest', '+    steps:', '+      - run: echo hi']
+    expect(find(CI, hunk(' jobs:', ...job.map((l) => `-${l}`), ...notify))).toEqual([{ path: CI, line: 'lint:', kind: 'removed CI job' }])
+    expect(find(CI, hunk('-  lint:', '-  "test": # all', '+  notify:')).map((f) => f.line)).toEqual(['lint:', '"test": # all'])
+    expect(kinds('.gitlab-ci.yml', '-test:unit:', '+notify:')).toEqual(['removed CI job'])
+  })
+  test('a job in a file with a wider indent is found by its runner', () => {
+    const wide = ['    lint:', '        runs-on: x']
+    expect(find(CI, hunk(' jobs:', ...wide.map((l) => `-${l}`), '+    notify:', '+        runs-on: x'))).toEqual([{ path: CI, line: 'lint:', kind: 'removed CI job' }])
+    expect(kinds(CI, ' jobs:', '     lint:', '-        runs-on: x', '+        runs-on: y')).toEqual([])
+    expect(kinds(CI, '-        runs-on: x', '         steps:')).toEqual(['removed CI job'])
+    expect(kinds(CI, '-        runs-on: x', '+        runs-on: y')).toEqual([])
+  })
+  test('a renamed job is found, because a merge can require it by its name', () =>
+    expect(kinds(CI, '-  lint:', '+  check:', '     runs-on: x')).toEqual(['removed CI job']))
+  test('a job that is new, moved or changed is not found', () => {
     expect(kinds(CI, ...job.map((l) => `+${l}`))).toEqual([])
-    expect(kinds(CI, '-  lint:', '+  check:', '     runs-on: x')).toEqual([])
+    expect(kinds(CI, ...job.map((l) => `-${l}`), '   test:', ...job.map((l) => `+${l}`))).toEqual([])
     expect(kinds(CI, '-      - run: pnpm lint', '+      - run: pnpm lint --fix-dry-run')).toEqual([])
   })
   test.each([
     'continue-on-error: true', 'continue-on-error: ${{ matrix.x }}', '- run: pnpm test || true', '- run: pnpm test || exit 0', 'allow_failure: true',
   ])('a failure that no longer counts is found: %s', (line) => expect(kinds(CI, `+      ${line}`)).toEqual(['CI failure ignored']))
+  test('a failure that is ignored in one place before, and in two now, is found', () =>
+    expect(kinds(CI, '-    continue-on-error: true', '   test:', '+    continue-on-error: true', '   lint:', '+    continue-on-error: true')).toEqual(['CI failure ignored']))
   test.each(['if: false', 'if: ${{ false }}', 'if: "false"'])('a part that never runs is found: %s', (line) =>
     expect(kinds(CI, `+      ${line}`)).toEqual(['CI part turned off']))
   test('a script in package.json that always passes is found', () =>
@@ -201,8 +245,8 @@ describe('a patch', () => {
 
 test.each([
   JS, 'src/a.spec.tsx', 'tests/helper.ts', 'src/__tests__/a.ts', 'pkg/a_test.go', 'tests/test_a.py', 'test_a.py', 'conftest.py', 'spec/a_spec.rb',
-  'AppTests/A.swift', 'App/src/androidTest/A.kt', 'src/ATest.java', 'e2e/login.ts', CI, '.github/actions/x/action.yml', '.gitlab-ci.yml',
+  'AppTests/A.swift', 'App/src/androidTest/A.kt', 'src/ATest.java', 'e2e/login.ts', 'app/tests.py', 'test.js', 'src/tests.rs', CI, '.github/actions/x/action.yml', '.gitlab-ci.yml',
   '.circleci/config.yml', 'Jenkinsfile', 'vitest.config.ts', 'jest.config.js', '.coveragerc', 'codecov.yml', 'eslint.config.js', '.swiftlint.yml',
 ])('%s is a test or CI file', (path) => expect(isTestOrCiFile(path)).toBe(true))
-test.each(['src/app.ts', 'src/latest/a.ts', 'src/contest.ts', 'package.json', 'README.md', 'src/attestation.go', '.github/CODEOWNERS'])(
+test.each(['src/app.ts', 'src/latest/a.ts', 'src/contest.ts', 'package.json', 'README.md', 'src/attestation.go', 'src/latest.ts', 'locales/cy.json', '.github/CODEOWNERS'])(
   '%s is none', (path) => expect(isTestOrCiFile(path)).toBe(false))

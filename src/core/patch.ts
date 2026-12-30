@@ -1,16 +1,17 @@
 // Reads the unified diff of one file, with or without the header that git puts above it.
 
-export interface NewLine {
+export interface Line {
   readonly text: string
-  readonly isNew: boolean
+  // Whether the other side of the diff does not have it here.
+  readonly isChanged: boolean
 }
 
 export interface Hunk {
   readonly removed: readonly string[]
   readonly added: readonly string[]
   // The part of the file that the hunk shows, as it was and as it is.
-  readonly before: readonly string[]
-  readonly after: readonly NewLine[]
+  readonly before: readonly Line[]
+  readonly after: readonly Line[]
 }
 
 const HUNK = /^@@ .*$/gm
@@ -20,11 +21,12 @@ const readHunk = (body: string): Hunk => {
   const lines = body.split('\n').map((l) => l.replace(/\r$/, ''))
   const of = (signs: string) => lines.filter((l) => l !== '' && signs.includes(l.charAt(0)))
   const text = (line: string) => line.slice(1)
+  const side = (sign: string) => of(` ${sign}`).map((l) => ({ text: text(l), isChanged: l.startsWith(sign) }))
   return {
     removed: of('-').map(text),
     added: of('+').map(text),
-    before: of(' -').map(text),
-    after: of(' +').map((l) => ({ text: text(l), isNew: l.startsWith('+') })),
+    before: side('-'),
+    after: side('+'),
   }
 }
 

@@ -40,9 +40,10 @@ const parseChange = (entry: string): Change => {
 }
 
 const changesIn = async (tree: string): Promise<readonly Change[]> => {
-  const options = ['--porcelain=v2', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=dirty']
+  // The owner's own settings must not change the answer.
+  const options = ['--porcelain=v2', '-z', '--no-show-stash', '--untracked-files=all', '--no-renames', '--ignore-submodules=dirty']
   const output = await git(tree, ['status', ...options])
-  return output.split('\0').filter((entry) => entry !== '').map(parseChange)
+  return output.split('\0').filter((entry) => entry !== '' && !entry.startsWith('# ')).map(parseChange)
 }
 
 const CONVENTIONAL = /^(?:feat|fix|refactor|docs|test|chore|perf|ci|build|style|revert)(?:\([^()\n]+\))?!?: \S[^\n]*(?:\n\n[\s\S]*)?\s*$/

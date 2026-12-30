@@ -1,7 +1,7 @@
 // Finds changes that make a check easier to pass, such as a test that is deleted or skipped. They always become a
 // question to the owner, so to find too much costs a question, and to find too little can cost a bad merge.
 import { isTestOrCiFile, roleOf, type FileRole } from './check-files.js'
-import { hunksOf, type Hunk } from './patch.js'
+import { hunksOf, type Hunk, type Line } from './patch.js'
 import { addedEntries, type ListRule } from './config-lists.js'
 
 export { isTestOrCiFile } from './check-files.js'
@@ -60,11 +60,32 @@ const LIST_RULES: readonly (ListRule & { readonly in: LineRule['in'] })[] = [
 const COMMENT = /^\s*(?:\/\/|#(?!\[)|\*(?!\/)|--\s)/
 const isComment = (line: string): boolean => COMMENT.test(line)
 
-// A line that was only moved or indented is not new.
-const newLines = (hunks: readonly Hunk[]): readonly string[] => {
-  const removed = new Set(hunks.flatMap((h) => h.removed.map((l) => l.trim())))
-  return hunks.flatMap((h) => h.added).map((l) => l.trim()).filter((l) => l !== '' && !removed.has(l))
+interface Keyed {
+  readonly key: string
+  readonly line: string
 }
+
+// Those of `some` that are left when each of `others` takes away one with the same key.
+const without = (some: readonly Keyed[], others: readonly Keyed[]): readonly Keyed[] => {
+  const taken = Map.groupBy(others, (o) => o.key)
+  return [...Map.groupBy(some, (s) => s.key)].flatMap(([key, all]) => all.slice(taken.get(key)?.length ?? 0))
+}
+
+const ATTRIBUTE = /^\s*(?:@|#\[)/
+
+// An attribute such as `@pytest.mark.skip` says something about what comes after it, so that is a part of its key.
+const changedLines = (lines: readonly Line[]): readonly Keyed[] =>
+  lines.flatMap(({ text, isChanged }, at) => {
+    const line = text.trim()
+    if (!isChanged || line === '') return []
+    if (!ATTRIBUTE.test(line)) return [{ key: line, line }]
+    const about = lines.slice(at + 1).find((l) => l.text.trim() !== '' && !ATTRIBUTE.test(l.text))
+    return [{ key: `${line}\n${about?.text.trim()}`, line }]
+  })
+
+// A line that was only moved or indented is not new.
+const newLines = (hunks: readonly Hunk[]): readonly string[] =>
+  without(hunks.flatMap((h) => changedLines(h.after)), hunks.flatMap((h) => changedLines(h.before))).map((l) => l.line)
 
 const byLine = (hunks: readonly Hunk[], role: FileRole): readonly Found[] => {
   const rules = LINE_RULES.filter((r) => r.in(role))
@@ -92,7 +113,7 @@ const uncommented = (lines: readonly string[]): readonly string[] =>
 const fewerCases = (hunks: readonly Hunk[], role: FileRole): readonly Found[] => {
   const patterns = role.test ? [...CASES, CASE_IN_TEST] : CASES
   const isCase = (line: string) => !isComment(line) && patterns.some((p) => p.test(line))
-  const before = (h: Hunk) => h.before
+  const before = (h: Hunk) => h.before.map((l) => l.text)
   const after = (h: Hunk) => h.after.map((l) => l.text)
   const count = (side: (h: Hunk) => readonly string[], read: (lines: readonly string[]) => readonly string[]) =>
     hunks.flatMap((h) => read(side(h))).filter(isCase).length
@@ -104,8 +125,9 @@ const fewerCases = (hunks: readonly Hunk[], role: FileRole): readonly Found[] =>
 }
 
 const NAMES_LIMIT = /thresh|coverage|\bcov\b|fail[-_]?under|minimum/i
-// In the config of a test tool, these alone name a threshold.
+// In the config of a test tool, or of many tools, these alone name a threshold: a hunk need not show what is above them.
 const COVERAGE_KEY = /["']?\b(?:statements|branches|functions|lines)\b["']?\s*:/
+const TARGET_KEY = /\btarget\s*:/
 // Not a part of a version or a name.
 const NUMBER = /(?<![\w.^~-])\d+(?:\.\d+)?(?!\w|\.\d)/g
 const LONGEST_NAME = 100
@@ -119,9 +141,10 @@ const numbersIn = (line: string) =>
   })
 
 const loweredThresholds = (hunks: readonly Hunk[], role: FileRole): readonly Found[] => {
+  const isConfig = role.testConfig || role.manifest
   const limits = (lines: readonly string[]) =>
     lines
-      .filter((l) => NAMES_LIMIT.test(l) || (role.testConfig && COVERAGE_KEY.test(l)))
+      .filter((l) => NAMES_LIMIT.test(l) || (isConfig && COVERAGE_KEY.test(l)) || (role.coverageTargets && TARGET_KEY.test(l)))
       .flatMap(numbersIn)
   const now = Map.groupBy(limits(hunks.flatMap((h) => h.added)), (l) => l.name)
   const old = Map.groupBy(limits(hunks.flatMap((h) => h.removed)), (l) => l.name)
@@ -129,22 +152,33 @@ const loweredThresholds = (hunks: readonly Hunk[], role: FileRole): readonly Fou
     all.flatMap((was, i): readonly Found[] => {
       const is = now.get(name)?.[i]
       if (is !== undefined) return is.n < was.n ? [{ line: is.line, kind: 'lowered threshold' }] : []
-      return role.testConfig || role.ci ? [{ line: was.line, kind: 'removed threshold' }] : []
+      return isConfig || role.ci ? [{ line: was.line, kind: 'removed threshold' }] : []
     }))
   return found.filter((f, i) => found.findIndex((g) => g.line === f.line && g.kind === f.kind) === i)
 }
 
-// A job, or something that starts the workflow. In GitLab's file the jobs are not indented.
-const JOB = /^(?: {2}|\t)?["']?[\w-]+["']?:\s*(?:#.*)?$/
+// A job, or something that starts the workflow. In GitLab's file the jobs are not indented, and can have a name such
+// as `test:unit`.
+const JOB = /^(?: {2}|\t)?["']?\w(?:[\w./ -]|:(?=\S))*["']?:\s*(?:#.*)?$/
 const RUNNER = /^\s*runs-on\s*:/
+const indentOf = (line: string): number => line.search(/\S/)
 
-const removedJobs = (hunks: readonly Hunk[], role: FileRole): readonly Found[] => {
-  if (!role.ci) return []
-  const removed = hunks.flatMap((h) => h.removed)
-  const added = hunks.flatMap((h) => h.added)
-  const fewer = [JOB, RUNNER].find((p) => added.filter((l) => p.test(l)).length < removed.filter((l) => p.test(l)).length)
-  return removed.filter((l) => fewer?.test(l)).slice(0, 1).map((l) => ({ line: l.trim(), kind: 'removed CI job' }))
+// The jobs that a side of the hunk names in its changed lines. With another indent, a job is what a runner belongs to.
+const jobsIn = (lines: readonly Line[]): readonly Keyed[] => {
+  const named = lines.flatMap(({ text, isChanged }, at) => {
+    if (!isChanged) return []
+    if (JOB.test(text)) return [text]
+    if (!RUNNER.test(text)) return []
+    return [lines.slice(0, at).findLast((l) => l.text.trim() !== '' && indentOf(l.text) < indentOf(text))?.text ?? text]
+  })
+  const jobs = named.map((text) => ({ key: text.replace(/:\s.*$|:$/, '').replace(/["']/g, '').trim(), line: text.trim() }))
+  return jobs.filter((job, i) => jobs.findIndex((j) => j.key === job.key) === i)
 }
+
+const removedJobs = (hunks: readonly Hunk[], role: FileRole): readonly Found[] =>
+  role.ci
+    ? without(hunks.flatMap((h) => jobsIn(h.before)), hunks.flatMap((h) => jobsIn(h.after))).map(({ line }) => ({ line, kind: 'removed CI job' }))
+    : []
 
 const DELETED = /^(?:removed|deleted|d)$/i
 const RENAMED_FROM = /^rename from (.+)$/m

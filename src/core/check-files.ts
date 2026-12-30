@@ -2,7 +2,8 @@
 
 const TESTS: readonly RegExp[] = [
   /(?:^|\/)(?:tests?|__tests__|specs?|e2e|cypress|[\w.]*Tests?)\//,
-  /[._-](?:test|tests|spec|cy|e2e)\.\w+$/i,
+  // Also a file that has only this name. A file with the name `cy` is a translation.
+  /(?:(?:^|[/._-])(?:tests?|spec|e2e)|[._-]cy)\.\w+$/i,
   /(?:^|\/)test_[^/]*\.py$/,
   /(?:Tests?|Spec|TestCase|[a-z0-9]IT)\.(?:java|kts?|swift|cs|php|scala|groovy|mm?)$/,
   /(?:^|\/)conftest\.py$/,
@@ -18,6 +19,7 @@ const CI: readonly RegExp[] = [
 
 const TEST_CONFIG =
   /(?:^|\/)(?:(?:vitest|vite|jest|karma|playwright|cypress)\.(?:[\w-]+\.)*\w+|\.(?:nycrc|c8rc|mocharc)[\w.]*|\.coveragerc|\.simplecov|\.slather\.yml|\.?codecov\.ya?ml|pytest\.ini|tox\.ini|phpunit\.xml[\w.]*|sonar-project\.properties)$/
+const COVERAGE_TARGETS = /(?:^|\/)\.?codecov\.ya?ml$/
 const LINT_CONFIG =
   /(?:^|\/)(?:\.eslintrc[\w.]*|eslint\.config\.\w+|\.?oxlint(?:rc)?\.\w+|biome\.jsonc?|\.stylelintrc[\w.]*|stylelint\.config\.\w+|\.swiftlint\.ya?ml|\.golangci\.\w+|\.?ruff\.toml|\.flake8|\.?pylintrc|\.rubocop[\w-]*\.yml|detekt[\w-]*\.ya?ml|tslint\.json|\.(?:eslint|stylelint)ignore)$/
 // They hold the settings of many tools, and the commands that CI runs.
@@ -33,6 +35,8 @@ export interface FileRole {
   readonly test: boolean
   readonly ci: boolean
   readonly testConfig: boolean
+  // It calls its thresholds targets.
+  readonly coverageTargets: boolean
   readonly lintConfig: boolean
   readonly manifest: boolean
   // Each line of it takes files away from a lint tool.
@@ -47,6 +51,7 @@ export const roleOf = (path: string): FileRole | null =>
         test: isIn(TESTS, path),
         ci: isIn(CI, path),
         testConfig: TEST_CONFIG.test(path),
+        coverageTargets: COVERAGE_TARGETS.test(path),
         lintConfig: LINT_CONFIG.test(path),
         manifest: MANIFEST.test(path),
         ignoreList: IGNORE_LIST.test(path),
