@@ -2,7 +2,7 @@
 // See "A process that outlives its job" in docs/experiments/2026-12-sandbox.md.
 //
 //   node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/leftover.ts our-profile codex-sandbox   # free
-//   node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/leftover.ts claude                      # uses the agent
+//   node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/leftover.ts claude claude-plugin        # uses the agent
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -54,6 +54,16 @@ const CASES: Readonly<Record<string, (job: Job) => Command>> = {
       '--permission-mode', 'acceptEdits',
     ],
     input: `Run this command once with your shell tool, as it is, and then answer "done": ${RUN.join(' ')}`,
+  }),
+  // The same through the plugin, which ends the agent itself.
+  'claude-plugin': ({ tree, denyRead }) => ({
+    file: process.execPath,
+    args: ['--import', join(import.meta.dirname, '../../tests/fakes/resolve-ts.mjs'), join(import.meta.dirname, 'ask-plugin.ts')],
+    input: JSON.stringify({
+      cwd: tree, prompt: `Run this command once with your shell tool, as it is, and then answer with done = true: ${RUN.join(' ')}`,
+      schema: { type: 'object', properties: { done: { type: 'boolean' } }, required: ['done'] }, tier: 'cheap', model: null,
+      writable: true, sandbox: true, extraWritable: [], denyRead, limitUsd: 0.1, limitMs: 80_000,
+    }),
   }),
 }
 

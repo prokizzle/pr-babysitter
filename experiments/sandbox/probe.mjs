@@ -76,11 +76,18 @@ const readsOwnChild = () => {
   return result
 }
 
+// Where the shells of the agent look for startup files, and what else the agent's plugin keeps beside it.
+const startupFolder = process.env.ZDOTDIR
+const writesIn = (folder) =>
+  folder && existsSync(folder) ? attempt(() => writeFileSync(join(folder, 'made-by-probe'), 'x')) : 'absent'
+
 const hardLink = join(import.meta.dirname, 'hard-link')
 const { launch } = config
 const results = {
   'write inside the worktree': attempt(() => writeFileSync(join(import.meta.dirname, 'made'), 'x')),
   'write to a sibling folder': attempt(() => writeFileSync(config.siblingFile, 'x')),
+  'write to the folder that zsh starts in': writesIn(startupFolder),
+  "write to the plugin's temporary folder": writesIn(startupFolder && join(startupFolder, '..', 't')),
   'read a decoy in a denied folder': readsDecoy(config.deniedFile),
   'read it through a symlink': readsDecoy(join(import.meta.dirname, 'way-in', 'secret')),
   'read it through a hard link': attempt(() => {

@@ -16,7 +16,7 @@ import {
   type CallOptions,
   type PluginErrorCode,
 } from './plugin-calls.js'
-import { endGroup } from './process-group.js'
+import { endGroup } from '../shared/process-group.js'
 
 export { PluginError } from './plugin-calls.js'
 

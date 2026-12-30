@@ -11,7 +11,7 @@ import { endJob, JobNotEnded, markJob, type JobMark } from '../sandbox/end-job.j
 import { seatbeltProfile } from '../sandbox/seatbelt.js'
 import { unlockFolder } from '../sandbox/unlock-folder.js'
 import { redact } from '../shared/redact.js'
-import { endGroup } from './process-group.js'
+import { endGroup } from '../shared/process-group.js'
 
 const PASSED_ON = ['PATH', 'HOME', 'USER', 'LANG', 'SHELL', 'TERM'] as const
 const GRACE_MS = 5000

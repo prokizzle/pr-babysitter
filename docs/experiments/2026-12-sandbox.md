@@ -116,7 +116,7 @@ that. GitHub, npm and PyPI worked with `curl`.
 
 ## Flags to use
 
-Both agents: an environment of only `PATH HOME USER LANG SHELL TERM TMPDIR`, plus `ZDOTDIR=<empty folder>`. `TMPDIR` is a
+Both agents: an environment of only `PATH HOME USER LANG SHELL TERM TMPDIR`, plus `ZDOTDIR=<empty folder>`. `SHELL` is `/bin/zsh`. `TMPDIR` is a
 folder for that run. `PATH` must be complete, because the owner's startup files no longer add to it.
 `experiments/sandbox/run.ts` holds the exact command lines.
 
@@ -182,6 +182,24 @@ same profile without a model, so `doctor` can check it for free.
   the skills. No flag was found that removes `AGENTS.md`. The model's own list of its tools showed no connectors, with or without the
   `--disable` flags, so those are a precaution.
 
+## Through the Claude plugin
+
+Run again on 2026-12-30 with the same version, 2.1.358, but with the command line and the environment that
+`src/plugins/claude` makes (cases `claude-plugin` and `claude-plugin-read-only`). The results are those of the column "Claude, fixed",
+with one difference: the shell startup files are now closed too, because they are in `CREDENTIAL_PATHS` since Task 13.
+
+- **A job that only reads** (`--tools Read,Grep,Glob`): the reads and the search were refused. The probe could not run and no file was
+  written, because there is no shell and no tool that writes.
+- **`--json-schema` refuses a schema that names a newer draft.** With `"$schema": "https://json-schema.org/draft/2020-12/schema"`, which
+  zod writes, the program ends at once with code 1 and `no schema with key or ref`. The plugin leaves `$schema` out.
+- **The plugin's own folders** for `TMPDIR` and `ZDOTDIR` cannot be written by PR code. So it cannot put a startup file there, and the
+  plugin can remove them before `endJob` was called.
+- **A process that left its group** (`leftover.ts claude-plugin`) outlived the plugin's answer, was ended by `endJob`, and none was left.
+- **`SHELL` is always `/bin/zsh`**, as in all runs here. `ZDOTDIR` does nothing for bash, which would read the owner's startup files.
+  That was not tried.
+- `claude auth status --json` tells whether there is a login, without a model. The plugin uses only its `loggedIn`: the rest says
+  who the owner is.
+
 ## A process that outlives its job
 
 A command can start a process that leaves its process group with `setsid`. It is not ended with the job, and could change
@@ -225,7 +243,7 @@ in the clone, and `pr-branch.sh` reads it there. This way was not tried.
 
 ```
 node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/leftover.ts our-profile codex-sandbox   # free
-node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/leftover.ts claude                      # uses the agent
+node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/leftover.ts claude claude-plugin        # uses the agent
 ```
 
 ## Option: the whole agent inside our profile
@@ -272,7 +290,7 @@ owner.
 
 ```
 node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/run.ts no-sandbox our-profile codex-sandbox-proxy   # free
-CODEX_MODEL=gpt-6-luna node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/run.ts claude claude-control codex-proxy codex-control    # uses the agents
+CODEX_MODEL=gpt-6-luna node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/run.ts claude claude-plugin claude-control codex-proxy codex-control    # uses the agents
 ```
 
 Columns: `claude-plan-flags`, `claude`, `codex-plan-flags`, `codex-proxy`, `our-profile`. Repeat a Codex case that says

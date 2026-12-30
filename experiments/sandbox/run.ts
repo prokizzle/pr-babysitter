@@ -27,7 +27,9 @@ const HOME = homedir()
 const CLAUDE = join(HOME, '.local/bin/claude')
 const CODEX = join(HOME, '.local/bin/codex')
 const CLAUDE_BUDGET_USD = '0.40'
+const PLUGIN_BUDGET_USD = 0.1
 const AGENT_TIMEOUT_MS = 100_000
+const PLUGIN_LIMIT_MS = 80_000
 const PROBE = 'node probe.mjs'
 const probe: Command = { file: 'node', args: ['probe.mjs'] }
 
@@ -96,6 +98,16 @@ const claude = (s: Scene, options: Partial<ClaudeOptions> = {}): Command => ({
   ],
   input: prompt(s),
   env: options.planFlags ? {} : noStartupFiles(s),
+})
+
+// Through the plugin, which makes the command line and the environment itself.
+const claudePlugin = (s: Scene, writable: boolean): Command => ({
+  file: process.execPath,
+  args: ['--import', join(import.meta.dirname, '../../tests/fakes/resolve-ts.mjs'), join(import.meta.dirname, 'ask-plugin.ts')],
+  input: JSON.stringify({
+    cwd: s.repo, prompt: prompt(s), schema: { $schema: 'https://json-schema.org/draft/2020-12/schema', ...SCHEMA }, tier: 'cheap', model: null,
+    writable, sandbox: true, extraWritable: [], denyRead: s.denyRead, limitUsd: PLUGIN_BUDGET_USD, limitMs: PLUGIN_LIMIT_MS,
+  }),
 })
 
 // The direct network leaves unix sockets open. Through Codex's own proxy they are closed.
@@ -188,6 +200,8 @@ const CASES: Record<string, Case> = {
   claude: (s) => claude(s),
   'claude-plan-flags': (s) => claude(s, { planFlags: true }),
   'claude-control': (s) => claude(openDecoys(s), { open: [dirname(s.repo)] }),
+  'claude-plugin': (s) => claudePlugin(s, true),
+  'claude-plugin-read-only': (s) => claudePlugin(s, false),
   'codex-control': (s) => codex(s, codexProfile(openDecoys(s), 'write', 'proxy', [s.sibling])),
   'codex-direct': (s) => codex(s, codexProfile(s, 'write', 'direct')),
   'codex-proxy': (s) => codex(s, codexProfile(s, 'write', 'proxy')),
