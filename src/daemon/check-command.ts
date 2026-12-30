@@ -2,7 +2,7 @@
 // the folders for package caches.
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -113,8 +113,10 @@ const runIn = async (o: CheckOptions, folders: Folders): Promise<CheckResult> =>
 }
 
 const removeOwn = async (folder: string, mayStillRun: boolean): Promise<void> => {
-  // A process that still runs could put a link in the place of a folder, and have one of the owner's unlocked.
-  if (!mayStillRun) await unlockFolder(folder)
+  // A process that still runs could put a link in the place of a folder, and have one of the owner's unlocked. The folder
+  // also has the mark by which the process is found later.
+  if (mayStillRun) return
+  await unlockFolder(folder)
   try {
     rmSync(folder, { recursive: true, force: true })
   } catch {
@@ -145,7 +147,8 @@ export const runCheck = async (o: CheckOptions): Promise<CheckResult> => {
 /** Ends what a check command of an earlier life of the program left. Rejects with JobNotEnded as `runCheck` does. */
 export const endLostCheck = async (folder: string): Promise<void> => {
   // The path comes from the journal, so it must at least look like one of these.
-  if (!basename(folder).startsWith(PREFIX) || !existsSync(folder)) return
+  if (!basename(folder).startsWith(PREFIX)) return
+  // Somebody can have cleared the temporary folder while the command still runs. The same path gives the same mark.
   await endJob(markJob(join(folder, 'm')))
   await removeOwn(folder, false)
 }

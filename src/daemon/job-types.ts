@@ -38,6 +38,8 @@ export interface JobToRun {
   readonly workspace: { readonly path: string; readonly gitFile: string } | null
   // The agent's own commits, for the review of a change.
   readonly diff: readonly ChangedFile[]
+  // What the PR changed in tests and other checks before that agent resolved its conflicts.
+  readonly before: readonly ChangedFile[]
   readonly signal: AbortSignal
   // Keeps the result, in the transaction that ends the job. Not called for a job that did not begin: then nothing was
   // spent, and the outcome of `run` says why.

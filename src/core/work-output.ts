@@ -24,5 +24,9 @@ const shape = z.object({
 
 export type WorkOutput = Readonly<z.output<typeof shape>>
 
+const withFolder = z.object({ checkFolder: z.string() })
+// Also of work that cannot be used otherwise. null: no check command of it can still run.
+export const checkFolderOf = (work: Work | null): string | null => withFolder.safeParse(work?.output).data?.checkFolder ?? null
+
 // null: it cannot be read, so the work cannot be used.
 export const outputOf = (work: Work | null): WorkOutput | null => shape.safeParse(work?.output).data ?? null

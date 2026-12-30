@@ -6,6 +6,7 @@ import type { Forge, WorkspaceRequest, WorkspaceResult } from '../../src/core/po
 import { endJob, JobNotEnded } from '../../src/sandbox/end-job.js'
 import { failedWith } from '../fakes/agent.js'
 import { aComment, read, writer } from '../fakes/facts.js'
+import { mortal } from '../fakes/mortal.js'
 import { after, aStory, changing, diagnosing, reviewing, type Story, type StoryOptions } from '../fakes/story.js'
 
 vi.mock('../../src/sandbox/end-job.js', async (original) => ({ ...(await original<object>()), endJob: vi.fn() }))
@@ -100,12 +101,65 @@ test('a worktree in which an agent put a repository of its own is thrown away be
   expect(s.happened()).toEqual(['push fix: use 2', 'reply to issue-1: Fixed in <sha>. Done.', 'merge'])
 })
 
+// The marks of a check command are in a folder of its own.
+const checkStillRuns = () => vi.mocked(endJob).mockImplementation((mark) =>
+  JSON.stringify(mark).includes('/bsc-') ? Promise.reject(new JobNotEnded('one is left')) : Promise.resolve(0))
+
+const CHECKED = '[defaults]\ncheck_command = "true"\n'
+// Both leave a check command that may still run. The second one is a program that is killed while it runs.
+const leftByAnError = async (s: Story, forge: Forge) => {
+  checkStillRuns()
+  await s.start({ forge })
+  await s.passes(0)
+}
+const leftByACrash = async (s: Story, forge: Forge) => {
+  const first = mortal(s.journal, Infinity)
+  const { update } = s.journal
+  const spy = vi.spyOn(s.journal, 'update').mockImplementation((repo, pr, patch) => {
+    update.call(s.journal, repo, pr, patch)
+    if (/"checkFolder":"/.test(JSON.stringify(patch.work?.output ?? null))) first.kill()
+  })
+  await s.start({ journal: first.journal, forge })
+  await s.passes(0)
+  expect(first.isDead()).toBe(true)
+  await s.stop()
+  spy.mockRestore()
+  checkStillRuns()
+}
+const pushedTo = async (s: Story) => { await s.pushes('olga', { 'src/x.ts': 'x\n' }) }
+const closed = async (s: Story) => { s.fake.change('a/app', 7, { state: 'closed' }) }
+
+test.each([
+  ['an error, and somebody pushes', leftByAnError, pushedTo], ['an error, and the PR is closed', leftByAnError, closed],
+  ['a crash, and somebody pushes', leftByACrash, pushedTo], ['a crash, and the PR is closed', leftByACrash, closed],
+] as const)('a check command that may still run after %s keeps everybody out of the worktree until it has ended', async (_, isLeft, happens) => {
+  const s = await asked({ settings: CHECKED })
+  s.agents.willDo('change', changing(USE_2), changing(USE_2))
+  let steps: readonly string[] = []
+  const forge: Forge = { ...s.forge, workspace: async (p) => { steps = [...steps, p.op]; return s.forge.workspace(p) } }
+  await isLeft(s, forge)
+  await happens(s)
+  steps = []
+  if (isLeft === leftByACrash) await s.start({ forge })
+  await s.passes(3)
+  expect(steps).toEqual([])
+  expect(s.w.worktrees()).toHaveLength(1)
+  expect(s.events('repo.problem').map((e) => e.reason)).toEqual([expect.stringContaining('A check command may still run')])
+  vi.mocked(endJob).mockReset().mockImplementation((mark) => {
+    if (JSON.stringify(mark).includes('/bsc-')) steps = [...steps, 'ended']
+    return Promise.resolve(0)
+  })
+  await s.passes(16)
+  expect(steps.slice(0, 2)).toEqual(['ended', 'discard'])
+  expect(s.w.worktrees()).toEqual([])
+  expect(s.history().work).toBeNull()
+  expect(s.events('clean_up.done')).toHaveLength(1)
+})
+
 test('while a check command may still run, nothing touches the worktree, and the owner is told', async () => {
-  const s = await asked({ settings: '[defaults]\ncheck_command = "true"\n' })
+  const s = await asked({ settings: CHECKED })
   s.agents.willDo('change', changing(USE_2))
-  // The marks of a check command are in a folder of its own.
-  vi.mocked(endJob).mockImplementation((mark) =>
-    JSON.stringify(mark).includes('/bsc-') ? Promise.reject(new JobNotEnded('one is left')) : Promise.resolve(0))
+  checkStillRuns()
   await s.start()
   await s.passes(5)
   expect(s.happened()).toEqual([])

@@ -34,6 +34,8 @@ export interface Work {
   readonly facts: PrFacts
   readonly known: Known
   readonly diff: readonly ChangedFile[]
+  // What the PR changed in tests and other checks before that agent resolved its conflicts.
+  readonly before: readonly ChangedFile[]
   readonly cwd: string
   readonly mark: JobMark
   // The file with the CI log. Each run gets a copy in `cwd`.
@@ -88,7 +90,7 @@ const paramsFor = (w: Work, { target, limitUsd, isAgain, log }: Try) => {
   const isReader = onlyReads(kind)
   return {
     cwd: w.cwd,
-    prompt: buildPrompt({ kind, input, facts: w.facts, known: w.known, diff: w.diff, log, isAgain }, randomBytes(16).toString('hex')),
+    prompt: buildPrompt({ kind, input, facts: w.facts, known: w.known, diff: w.diff, before: w.before, log, isAgain }, randomBytes(16).toString('hex')),
     schema: jsonSchemaOf(kind),
     tier,
     model: target.models[tier] ?? null,

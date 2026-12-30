@@ -5,16 +5,38 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import type { PrHistory } from '../core/history.js'
 import type { WorkspaceRequest, WorkspaceResult } from '../core/ports.js'
+import { checkFolderOf } from '../core/work-output.js'
 import { unlockFolder } from '../sandbox/unlock-folder.js'
-import { asked, type RepoContext } from './context.js'
+import { endLostCheck } from './check-command.js'
+import { asked, reasonOf, type RepoContext } from './context.js'
 import type { Look } from './look.js'
 import { logSafe } from './plugin-calls.js'
 import { removeIfTampered } from './worktree-guard.js'
+
+// One for each PR, because every try can leave another worktree.
+const problemAt = (pr: number): string => `worktree of ${pr}`
+export const problemOf = ({ facts }: Look): string => problemAt(facts.number)
+
+// A check command of the PR's work may still run in the worktree after an error or a crash. It could change what git
+// reads there after the guard looked, so nobody goes on before it has ended. Only then is its record cleared.
+const endCheckOf = async ({ journal, clone: { repo }, problems }: RepoContext, pr: number): Promise<void> => {
+  const folder = checkFolderOf(journal.history(repo, pr).work)
+  if (folder === null) return
+  try {
+    await endLostCheck(folder)
+  } catch (error) {
+    problems.report(problemAt(pr), pr, `A check command may still run: ${reasonOf(error)}`)
+    throw error
+  }
+  const { work } = journal.history(repo, pr)
+  if (work !== null) journal.update(repo, pr, { work: { ...work, output: { ...Object(work.output), checkFolder: null } } })
+}
 
 // The script runs git in the worktree, so a worktree that was tampered with is deleted first. Its record is left, and
 // the script can still clean that up.
 const checkTree = async (ctx: RepoContext, { facts: { number: pr } }: Look, op: WorkspaceRequest['op']): Promise<void> => {
   const { journal, clone: { repo }, log } = ctx
+  await endCheckOf(ctx, pr)
   const tree = journal.history(repo, pr).workspace
   if (tree === null) return
   const isToGo = op === 'leave' || op === 'discard'
@@ -32,9 +54,6 @@ export const workspace = async (ctx: RepoContext, look: Look, op: WorkspaceReque
 
 export const update = (ctx: RepoContext, { facts }: Look, patch: Partial<PrHistory>): void =>
   ctx.journal.update(ctx.clone.repo, facts.number, patch)
-
-// One for each PR, because every try can leave another worktree.
-export const problemOf = ({ facts }: Look): string => `worktree of ${facts.number}`
 
 export const cannotRemove = (ctx: RepoContext, look: Look, { path, detail }: WorkspaceResult): string => {
   const reason = `The worktree ${path ?? 'of this PR'} could not be removed: ${detail}`

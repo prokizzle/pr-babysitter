@@ -1,5 +1,6 @@
 // The steps between the answer of an agent and the answers to its comments: check, review, push, reply.
 import type { Action } from '../core/actions.js'
+import { isTestOrCiFile } from '../core/check-files.js'
 import { canonical, sha256 } from '../core/hash.js'
 import type { PrHistory, Work } from '../core/history.js'
 import { structureKey } from '../core/kept.js'
@@ -9,6 +10,7 @@ import { outputOf, type WorkOutput } from '../core/work-output.js'
 import { afterFailure, attempt, blocked, type Attempt, type Next } from './attempts.js'
 import { reasonOf, type RepoContext } from './context.js'
 import { actOnForge } from './forge-action.js'
+import { pathsOf } from './diff.js'
 import { startJob } from './job-action.js'
 import { reviewKey } from './job-results.js'
 import { reviewAnswer } from './job-schemas.js'
@@ -73,10 +75,10 @@ const review = async (ctx: RepoContext, look: Look, { work, output }: Finished):
   const { workspace: tree } = history
   if (tree === null) return dropWork(ctx, look, work)
   await guardWorktree(tree.path, tree.gitFile, [])
-  const { own } = await ownDiff(tree.path, facts.headSha, output, history)
+  const { own, before } = await ownDiff(tree.path, facts.headSha, output, history)
   const { problem } = work
   const request = { kind: 'review_change', problem, tier: 'mid', vendor: 'other', attempt: attemptsAt(history, problem), input: { facts: output.facts } } as const
-  return startJob(ctx, look, request, own)
+  return startJob(ctx, look, request, { diff: own, before: before.filter((b) => pathsOf(b).some(isTestOrCiFile)) })
 }
 
 const push = async (ctx: RepoContext, look: Look, { work, output }: Finished, { begin, done, failed }: Attempt): Promise<Next> => {

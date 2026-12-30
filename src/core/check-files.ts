@@ -67,3 +67,12 @@ export const isTestOrCiFile = (path: string): boolean => {
   const role = roleOf(path)
   return role !== null && (role.test || role.ci || role.testConfig || role.lintConfig)
 }
+
+// null: it is no loss for the checks when this file goes.
+export const kindOfDeleted = (path: string): string | null => {
+  const role = roleOf(path)
+  if (role === null) return null
+  if (role.test) return 'deleted test file'
+  if (role.ci) return 'deleted CI file'
+  return isTestOrCiFile(path) ? 'deleted check config' : null
+}

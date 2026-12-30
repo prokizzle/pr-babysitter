@@ -7,13 +7,12 @@ const WRITES: readonly (string | symbol)[] = ['append', 'intend', 'complete', 'u
 export const mortal = (journal: Journal, livesFor: number) => {
   let steps = 0
   let isDead = false
+  const alive = () => { if (isDead) throw new Error('killed') }
   const step = () => {
     steps += 1
-    if (steps !== livesFor) return
-    isDead = true
-    throw new Error('killed')
+    if (steps === livesFor) isDead = true
+    alive()
   }
-  const alive = () => { if (isDead) throw new Error('killed') }
   let depth = 0
   const watched = new Proxy(journal, {
     get: (target, name) => {
@@ -30,5 +29,5 @@ export const mortal = (journal: Journal, livesFor: number) => {
       }
     },
   }) as Journal
-  return { journal: watched, alive, step, steps: () => steps, isDead: () => isDead }
+  return { journal: watched, alive, step, steps: () => steps, isDead: () => isDead, kill: () => { isDead = true } }
 }

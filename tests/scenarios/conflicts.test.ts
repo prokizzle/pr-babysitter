@@ -1,9 +1,10 @@
 // A PR that conflicts with its base branch.
 import { expect, test } from 'vitest'
-import { aStory, changing, deciding } from '../fakes/story.js'
+import { aStory, changing, deciding, START } from '../fakes/story.js'
 
 const LOCK = 'pnpm-lock.yaml'
 const A = 'src/a.ts'
+const TEST = 'src/a.test.ts'
 
 test('a conflict in a lock file is regenerated and pushed as part of the rebase', async () => {
   const s = await aStory({ files: { [LOCK]: 'lock: of the PR\n' } })
@@ -67,5 +68,78 @@ test('a file that keeps its conflict marks is not pushed', async () => {
   await s.start()
   await s.passes(3)
   expect(s.agents.asked().at(-1)?.run.prompt).toContain('conflict marks')
+  expect(s.happened()).toEqual(['push a rebase', 'merge'])
+})
+
+const OF_THE_PR = "test('b', () => expect(b).toBe(1))\n"
+const OF_MAIN = "test('c', () => expect(c).toBe(1))\n"
+
+test('a resolution that takes the base version of a test file asks before the tests of the PR are lost', async () => {
+  const s = await aStory({ files: { [TEST]: `${START[TEST]}${OF_THE_PR}` } })
+  await s.git.mainGets({ [TEST]: `${START[TEST]}${OF_MAIN}` }, 'test: c', [7])
+  s.agents.willDo('change', changing({ files: { [TEST]: `${START[TEST]}${OF_MAIN}` } }))
+  await s.start()
+  await s.passes(3)
+  expect(s.jobs()).toEqual(['change', 'review_change'])
+  // The new diff has nothing of it, so the reviewer needs the earlier one.
+  expect(s.agents.asked().at(-1)?.run.prompt).toContain(`+${OF_THE_PR}`)
+  expect(s.happened()).toEqual([])
+  expect(s.question()).toMatchObject({ situation: 'weakened_check', text: expect.stringContaining("test('b'") })
+  await s.answers({ choice: 'approve' })
+  expect(s.happened()[0]).toBe('push a rebase')
+})
+
+test('a resolution that drops a test file of the PR asks before it is pushed', async () => {
+  const s = await aStory({ files: { [A]: 'of the PR\n', 'src/b.test.ts': OF_THE_PR } })
+  await s.git.mainGets({ [A]: 'of main\n' }, 'feat: other', [7])
+  s.agents.willDo('change', changing({ files: { [A]: 'of both\n', 'src/b.test.ts': null } }))
+  await s.start()
+  await s.passes(3)
+  expect(s.jobs()).toEqual(['change', 'review_change'])
+  expect(s.happened()).toEqual([])
+  expect(s.question()).toMatchObject({ situation: 'weakened_check', text: expect.stringContaining('In src/b.test.ts: deleted test file.') })
+})
+
+test('a resolution that keeps only one of the two tests of the PR asks too', async () => {
+  const second = "test('d', () => expect(d).toBe(1))\n"
+  const s = await aStory({ files: { [TEST]: `${START[TEST]}${OF_THE_PR}${second}` } })
+  await s.git.mainGets({ [TEST]: `${START[TEST]}${OF_MAIN}` }, 'test: c', [7])
+  s.agents.willDo('change', changing({ files: { [TEST]: `${START[TEST]}${OF_MAIN}${second}` } }))
+  await s.start()
+  await s.passes(3)
+  expect(s.agents.asked().at(-1)?.run.prompt).toContain(`+${OF_THE_PR}`)
+  expect(s.happened()).toEqual([])
+  expect(s.question()).toMatchObject({ situation: 'weakened_check', text: expect.stringContaining("test('b'") })
+})
+
+test('a change of the PR to a check that is gone after the resolution is looked at, also if no test is lost', async () => {
+  const CONFIG = 'vitest.config.ts'
+  const s = await aStory({ main: { [CONFIG]: 'lines: 80\n' }, files: { [CONFIG]: 'lines: 90\n' } })
+  await s.git.mainGets({ [CONFIG]: 'lines: 85\n' }, 'test: more', [7])
+  s.agents.willDo('change', changing({ files: { [CONFIG]: 'lines: 85\n' } }))
+  await s.start()
+  await s.passes(3)
+  expect(s.jobs()).toEqual(['change', 'review_change'])
+  expect(s.agents.asked().at(-1)?.run.prompt).toContain('+lines: 90')
+})
+
+test('tests of the PR that the base branch has by now are not lost', async () => {
+  const s = await aStory({ files: { [A]: 'of the PR\n', [TEST]: `${START[TEST]}${OF_THE_PR}` } })
+  await s.git.mainGets({ [A]: 'of main\n', [TEST]: `${START[TEST]}${OF_THE_PR}` }, 'feat: other', [7])
+  s.agents.willDo('change', changing({ files: { [A]: 'of both\n' } }))
+  await s.start()
+  await s.passes(3)
+  expect(s.jobs()).toEqual(['change'])
+  expect(s.happened()).toEqual(['push a rebase', 'merge'])
+})
+
+test('tests of the PR in a file that the base branch renamed are not lost', async () => {
+  const s = await aStory({ main: { [TEST]: `${START[TEST]}${OF_MAIN}` }, files: { [A]: 'of the PR\n', [TEST]: `${START[TEST]}${OF_MAIN}${OF_THE_PR}` } })
+  await s.git.mainGets({ [A]: 'of main\n', [TEST]: null, 'src/new.test.ts': `${START[TEST]}${OF_MAIN}` }, 'feat: other', [7])
+  s.agents.willDo('change', changing({ files: { [A]: 'of both\n' } }))
+  await s.start()
+  await s.passes(3)
+  expect(s.git.file(7, 'src/new.test.ts')).toContain(OF_THE_PR)
+  expect(s.question()).toBeUndefined()
   expect(s.happened()).toEqual(['push a rebase', 'merge'])
 })

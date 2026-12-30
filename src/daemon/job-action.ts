@@ -1,6 +1,5 @@
 // Has an agent do what was decided. It runs beside the checks of the repo, and its result wakes the PR.
 import type { JobRequest } from '../core/actions.js'
-import type { ChangedFile } from '../core/facts.js'
 import { knownFrom } from '../core/gate-input.js'
 import { afterFailure, type Next } from './attempts.js'
 import { reasonOf, type RepoContext } from './context.js'
@@ -12,6 +11,7 @@ import type { Look } from './look.js'
 import { update } from './worktree.js'
 
 const MINUTE = 60_000
+const NO_DIFFS = { diff: [], before: [] } as const
 
 // It did not even begin. Noted like a failed action, so that it is tried again after growing gaps.
 const noteFailed = ({ journal, clock, clone: { repo } }: RepoContext, { facts: { number: pr, headSha }, id }: Look, detail: string): void =>
@@ -42,7 +42,7 @@ const run = async (ctx: RepoContext, crew: Crew, look: Look, job: Omit<JobToRun,
   }
 }
 
-export const startJob = async (ctx: RepoContext, look: Look, request: JobRequest, diff: readonly ChangedFile[] = []): Promise<Next> => {
+export const startJob = async (ctx: RepoContext, look: Look, request: JobRequest, diffs: Pick<JobToRun, 'diff' | 'before'> = NO_DIFFS): Promise<Next> => {
   const { crew, clone, clone: { repo } } = ctx
   if (crew === null) throw new Error(`There are no agents for the job ${request.kind}`)
   const { facts, history, id, decision: { reason } } = look
@@ -53,7 +53,7 @@ export const startJob = async (ctx: RepoContext, look: Look, request: JobRequest
   }
   const { settings } = ctx.current()
   const asked = { request, facts, begun: found.begun, hasCheckCommand: settings.checkCommand !== null }
-  const job = { id, clone, request, reason, facts, known: knownFrom(history, new Set()), settings, workspace: found.tree, diff }
+  const job = { id, clone, request, reason, facts, known: knownFrom(history, new Set()), settings, workspace: found.tree, ...diffs }
   crew.start({ repo, pr: facts.number, kind: request.kind, isAgent: true }, (signal) => run(ctx, crew, look, { ...job, signal }, asked))
   return 'again'
 }

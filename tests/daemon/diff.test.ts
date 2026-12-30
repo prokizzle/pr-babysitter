@@ -4,7 +4,7 @@ import { mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
-import { changedByResolution, diffBetween, pathsOf } from '../../src/daemon/diff.js'
+import { changedByResolution, diffBetween, pathsOf, renamesBetween, textAt } from '../../src/daemon/diff.js'
 import { afterwards } from '../fakes/babysit.js'
 
 const aRepo = () => {
@@ -38,6 +38,9 @@ test('has every changed file with its headers, whatever its name or its text', a
   const renamed = at('old.ts')
   expect(renamed && pathsOf(renamed)).toEqual(['old.ts', 'old.test.ts'])
   expect(await diffBetween(r.root, from, from)).toEqual([])
+  expect([...await renamesBetween(r.root, from, 'HEAD')]).toEqual([['old.test.ts', 'old.ts']])
+  expect(await textAt(r.root, 'HEAD', 'new "file" \u00e9')).toBe('n\n')
+  expect(await textAt(r.root, 'HEAD', 'gone')).toBeNull()
 })
 
 test('a resolution changed the files whose lines are other ones than before', () => {

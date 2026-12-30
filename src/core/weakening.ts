@@ -1,9 +1,10 @@
 // Finds changes that make a check easier to pass, such as a test that is deleted or skipped. They always become a
 // question to the owner, so to find too much costs a question, and to find too little can cost a bad merge.
-import { isTestOrCiFile, roleOf, type FileRole } from './check-files.js'
+import { isTestOrCiFile, kindOfDeleted, roleOf, type FileRole } from './check-files.js'
 import { hunksOf, type Hunk, type Line } from './patch.js'
 import { addedEntries, type ListRule } from './config-lists.js'
 import { openersOf } from './openers.js'
+import { isCaseIn, isComment, READINGS } from './test-cases.js'
 import { easierThresholds } from './thresholds.js'
 
 export { isTestOrCiFile } from './check-files.js'
@@ -59,9 +60,6 @@ const LIST_RULES: readonly (ListRule & { readonly in: LineRule['in'] })[] = [
   { kind: RULE_OFF, in: inLint, names: /\b(?:exclude\w*|ignore\w*|extend-ignore|per-file-ignores|disabled_rules|disable)\b/i, only: null, isWholeFile: false },
 ]
 
-const COMMENT = /^\s*(?:\/\/|#(?!\[)|\*(?!\/)|--\s)/
-const isComment = (line: string): boolean => COMMENT.test(line)
-
 interface Keyed {
   readonly key: string
   readonly line: string
@@ -97,30 +95,13 @@ const byLine = (hunks: readonly Hunk[], role: FileRole): readonly Found[] => {
   })
 }
 
-const CASES: readonly RegExp[] = [
-  /^\s*(?:async\s+)?def\s+test\w*/,
-  /^\s*(?:@Test\b.*?\s)?(?:\w+\s+)*func\s+(?:\([^)]*\)\s*)?[Tt]est\w*\s*[(<]/,
-  /#\[(?:\w+::)*test\b/,
-  /@(?:Parameterized|Repeated)?Test\b/,
-  /^\s*\[(?:Fact|Theory|Test|TestMethod|TestCase)\b/,
-  /^\s*(?:public\s+)?function\s+test\w*/,
-]
-// As in `it('...')`, `test.each([...])` and Ruby's `it '...'`. Elsewhere `test(` can be anything.
-const CASE_IN_TEST = /(?<![\w.$])(?:x?it|x?test|fit|specify)(?:\.\w+)*\s*[(`"']/
-
-const BLOCK_COMMENT = /\/\*[\s\S]*?(?:\*\/|$)/g
-const uncommented = (lines: readonly string[]): readonly string[] =>
-  lines.join('\n').replace(BLOCK_COMMENT, (text) => text.replace(/[^\n]/g, ' ')).split('\n')
-
 const fewerCases = (hunks: readonly Hunk[], role: FileRole): readonly Found[] => {
-  const patterns = role.test ? [...CASES, CASE_IN_TEST] : CASES
-  const isCase = (line: string) => !isComment(line) && patterns.some((p) => p.test(line))
+  const isCase = isCaseIn(role)
   const before = (h: Hunk) => h.before.map((l) => l.text)
   const after = (h: Hunk) => h.after.map((l) => l.text)
   const count = (side: (h: Hunk) => readonly string[], read: (lines: readonly string[]) => readonly string[]) =>
     hunks.flatMap((h) => read(side(h))).filter(isCase).length
-  // What looks like a comment can be part of a text, so both ways of reading count.
-  const isFewer = [(lines: readonly string[]) => lines, uncommented].some((read) => count(after, read) < count(before, read))
+  const isFewer = READINGS.some((read) => count(after, read) < count(before, read))
   if (!isFewer) return []
   const removed = hunks.flatMap((h) => h.removed).find(isCase)
   return [{ line: (removed ?? hunks.flatMap((h) => h.added).join(' ')).trim(), kind: 'fewer test cases' }]
@@ -155,14 +136,6 @@ const removedJobs = (hunks: readonly Hunk[], role: FileRole): readonly Found[] =
 
 const DELETED = /^(?:removed|deleted|d)$/i
 const RENAMED_FROM = /^rename from (.+)$/m
-
-const kindOfDeleted = (path: string): string | null => {
-  const role = roleOf(path)
-  if (role === null) return null
-  if (role.test) return 'deleted test file'
-  if (role.ci) return 'deleted CI file'
-  return isTestOrCiFile(path) ? 'deleted check config' : null
-}
 
 const ofWholeFile = ({ path, status, patch }: Diff): string | null => {
   if (DELETED.test(status)) return kindOfDeleted(path)

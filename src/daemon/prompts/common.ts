@@ -14,6 +14,8 @@ export interface Material {
   readonly known: Known
   // Of the agent's own commits, for the review of a change.
   readonly diff: readonly ChangedFile[]
+  // What the PR changed in tests and other checks before that agent resolved its conflicts.
+  readonly before: readonly ChangedFile[]
   // The file with the CI log, from the folder that the agent works in. null: there is none.
   readonly log: string | null
   // Whether the answer to an earlier try could not be used.

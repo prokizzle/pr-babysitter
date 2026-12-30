@@ -33,7 +33,7 @@ const INPUTS: Readonly<Record<JobKind, unknown>> = {
 }
 const FILES: readonly ChangedFile[] = [{ path: 'db/migrations/1.sql', status: 'added', patch: `@@ -0,0 +1 @@\n+${EVIL}` }, { path: 'src/app.ts', status: 'modified', patch: '@@ -1 +1 @@\n-a\n+HARMLESS' }]
 const material = (kind: JobKind, over: Partial<Material> = {}): Material => ({
-  kind, input: INPUTS[kind], known: aKnown(), diff: FILES, log: 'babysit-ci.log', isAgain: false,
+  kind, input: INPUTS[kind], known: aKnown(), diff: FILES, before: [], log: 'babysit-ci.log', isAgain: false,
   facts: aPr({ title: 'TITLE', comments: read([aComment({ body: EVIL })]), files: read(FILES) }), ...over,
 })
 const prompt = (kind: JobKind, over: Partial<Material> = {}, token = TOKEN) => buildPrompt(material(kind, over), token)
@@ -177,6 +177,14 @@ describe('the other jobs', () => {
     expect(prompt('review_change')).toContain('HARMLESS')
     expect(prompt('review_change')).not.toContain('is missing above')
     expect(prompt('review_change', { diff: [{ path: 'a.png', status: 'added', patch: null }] })).toContain('is missing above')
+  })
+  test('a review of resolved conflicts also sees what the PR changed before them', () => {
+    const before = [{ path: 'a.test.ts', status: 'modified', patch: '+EARLIER TEST' }]
+    const text = prompt('review_change', { before })
+    expect(text.indexOf('EARLIER TEST')).toBeGreaterThan(text.indexOf('The agent resolved conflicts'))
+    expect(text.indexOf('HARMLESS')).toBeGreaterThan(text.indexOf('EARLIER TEST'))
+    expect(prompt('review_change')).not.toContain('resolved conflicts')
+    expect(prompt('review_change', { before: [{ path: 'a.test.ts', status: 'modified', patch: null }] })).toContain('is missing above')
   })
   test('a review never sees why the author made the change, and only the code can show it', () => {
     const output = { ...(ANSWERS.change as object), summary: 'SECRET REASON', commits: [{ message: 'fix: SECRET REASON', paths: ['a.test.ts'] }] }

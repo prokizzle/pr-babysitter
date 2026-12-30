@@ -145,10 +145,10 @@ const check = async (b: Bench): Promise<NonNullable<Verified> | 'cancelled' | nu
 }
 
 const judged = (b: Bench, diff: OwnDiff): NonNullable<Verified> => {
-  const { own, before } = diff
-  const weakened = weakenedIn(findWeakening(own), findWeakening(before))
+  const { own, gone, before, lost } = diff
+  const weakened = [...weakenedIn(findWeakening(own), findWeakening(before)), ...weakenedIn(lost, [])]
   const all = [...new Set([...b.output.weakened, ...weakened])]
-  const isForReview = own.flatMap(pathsOf).some(isTestOrCiFile)
+  const isForReview = [...own, ...gone].flatMap(pathsOf).some(isTestOrCiFile)
   const work: Work = {
     ...b.work, state: isForReview ? 'verified' : 'reviewed', needsAnswer: b.work.needsAnswer || all.length > 0, output: { ...b.output, weakened: all },
   }
