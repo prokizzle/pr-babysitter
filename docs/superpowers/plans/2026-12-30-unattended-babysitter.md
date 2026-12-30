@@ -528,6 +528,7 @@ Outcomes: a `none` that waits is `blocked`, with a `retryAt` when it waits on ti
 
 **Files:**
 - Create: `src/core/status.ts` (declares `StatusView`), `src/daemon/{engine,executor,scheduler,config-store}.ts`
+- Modify: `src/core/settings.ts` (unmatched repo tables become a warning, not an error)
 - Test: `tests/daemon/engine.test.ts`, `tests/daemon/config-store.test.ts`, `tests/scenarios/crash.test.ts`, `tests/fakes/forge.ts` (an in-memory GitHub with PRs, checks, comments and merges)
 
 **Interfaces:**
@@ -563,6 +564,9 @@ interface WatchedRepo { repo: string; path: string; mode: 'act' | 'watch-only'; 
   - The SHA of a push is journaled in `ourPushes` before the push.
   - A red default branch emits `default_branch.red` once per commit.
 - [ ] **Step 2: Config-store tests.** A bad edit keeps the last good config and emits `config.invalid` once. A valid edit applies without a restart. Files are written to a temporary file and renamed. `addRule` appends, so the owner's comments survive.
+  - An invalid `.babysit.toml` is never treated as a missing one, because its stricter settings would be lost. The last valid version stays in force. If there is none, the repo is watched but nothing merges until the file is valid. It emits `repo.problem` once.
+  - A `[repo."owner/name"]` table for a repo that is not watched emits `config.unknown_repo` once, naming it: a typo there could leave `merge = "never"` without effect. A name that is not `owner/name` is an error.
+  - Removing a watched repo whose table uses the short name keeps the config valid: `remove` says which table is left over, and an unmatched short name is reported like an unwatched full name. After a restart with an invalid config and no last good one, nothing is watched and `program.problem` says why.
 - [ ] **Step 3: Crash test.** For each journaled step of a run (refresh, disarm, dismiss_bot_review, merge), throw right after it, build a new engine on the same journal and forge, and run on. The fake forge must show each effect exactly once.
 - [ ] **Step 4: Run, see FAIL, implement, run again.** The executor reads facts again, runs `decide` again, and goes on only if the action ID is the same. Then it calls `intend`, acts, and writes `complete` and the history update in one transaction. Expected: PASS.
 - [ ] **Step 5: Commit** `feat: add the engine`
@@ -786,7 +790,7 @@ What each `change` or `refactor` output leads to:
 
 - [ ] **Step 1: Question tests.** Each question shows the repo, PR, link, what is asked, the proposal and, for prepared code, the diff's file list and worktree path. `--approve` alone is enough to answer. On an otherwise unchanged PR it pushes the prepared code. An answer to a closed question says why it closed.
 - [ ] **Step 2: Service tests.** The plist has `RunAtLoad`, `KeepAlive` on failure only, absolute paths to Node and the script, and a `PATH` on which `gh`, `git`, `claude` and `codex` were found at install time. It contains no secret. `install` twice updates it. `uninstall` keeps config and history and says where they are.
-- [ ] **Step 3: Doctor tests.** One line per check, with a fix for each failure: Node version, `git`, `gh` login, each agent's login, plugin versions, config, repo-file values that were ignored, each clone's path, the service, the last check per repo, and the Task 2 result for each agent's sandbox. It exits 1 if anything fails. `add` prints the sandbox limits too.
+- [ ] **Step 3: Doctor tests.** One line per check, with a fix for each failure: Node version, `git`, `gh` login, each agent's login, plugin versions, config, repo-file values that were ignored, config tables for repos that are not watched, each clone's path, the service, the last check per repo, and the Task 2 result for each agent's sandbox. It exits 1 if anything fails. `add` prints the sandbox limits too.
 - [ ] **Step 4: Logs.** JSON lines, redacted, rotated at 10 MB, five files kept.
 - [ ] **Step 5: Run, see FAIL, implement, run again.** Expected: PASS. Then install on this Mac **after asking the owner**, log out and in, and confirm that `babysit status` answers.
 - [ ] **Step 6: Commit** `feat: add question, service and doctor commands`
