@@ -9,6 +9,7 @@ import { runCommand } from '../../src/cli/program.js'
 import { runDaemon } from '../../src/daemon/main.js'
 import { pathsFor, type Paths } from '../../src/shared/paths.js'
 import { systemClock, type Clock } from '../../src/daemon/clock.js'
+import { fakeAgents } from './agent.js'
 import { NOW } from './facts.js'
 import { fakeForge, asPlugin } from './forge.js'
 import { fakeNotifier } from './notifier.js'
@@ -57,6 +58,7 @@ export const aBabysit = async (repos: readonly string[] = [], settings = '') => 
   const clock: Clock = { ...systemClock, now: () => NOW + Date.now() - began }
   const fake = fakeForge(clock)
   const notifier = fakeNotifier()
+  const agents = fakeAgents()
   const clone = (repo: string) => join(home, 'clones', repo)
   for (const repo of repos) {
     fake.addRepo(repo)
@@ -70,6 +72,8 @@ export const aBabysit = async (repos: readonly string[] = [], settings = '') => 
     const started = Promise.withResolvers<void>()
     const ended = runDaemon({
       home, clock, signal: stopping.signal, startForge: () => asPlugin(fake.forge), startNotifier: notifier.start, zone: ZONE,
+      // Never a real one.
+      startAgent: (target) => agents.start(target),
       log: (line) => { logged = [...logged, line] },
       onStart: () => started.resolve(),
     })
@@ -79,5 +83,5 @@ export const aBabysit = async (repos: readonly string[] = [], settings = '') => 
     return { stop, logged: () => logged }
   }
   const daemon = await start()
-  return { home, paths, fake, notifier, clone, daemon, start, run: (...args: readonly string[]) => command(home, ...args) }
+  return { home, paths, fake, agents, notifier, clone, daemon, start, run: (...args: readonly string[]) => command(home, ...args) }
 }

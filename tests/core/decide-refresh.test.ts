@@ -9,6 +9,7 @@ const REFRESH = { type: 'refresh' }
 const MERGE = { type: 'forge', action: { type: 'merge' } }
 const behind = (facts: Partial<PrFacts> = {}, history: Partial<PrHistory> = {}, over: Situation = {}): Situation =>
   ({ ...over, facts: { behindBase: true, ...facts }, history })
+const FAILED = { failed: 1, checks: read([{ name: 'test', state: 'failed', runId: '1', attempt: 1, link: null }] as const) }
 const NEW = { seenBefore: false }
 const CONFLICT = { mergeable: 'no' } as const
 const NEW_BASE = { baseSha: 'd'.repeat(40) }
@@ -23,7 +24,7 @@ describe('reasons to rebase', () => {
   test.each<[string, Situation]>([
     ['it is new to the program', behind({}, NEW)],
     ['it conflicts', behind(CONFLICT)],
-    ['it has a failed check', behind({ failed: 1 })],
+    ['it has a failed check', behind({ ...FAILED })],
     ['a person requested a change', behind(change.facts, change.history)],
     ['a bot commented in a thread', behind({
       comments: read([aComment({ id: 'inline-1', threadId: 'thread-1', author: bot('lint') })]), threads: read([aThread()]),
@@ -31,7 +32,9 @@ describe('reasons to rebase', () => {
     ['it must be current', behind({ mustBeCurrent: true })],
   ])('%s', (_, s) => {
     expect(on(s)).toMatchObject({ row: 13, action: REFRESH })
-    expect(actionOn({ ...s, facts: { ...s.facts, behindBase: false } })).not.toEqual(REFRESH)
+    // The forge sees a conflict, and only a rebase shows where.
+    const isConflict = s.facts?.mergeable === 'no'
+    expect(on({ ...s, facts: { ...s.facts, behindBase: false } })).toMatchObject(isConflict ? { row: 14, action: REFRESH } : { action: { type: expect.not.stringMatching(/^refresh$/) } })
     expect(actionOn({ ...s, rest: { path: 'fast' } })).not.toEqual(REFRESH)
     expect(actionOn({ ...s, rest: { jobs: { allowed: false, retryAt: null } } })).toEqual(REFRESH)
   })
@@ -56,7 +59,7 @@ describe('after a refresh', () => {
 
   test('ok goes on', () => {
     expect(after({ status: 'ok' }, {}, NEW)).toMatchObject({ row: 23 })
-    expect(after({ status: 'ok' }, { failed: 1 })).toMatchObject({ row: 14 })
+    expect(after({ status: 'ok' }, { ...FAILED })).toMatchObject({ row: 14 })
   })
   test('conflicts goes on to row 14, also if the forge sees no conflict', () => {
     expect(after({ status: 'conflicts' }, CONFLICT)).toMatchObject({ row: 14 })
@@ -71,13 +74,13 @@ describe('after a refresh', () => {
   })
   test('not_rebased goes on where a rebase is not necessary', () => {
     expect(after({ status: 'not_rebased' }, {}, NEW)).toMatchObject({ row: 23 })
-    expect(after({ status: 'not_rebased' }, { failed: 1 })).toMatchObject({ row: 14 })
+    expect(after({ status: 'not_rebased' }, { ...FAILED })).toMatchObject({ row: 14 })
     expect(after({ status: 'not_rebased' }, { canPush: false }, NEW)).toMatchObject({ row: 23 })
   })
   test.each<[string, Partial<PrFacts>]>([
     ['it conflicts', CONFLICT],
     ['it must be current', { mustBeCurrent: true }],
-    ['it needs a push that is impossible', { failed: 1, canPush: false }],
+    ['it needs a push that is impossible', { ...FAILED, canPush: false }],
   ])('not_rebased blocks when %s', (_, facts) =>
     expect(after({ status: 'not_rebased' }, facts)).toMatchObject({ row: 13, action: says(null) }))
   test('stopped blocks until it is time to try again', () => {

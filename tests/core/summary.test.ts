@@ -24,6 +24,9 @@ describe('the summary', () => {
     expect(summarize([], status([repo(prs), repo(prs, { repo: 'b/lib', neverRead: true })])))
       .toEqual({ title: 'Daily summary', body: 'Could not be read: a/app#7, b/lib.' })
   })
+  test('lists what others asked for, because nobody works on it', () =>
+    expect(summarize([event('request.noted', { reason: 'sam asked for a change' })], status())?.body)
+      .toBe('Asked for by others, and left to you: a/app#7: sam asked for a change.'))
   test('lists the seven things of the design', () => {
     const events = [
       event('pr.merged'),

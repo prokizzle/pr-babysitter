@@ -121,6 +121,10 @@ describe('changing code', () => {
     expect(prompt('change', { facts: aPr({ comments: read([aComment({ threadId: 't' })]), threads: unreadable() }) })).toContain('"path":null')
     expect(() => prompt('change', { facts: aPr({ comments: unreadable() }) })).toThrow('no longer there')
   })
+  test('it says why the last try was of no use, as the words of others', () => {
+    expect(prompt('change')).not.toContain('why the last try')
+    expect(prompt('change', { input: { ...code, earlier: 'wrong number' } })).toMatch(/why the last try was of no use\nwrong number/)
+  })
   test('conflicts and gaps in the coverage are listed only if there are any', () => {
     const plain = prompt('change')
     expect(plain).not.toMatch(/files with conflicts\n|lines without a test\n/)

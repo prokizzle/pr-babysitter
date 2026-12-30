@@ -165,7 +165,7 @@ describe('redaction', () => {
     const free = (t: string): Partial<PrHistory> => ({
       readings: FULL.readings.map((r) => ({ ...r, quote: t })),
       results: new Map([['r1', { kind: 'diagnose_ci', output: { [t]: [t, { deep: t }, 1, null] } }]]),
-      refreshed: { headSha: 'h', baseSha: 'b', status: 'stopped', detail: t, retryAt: null },
+      refreshed: { headSha: 'h', baseSha: 'b', status: 'stopped', detail: t, retryAt: null, stopped: null },
       work: {
         id: 'w1', problem: 'p', job: 'refactor', headSha: 'h', state: 'returned', needsAnswer: true, output: t,
         then: { kind: 'change', problem: 'p', tier: 'mid', input: [t], vendor: 'any', attempt: 1 },
@@ -224,6 +224,7 @@ describe('an ID that holds a secret is refused, not changed:', () => {
     ['workspace.headSha', { workspace: { ...FULL.workspace, headSha: id } }],
     ['workspace.baseBranch', { workspace: { ...FULL.workspace, baseBranch: id } }],
     ['workspace.gitFile', { workspace: { ...FULL.workspace, gitFile: id } }],
+    ['refreshed.stopped.at', { refreshed: { ...FULL.refreshed, stopped: { at: id, onto: 'b', files: [] } } }],
     ['refreshed.headSha', { refreshed: { ...FULL.refreshed, headSha: id } }],
     ['refreshed.baseSha', { refreshed: { ...FULL.refreshed, baseSha: id } }],
     ['work.id', { work: { ...FULL.work, id } }],

@@ -6,7 +6,7 @@ import { aComment, aReading, aThread, bot, HEAD, NOW, read, writer } from '../fa
 
 const MERGE = { type: 'forge', action: { type: 'merge', how: 'now', method: 'squash', sha: HEAD } }
 const RESOLVE = { type: 'forge', action: { type: 'resolve', threadId: 'thread-1' } }
-const needsAgent = { type: 'block', why: expect.stringContaining('needs an agent'), retryAt: null }
+const needsAgent = { type: 'job', job: expect.objectContaining({ attempt: 1 }) }
 const NO_JOBS: Situation['rest'] = { jobs: { allowed: false, retryAt: NOW + 1 } }
 const CHANGE: Situation = {
   facts: { comments: read([aComment({ author: writer('rita') })]) }, history: { readings: [aReading({ kind: 'change' })] },
@@ -39,7 +39,7 @@ test.each<[string, Situation]>([
   ['a bot comment', { facts: BOT_COMMENT }],
   ['a failed check', { facts: { failed: 1 } }],
 ])('%s on a branch that cannot be pushed to is a problem, not a job', (_, s) => {
-  const blocked = { type: 'block', why: expect.stringMatching(/^(?!.*needs an agent).*cannot be pushed to/), retryAt: null }
+  const blocked = { type: 'block', why: expect.stringMatching(/cannot be pushed to/), retryAt: null }
   const facts = { ...s.facts, canPush: false }
   expect(on({ ...s, facts })).toMatchObject({ row: 14, action: blocked })
   // No agent could help, so there is no reason to wait for one.

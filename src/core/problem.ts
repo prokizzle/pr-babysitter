@@ -6,6 +6,10 @@ import type { PrHistory } from './history.js'
 import { openBotComments, openChanges, unreadComments, type Known } from './people.js'
 
 export const ATTEMPTS_PER_ROUND = 2
+// Changes by agents to one PR without new commits by a person. After these, the program goes round in circles.
+export const MOST_CHANGES = 8
+// They are counted next to the attempts, so that whatever ends those ends this count too.
+export const CHANGES = JSON.stringify(['changes'])
 
 // The error can hold anything, so only its hash is in the name. A new error is a new problem.
 export const ciProblem = (check: string, error: string): string => JSON.stringify(['ci', check, sha256(canonical(error))])
@@ -26,6 +30,13 @@ const read = (problem: string): z.output<typeof named> | null => {
     // Another kind of problem, such as a major update. The one who made it knows when it is over.
     return null
   }
+}
+
+export const isConflict = (problem: string): boolean => read(problem)?.[0] === 'conflict'
+// Empty for any other problem.
+export const commentIdsOf = (problem: string): readonly string[] => {
+  const what = read(problem)
+  return what?.[0] === 'comments' ? what.slice(1) : []
 }
 
 const checkPasses = (name: string, { checks, failed, pending, total }: PrFacts): boolean => {

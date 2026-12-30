@@ -1,4 +1,6 @@
 // One pass over one PR: look, decide, act, and look again, until there is nothing more to do now.
+import { knownFrom } from '../core/gate-input.js'
+import { requestWords } from '../core/people.js'
 import { signature } from '../core/skip-gate.js'
 import { nameOf, statusLine } from '../core/status.js'
 import type { Journal } from '../journal/journal.js'
@@ -7,11 +9,12 @@ import type { Clock } from './clock.js'
 import type { Ended, RepoContext } from './context.js'
 import { execute } from './executor.js'
 import { lookAt, type Look } from './look.js'
-import { noteLostPush } from './worktree-actions.js'
+import { noteLostPush } from './worktree.js'
 
 const MINUTE = 60_000
 // More than any PR needs. If its state keeps changing, the next check goes on.
 const MOST_LOOKS = 25
+const JOB_ROW = 4
 const OWNER_ROWS: readonly number[] = [9, 20]
 const LIFE = ['pr.seen', 'pr.merged', 'pr.closed']
 
@@ -77,15 +80,21 @@ const hasLeftovers = ({ journal, clone: { repo } }: RepoContext, { facts, histor
   // It can have made a worktree that nobody recorded.
   journal.unfinished().some((e) => e.repo === repo && e.pr === facts.number && e.type === 'refresh')
 
-const endOf = ({ decision, facts }: Look): Ended | null => {
+// Something of an earlier job may still run. Each check of the repo tries again to end it.
+const mustLookAgain = (ctx: RepoContext, { decision: { row }, facts }: Look): boolean =>
+  row === JOB_ROW && ctx.crew?.taskOn(ctx.clone.repo, facts.number) == null
+
+const endOf = (ctx: RepoContext, look: Look): Ended | null => {
+  const { decision, facts, history } = look
   const { action, row, by } = decision
   if (action.type !== 'none' && action.type !== 'block') return null
   return {
     outcome: action.type === 'block' ? 'blocked' : action.outcome,
-    retryAt: action.retryAt,
-    line: statusLine(decision, facts),
+    retryAt: mustLookAgain(ctx, look) ? ctx.clock.now() + MINUTE : action.retryAt,
+    line: `${statusLine(decision, facts)}${requestWords(facts, knownFrom(history, new Set()))}`,
     needsOwner: action.type === 'block' || OWNER_ROWS.includes(row),
-    stuck: action.type === 'block' ? 'blocked' : (by ?? null),
+    stuck: action.type === 'block' ? 'blocked' : by === 'person' ? by : null,
+    waitsForAgent: by === 'agent',
   }
 }
 
@@ -97,7 +106,7 @@ const step = async (ctx: RepoContext, look: Look, path: 'fast' | 'full'): Promis
     return execute(ctx, look, path)
   }
   noteDecision(ctx, look)
-  return endOf(look) ?? execute(ctx, look, path)
+  return endOf(ctx, look) ?? execute(ctx, look, path)
 }
 
 const record = (ctx: RepoContext, { facts }: Look, { outcome, retryAt }: Ended): void => {

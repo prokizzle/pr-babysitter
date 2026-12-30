@@ -51,7 +51,7 @@ describe("a bot's review that asks for changes only in its text", () => {
   const dismiss = { type: 'forge', action: { type: 'dismiss_bot_review', reviewId: 'review-5', sha: HEAD } }
 
   test('is work first, and is dismissed after it was handled', () => {
-    expect(on({ facts })).toMatchObject({ row: 14, action: { type: 'block' } })
+    expect(on({ facts })).toMatchObject({ row: 14, action: { type: 'job' } })
     expect(on({ facts, history: { handled: new Map([['review-5', 'v1']]) } })).toMatchObject({ row: 16, action: dismiss })
     expect(on({ facts, history: { handled: new Map([['review-5', 'v0']]) } })).toMatchObject({ row: 14 })
   })

@@ -1,6 +1,8 @@
 // What a decision is made from, what comes out, and the words that the rows of the table share.
-import type { Action, JobRequest } from './actions.js'
+import type { Action, JobRequest, NewQuestion } from './actions.js'
 import type { PrHistory } from './history.js'
+import { keptAt, secretKey } from './kept.js'
+import { wasRefused } from './questions.js'
 import type { GateCode, GateFailure, GateInput } from './merge-gate.js'
 import type { ForgeAction } from './ports.js'
 import type { Outcome } from './skip-gate.js'
@@ -19,8 +21,8 @@ export interface DecideInput extends GateInput {
 export interface Decision {
   readonly action: Action
   readonly reason: string
-  // The next move is a person's.
-  readonly by?: 'person'
+  // Whose move is next, if somebody has to make one.
+  readonly by?: 'person' | 'agent'
 }
 
 // A row that wants an agent while none may start. The rows after it that need no agent still run.
@@ -69,17 +71,24 @@ export const discard = (why: string): Decision => ({
 })
 
 export const waitForAgent = ({ passedOver, retryAt }: PassedOver): Decision =>
-  wait(`an agent, which it needs ${passedOver}`, retryAt)
-// Stage B: a job instead of the block.
-export const needsAgent = ({ i }: Context, what: string): Decision | PassedOver =>
-  i.jobs.allowed
-    ? block(`needs an agent ${what}`)
-    : { passedOver: what, retryAt: i.jobs.retryAt }
+  ({ ...wait(`an agent, which it needs ${passedOver}`, retryAt), by: 'agent' })
 
-export const job = ({ i }: Context, request: JobRequest, what: string): Decision | PassedOver =>
-  i.jobs.allowed
+export const job = ({ i }: Context, request: JobRequest, what: string): Decision | PassedOver => {
+  const secret = keptAt(i.history, secretKey(request, i.facts.headSha))
+  if (secret !== null) return block(`the answer of an agent held a secret, and was thrown away: ${secret.why}`)
+  return i.jobs.allowed
     ? { action: { type: 'job', job: request }, reason: `needs an agent ${what}` }
     : { passedOver: what, retryAt: i.jobs.retryAt }
+}
+
+export const ask = ({ facts, history }: DecideInput, question: NewQuestion): Decision =>
+  wasRefused(history, question, facts)
+    ? block('the owner already said no to this')
+    : { action: { type: 'ask', question }, reason: `needs the owner: ${question.situation.replaceAll('_', ' ')}` }
+
+export const bringUpToDate = (i: DecideInput, reason: string): Decision =>
+  // Going on could merge a PR that the forge wants to be current.
+  i.path === 'fast' ? wait('a full pass, because the PR needs a rebase', i.now) : { action: { type: 'refresh' }, reason }
 
 export const failureOf = ({ gate }: Context, code: GateCode): GateFailure | undefined =>
   gate.find((g) => g.code === code)

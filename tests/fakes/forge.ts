@@ -2,7 +2,7 @@
 // contract of a forge says. A test changes it as people and CI would, and can look at what the program did.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { PrFacts, PrSummary, RepoProfile } from '../../src/core/facts.js'
+import type { Check, PrFacts, PrSummary, RepoProfile } from '../../src/core/facts.js'
 import type { ActResult, Forge, ForgeAction, Overview, WorkspaceRequest, WorkspaceResult } from '../../src/core/ports.js'
 import type { Clock } from '../../src/daemon/clock.js'
 import { PluginError, type PluginHandle } from '../../src/daemon/plugin-host.js'
@@ -52,6 +52,7 @@ export const fakeForge = (clock: Clock) => {
   let effects: readonly string[] = []
   let rate: Overview['rate'] = { remaining: 5000, limit: 5000, resetsAt: 0 }
   let made = 0
+  let notes: readonly string[] = []
   let skew = 0
   let isDown = false
   let refusesToLeave = false
@@ -157,9 +158,23 @@ export const fakeForge = (clock: Clock) => {
         effect(`dismiss ${repo}#${pr}`)
         return done('the review is dismissed')
       }
-      default:
-        // Stage B brings the first test that needs one of these.
-        throw new Error(`the fake forge does not do ${action.type} yet`)
+      case 'rerun_failed': {
+        const checks = facts.checks.ok ? facts.checks.value : []
+        const isOfRun = (c: Check) => c.runId === action.runId && c.attempt === action.attempt && c.state === 'failed'
+        if (!checks.some(isOfRun)) return done('the run was started again')
+        change(repo, pr, {
+          failed: 0, pending: checks.filter(isOfRun).length,
+          checks: { ok: true, value: checks.map((c) => (isOfRun(c) ? { ...c, state: 'pending', attempt: action.attempt + 1 } : c)) },
+        })
+        effect(`rerun ${repo}#${pr}`)
+        return done('the run was started again')
+      }
+      case 'note_scope':
+        if (!notes.includes(actionId)) {
+          notes = [...notes, actionId]
+          effect(`note ${repo}#${pr}`)
+        }
+        return done('the note is in the text of the PR')
     }
   }
 
@@ -246,7 +261,10 @@ export const fakeForge = (clock: Clock) => {
     facts: answering('facts', ({ repo, pr }) => prOf(repo, pr).facts),
     merged: answering('merged', ({ repo, prs }) => prs.filter((pr) => repoOf(repo).prs.get(pr)?.facts.state === 'merged')),
     readFile: answering('readFile', ({ repo, file }) => ({ text: file === '.babysit.toml' ? repoOf(repo).file : null })),
-    saveLog: answering('saveLog', () => ({ bytes: 0 })),
+    saveLog: answering('saveLog', ({ dest }) => {
+      writeFileSync(dest, 'the log\n')
+      return { bytes: 8 }
+    }),
     act: answering('act', ({ repo, pr, action, actionId }) => {
       const [answer, ...rest] = answers
       answers = rest

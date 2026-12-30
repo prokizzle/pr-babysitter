@@ -219,7 +219,7 @@ describe('money', () => {
     expect(w.jobs.mayStart(REPO, 8, settings)).toEqual(NO)
     expect(await w.run('decide')).toMatchObject({ is: 'waits', why: 'limit', retryAt: NO.retryAt })
     expect(w.agents.events()).toEqual([])
-    expect(w.events('limit.reached')).toMatchObject([{ repo: REPO, pr: null, reason: '$25.00 of $25.00 are spent' }])
+    expect(w.events('limit.reached')).toMatchObject([{ repo: REPO, pr: 7, reason: '$25.00 of $25.00 are spent' }])
     w.time.set(NOW + 24 * 3_600_000)
     expect(w.jobs.mayStart(REPO, 7, settings)).toEqual({ allowed: true })
     w.journal.addSpend(REPO, '2026-12-31', 25, false)

@@ -1,0 +1,175 @@
+// Turns what an agent left in its worktree into commits, and finds out whether they can be pushed: nothing secret in
+// them, the check command passes, and no check became easier to pass.
+import type { PrFacts } from '../core/facts.js'
+import type { PrHistory, Work } from '../core/history.js'
+import { conflictProblem } from '../core/problem.js'
+import { earlierKey, secretKey, withKept } from '../core/kept.js'
+import { findWeakening, isTestOrCiFile } from '../core/weakening.js'
+import { outputOf, type WorkOutput } from '../core/work-output.js'
+import { JobNotEnded } from '../sandbox/end-job.js'
+import { endLostCheck, runCheck, type CheckResult } from './check-command.js'
+import { commitWork, WorkRejected } from './commit.js'
+import type { RepoContext } from './context.js'
+import { pathsOf } from './diff.js'
+import { git } from './git.js'
+import { brokeTest, inWords } from './job-results.js'
+import { newLinesOf, outgoingProblems } from './outgoing.js'
+import { ownDiff, type OwnDiff } from './work-diff.js'
+import { weakenedIn } from './work-weakened.js'
+import { guardWorktree } from './worktree-guard.js'
+import { cleanTo, headOf, whereStopped } from './worktree-state.js'
+
+// It also runs the tests of the repo.
+const CHECK_LIMIT_MS = 60 * 60_000
+
+type Patch = Partial<PrHistory>
+
+// null: it was cancelled.
+export type Verified = { readonly detail: string; readonly patch: Patch } | null
+
+interface Bench {
+  readonly ctx: RepoContext
+  readonly facts: PrFacts
+  readonly work: Work
+  readonly output: WorkOutput
+  readonly path: string
+  readonly gitFile: string
+  readonly signal: AbortSignal
+}
+
+const historyOf = ({ ctx: { journal, clone: { repo } }, facts }: Bench): PrHistory => journal.history(repo, facts.number)
+const keep = ({ ctx: { journal, clone: { repo } }, facts }: Bench, work: Work): void => journal.update(repo, facts.number, { work })
+const guard = ({ path, gitFile }: Bench): Promise<void> => guardWorktree(path, gitFile, [])
+const withOutput = (b: Bench, patch: Partial<WorkOutput>): Bench => {
+  const output = { ...b.output, ...patch }
+  return { ...b, output, work: { ...b.work, output } }
+}
+
+// The problem of the work can be that of an earlier conflict in the same rebase.
+const problemsOf = ({ work, output }: Bench, h: PrHistory): readonly string[] =>
+  output.how !== null && h.refreshed?.stopped != null ? [work.problem, conflictProblem(h.refreshed.stopped.at)] : [work.problem]
+
+const drop = (b: Bench, why: string, results?: PrHistory['results']): NonNullable<Verified> => {
+  const h = historyOf(b)
+  const kept = problemsOf(b, h).reduce((all, p) => withKept({ results: all }, earlierKey(p), why), h.results)
+  return { detail: why, patch: { work: { ...b.work, state: 'dropped' }, results: results ?? kept } }
+}
+
+type Committed = { readonly bench: Bench } | { readonly end: NonNullable<Verified> }
+
+// The rebase went on to the next commit, and that has conflicts too. It gets a job of its own in the same worktree.
+const nextConflict = async (b: Bench): Promise<Committed> => {
+  const stop = await whereStopped(b.path)
+  const { refreshed } = historyOf(b)
+  if (stop === null || refreshed === null) throw new Error('git stopped, but not at conflicts')
+  const { at, onto, files } = stop
+  const detail = `the next commit has conflicts in ${files.join(', ')}`
+  return { end: { detail, patch: { work: null, refreshed: { ...refreshed, stopped: { at, onto, files } } } } }
+}
+
+const goOn = async (b: Bench): Promise<Committed> => {
+  const stop = await whereStopped(b.path)
+  // The program ended right after an earlier try had gone on.
+  if (stop !== null && stop.at !== historyOf(b).refreshed?.stopped?.at) return nextConflict(b)
+  if (stop === null) return { bench: b }
+  const { status } = await commitWork(b.path, b.gitFile, b.output.commits)
+  return status === 'conflicts' ? nextConflict(b) : { bench: b }
+}
+
+const makeCommits = async (b: Bench): Promise<Committed> => {
+  // Takes back the commits of a try that nobody noted. The files stay as the agent left them.
+  await git(b.path, ['reset', '-q', '--mixed', b.output.startedAt])
+  if (b.output.commits.length > 0) await commitWork(b.path, b.gitFile, b.output.commits)
+  return { bench: b }
+}
+
+const commit = async (b: Bench): Promise<Committed> => {
+  await guard(b)
+  if (b.output.head !== null) {
+    // A check command that did not come to its end can have changed files.
+    await cleanTo(b.path, b.output.head)
+    return { bench: b }
+  }
+  try {
+    const made = b.output.how === null ? await makeCommits(b) : await goOn(b)
+    if ('end' in made) return made
+    const bench = withOutput(b, { head: await headOf(b.path) })
+    keep(bench, bench.work)
+    return { bench }
+  } catch (error) {
+    if (error instanceof WorkRejected) return { end: drop(b, error.message) }
+    throw error
+  }
+}
+
+const secretsIn = (b: Bench, { own, before }: OwnDiff): NonNullable<Verified> | null => {
+  const old = new Set(newLinesOf(before).map((l) => JSON.stringify(l)))
+  const problems = outgoingProblems({ texts: b.output.commits.map((c) => c.message), addedLines: newLinesOf(own).filter((l) => !old.has(JSON.stringify(l))) })
+  if (problems.length === 0) return null
+  const h = historyOf(b)
+  const places = inWords(problems)
+  const results = problemsOf(b, h).reduce((all, problem) =>
+    withKept({ results: all }, secretKey({ kind: 'change', problem, input: null }, b.facts.headSha), places), h.results)
+  return drop(b, `the change holds a secret: ${places}`, results)
+}
+
+const checkAt = async (b: Bench, command: string, at: string): Promise<CheckResult> => {
+  const { ctx, path, output: { head } } = b
+  await cleanTo(path, at)
+  const result = await runCheck({
+    command, cwd: path, sandbox: ctx.current().settings.sandbox, extraWritable: ctx.crew?.extraWritable ?? [], limitMs: CHECK_LIMIT_MS,
+    signal: b.signal, onFolder: (folder) => keep(b, withOutput(b, { checkFolder: folder }).work),
+  })
+  keep(b, b.work)
+  await guard(b)
+  await cleanTo(path, head ?? at)
+  return result
+}
+
+// null: it passed, or there is no command. Otherwise the work ends here.
+const check = async (b: Bench): Promise<NonNullable<Verified> | 'cancelled' | null> => {
+  const { checkCommand } = b.ctx.current().settings
+  const { head, startedAt, facts } = b.output
+  if (checkCommand === null || head === null) return null
+  const { passed, tail } = await checkAt(b, checkCommand, head)
+  if (b.signal.aborted) return 'cancelled'
+  if (passed) return null
+  const failed = drop(b, `the check command failed. The end of what it printed:\n${tail}`)
+  if (b.work.job !== 'refactor') return failed
+  // A test that failed before the refactor is what the fix after it is for.
+  const before = await checkAt(b, checkCommand, startedAt)
+  if (b.signal.aborted) return 'cancelled'
+  if (!before.passed) return null
+  const h = { ...historyOf(b), ...failed.patch }
+  return { ...failed, patch: { ...failed.patch, ...brokeTest(h, b.work.problem, facts, tail) } }
+}
+
+const judged = (b: Bench, diff: OwnDiff): NonNullable<Verified> => {
+  const { own, before } = diff
+  const weakened = weakenedIn(findWeakening(own), findWeakening(before))
+  const all = [...new Set([...b.output.weakened, ...weakened])]
+  const isForReview = own.flatMap(pathsOf).some(isTestOrCiFile)
+  const work: Work = {
+    ...b.work, state: isForReview ? 'verified' : 'reviewed', needsAnswer: b.work.needsAnswer || all.length > 0, output: { ...b.output, weakened: all },
+  }
+  return { detail: isForReview ? 'it passed, and another agent looks at it' : 'it passed', patch: { work } }
+}
+
+export const verify = async (ctx: RepoContext, facts: PrFacts, { work, workspace }: PrHistory, signal: AbortSignal): Promise<Verified> => {
+  const output = outputOf(work)
+  if (work === null) return null
+  if (output === null || workspace === null) return { detail: 'its worktree is gone', patch: { work: { ...work, state: 'dropped' } } }
+  const first: Bench = { ctx, facts, work, output, path: workspace.path, gitFile: workspace.gitFile, signal }
+  if (output.checkFolder !== null) await endLostCheck(output.checkFolder)
+  const made = await commit(withOutput(first, { checkFolder: null }))
+  if ('end' in made) return made.end
+  const { bench } = made
+  const diff = await ownDiff(bench.path, facts.headSha, bench.output, historyOf(bench))
+  const secret = secretsIn(bench, diff)
+  if (secret !== null) return secret
+  const failed = await check(bench)
+  if (failed === 'cancelled') return null
+  return failed ?? judged(bench, diff)
+}
+
+export const mayStillRun = (error: unknown): boolean => error instanceof JobNotEnded

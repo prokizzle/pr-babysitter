@@ -1,4 +1,5 @@
 // Jobs without a result: the program ended while they ran, or not all of their processes could be ended.
+import { onlyReads } from '../core/agent-use.js'
 import type { JobKind } from '../core/history.js'
 import type { Journal } from '../journal/journal.js'
 import { endJob } from '../sandbox/end-job.js'
@@ -13,6 +14,7 @@ export interface LostJob {
   readonly repo: string
   readonly pr: number
   readonly kind: JobKind
+  readonly problem: string
   readonly jobId: string
   readonly isWorktreeGone: boolean
 }
@@ -42,8 +44,10 @@ const recoverOne = async (d: RecoveryDeps, { id, repo, pr }: UnfinishedJob, job:
   }
   // Another call can have been faster.
   if (!unfinishedJobs(journal).some((u) => u.id === id)) return
-  if (job.worktree !== null) await d.discard(job.worktree)
-  const lost: LostJob = { repo, pr, kind: job.kind, jobId: id, isWorktreeGone: job.worktree !== null }
+  // One that only looked changed nothing, and the worktree can hold finished work. A diagnosis had its log in it.
+  const isSpoiled = job.worktree !== null && (!onlyReads(job.kind) || job.kind === 'diagnose_ci')
+  if (job.worktree !== null && isSpoiled) await d.discard(job.worktree)
+  const lost: LostJob = { repo, pr, kind: job.kind, problem: job.problem, jobId: id, isWorktreeGone: isSpoiled }
   finishJob(journal, { id, repo, pr }, { ok: false, detail: 'the program ended while it ran', data: { kind: job.kind, agent: null } }, () => {
     count()
     store(lost)

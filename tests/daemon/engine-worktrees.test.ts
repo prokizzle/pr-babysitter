@@ -8,6 +8,12 @@ import { aWorld, APP, type World } from '../fakes/engine.js'
 
 const BEHIND = { behindBase: true, mergeable: 'no' } as const
 const history = (w: World) => w.journal.history(APP, 7)
+// It must be there: these tests delete and lock what is in it, and an empty path would be the folder of this project.
+const treeOf = (w: World) => {
+  const { workspace } = history(w)
+  if (workspace === null || workspace.path === '') throw new Error('the PR has no worktree')
+  return workspace
+}
 const events = (w: World, type: string) => w.journal.timeline(APP, 7).filter((e) => e.type === type)
 const conflicting = async () => {
   const w = aWorld()
@@ -40,7 +46,7 @@ describe('a refresh', () => {
   test('that ends in conflicts keeps its worktree, counts as failed, and is not repeated for each look', async () => {
     const { w, e } = await conflicting()
     expect(history(w)).toMatchObject({ refreshed: { status: 'conflicts', headSha: HEAD }, workspace: { headSha: HEAD, baseBranch: 'main' } })
-    const { path, gitFile } = history(w).workspace ?? { path: '', gitFile: '' }
+    const { path, gitFile } = treeOf(w)
     expect(gitFile).toBe(readFileSync(join(path, '.git'), 'utf8'))
     expect(events(w, 'refresh.failed')).toHaveLength(1)
     e.wake(APP, 'all')
@@ -108,7 +114,7 @@ describe('a worktree that was tampered with', () => {
   const tamper = (path: string) => { rmSync(join(path, '.git')); mkdirSync(join(path, '.git')) }
   test('is deleted before the forge is asked to clean up', async () => {
     const { w } = await conflicting()
-    const path = history(w).workspace?.path ?? ''
+    const path = treeOf(w).path
     tamper(path)
     let wasThere: readonly boolean[] = []
     w.fake.beforeCall(({ method }) => { if (method === 'workspace') wasThere = [...wasThere, existsSync(path)] })
@@ -149,7 +155,7 @@ describe('the worktree', () => {
     }],
   ])('is discarded when %s, and the journal says first what goes', async (_, happens) => {
     const { w, e } = await conflicting()
-    const path = history(w).workspace?.path ?? ''
+    const path = treeOf(w).path
     w.fake.set(APP, 7, { rebase: 'not_rebased' })
     let journaled = false
     w.fake.beforeCall(({ method }) => {
@@ -167,7 +173,7 @@ describe('the worktree', () => {
   })
   test('with a folder that nobody may write to is removed like any other', async () => {
     const { w } = await conflicting()
-    const path = history(w).workspace?.path ?? ''
+    const path = treeOf(w).path
     const locked = join(path, 'locked')
     mkdirSync(join(locked, 'deep'), { recursive: true })
     chmodSync(locked, 0o500)
@@ -181,7 +187,7 @@ describe('the worktree', () => {
   })
   test('that cannot be removed is reported once with its path', async () => {
     const { w } = await conflicting()
-    const path = history(w).workspace?.path ?? ''
+    const path = treeOf(w).path
     w.fake.setRefusesToLeave(true)
     w.fake.change(APP, 7, { state: 'closed' })
     await w.time.pass(30 * MINUTE)

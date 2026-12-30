@@ -126,10 +126,11 @@ const refreshed = ({ id, text }: Leaves) =>
     status: z.enum(['ok', 'not_rebased', 'conflicts', 'stopped']),
     detail: text,
     retryAt: time.nullable(),
+    stopped: z.strictObject({ at: id, onto: id, files: z.array(id) }).nullable(),
   })
 
 const workspace = ({ id }: Leaves) =>
-  z.strictObject({ path: id, headSha: id, baseBranch: id, gitFile: id })
+  z.strictObject({ path: id, headSha: id, baseBranch: id, gitFile: id, isSpent: flag })
 
 export const historyShape = (leaves: Leaves): z.ZodType<PrHistory> => {
   const { id, data } = leaves

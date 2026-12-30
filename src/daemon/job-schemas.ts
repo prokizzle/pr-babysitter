@@ -60,6 +60,8 @@ export const JOB_SCHEMAS = {
 
 export type JobOutputs = { readonly [K in JobKind]: z.output<(typeof JOB_SCHEMAS)[K]> }
 
+export const reviewAnswer = JOB_SCHEMAS.review_change
+
 type Json = { readonly [key: string]: unknown }
 
 // Agents know different drafts, and some refuse a keyword that they do not know. The rest is checked here.

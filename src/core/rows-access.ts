@@ -87,6 +87,7 @@ export const wrongWorktree: Row = ({ i: { facts, history, watchOnly } }) => {
   if (workspace === null) return null
   if (workspace.headSha !== facts.headSha) return discard('the PR has a new head')
   if (workspace.baseBranch !== facts.baseBranch) return discard('the PR has a new base branch')
+  if (workspace.isSpent) return discard('its worktree is of no use any more')
   const hasChanged = last !== null && last.signature !== signature(facts)
   return watchOnly && hasChanged ? discard('the PR changed, and it is only watched') : null
 }

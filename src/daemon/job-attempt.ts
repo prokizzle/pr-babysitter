@@ -102,7 +102,10 @@ export const attemptJob = async (d: AttemptDeps, job: JobToRun, at: Place): Prom
   if (isGone) await discardWorktree(at.worktree.path, log)
   const outcome = outcomeOf(d, job, at, ran, isGone)
   if (!isBegun) return outcome
-  const data = { kind, problem, agent: outcome.is === 'done' ? outcome.agent : null, usd: total }
+  // A job that failed and is asked for again in the same way waits, each time longer.
+  const data = {
+    kind, problem, agent: outcome.is === 'done' ? outcome.agent : null, usd: total, headSha: job.facts.headSha, delays: outcome.is !== 'cancelled',
+  }
   finishJob(journal, idOf(job), { ok: outcome.is === 'done', detail: detailOf(outcome), data }, () => job.store(outcome))
   return outcome
 }

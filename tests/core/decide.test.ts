@@ -15,7 +15,7 @@ const merges = (how: 'now' | 'admin' | 'when_allowed', method = 'squash') =>
 const DISARM = { type: 'forge', action: { type: 'disarm' } }
 const RESOLVE = { type: 'forge', action: { type: 'resolve', threadId: 'thread-1' } }
 const REFRESH = { type: 'refresh' }
-const needsAgent = { type: 'block', why: expect.stringContaining('needs an agent'), retryAt: null }
+const needsAgent = { type: 'job', job: expect.objectContaining({ attempt: 1 }) }
 const job = (kind: JobKind) => ({ type: 'job', job: expect.objectContaining({ kind }) })
 const waits = (waitsFor: string, retryAt: number | null = null) =>
   ({ type: 'none', outcome: 'blocked', waitsFor: expect.stringContaining(waitsFor), retryAt })
@@ -35,7 +35,7 @@ const BOT_COMMENT: Partial<PrFacts> = {
 const BOT_REVIEW: Partial<PrFacts> = {
   reviews: read([aReview({ id: 'review-5', author: bot('lint'), vote: 'changes_requested' })]),
 }
-const FAILED: Partial<PrFacts> = { failed: 1 }
+const FAILED: Partial<PrFacts> = { failed: 1, checks: read([{ name: 'test', state: 'failed', runId: '1', attempt: 1, link: null }]) }
 const FORK: Partial<PrFacts> = { fromFork: true, author: stranger('sam') }
 const DEPENDENCY: Partial<PrFacts> = {
   author: bot('updates'),
@@ -226,15 +226,15 @@ describe('rows 11 and 12: hard calls', () => {
 })
 
 describe('row 14: work for an agent', () => {
+  const stopped = { at: 'e'.repeat(40), onto: 'c'.repeat(40), files: ['a.ts'] }
+  const CONFLICT = { facts: { mergeable: 'no' }, history: { workspace: aWorkspace(), refreshed: aRefresh({ status: 'conflicts', stopped }) } } as const
   test.each<[string, Situation]>([
-    ['a conflict', { facts: { mergeable: 'no' } }],
+    ['a conflict', CONFLICT],
     ['a requested change', saying('change')],
     ['a change requested by the author', saying('change', stranger('olga'))],
     ['a bot comment in an unresolved thread', { facts: BOT_COMMENT }],
     ['a failed check', { facts: FAILED }],
-    ['a failed check that only the list shows', {
-      facts: { checks: read([{ name: 'test', state: 'failed', runId: '1', attempt: 1, link: null }]) },
-    }],
+    ['a failed check that only the list shows', { facts: { ...FAILED, failed: 0 } }],
   ])('%s', (_, s) => {
     expect(on(s)).toMatchObject({ row: 14, action: needsAgent })
     expect(on({ ...s, rest: NO_JOBS })).toMatchObject({ row: 18, action: waits('agent', TOMORROW) })

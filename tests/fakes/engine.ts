@@ -3,9 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach } from 'vitest'
-import type { Forge } from '../../src/core/ports.js'
 import { openConfigStore, type OpenConfigStore, type WatchedRepo } from '../../src/daemon/config-store.js'
-import { createEngine, type Engine } from '../../src/daemon/engine.js'
+import { createEngine, type Engine, type EngineDeps } from '../../src/daemon/engine.js'
 import { openState } from '../../src/daemon/state.js'
 import type { Journal } from '../../src/journal/journal.js'
 import { testClock, type TestClock } from './clock.js'
@@ -23,7 +22,7 @@ export interface World {
   readonly watched: (repo?: string, over?: Partial<WatchedRepo>) => WatchedRepo
   readonly journalFile: string
   writeConfig(text: string): void
-  start(over?: { readonly forge?: Forge; readonly journal?: Journal }): Promise<Engine>
+  start(over?: Partial<Pick<EngineDeps, 'forge' | 'journal' | 'agents'>>): Promise<Engine>
   worktrees(repo?: string): readonly string[]
   // The types in the timeline of a PR.
   types(pr?: number, repo?: string): readonly string[]

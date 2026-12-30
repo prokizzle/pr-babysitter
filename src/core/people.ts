@@ -128,6 +128,12 @@ export const openChanges = (
   return { act: changes.filter(startsWork), listOnly: changes.filter((c) => !startsWork(c)) }
 }
 
+// For the line of the PR in `status`. Empty if nobody asked for what may not start work.
+export const requestWords = (f: PrFacts, k: Known): string => {
+  const names = f.comments.ok ? openChanges(f, k).listOnly.map((c) => c.author.login) : []
+  return names.length === 0 ? '' : ` (${[...new Set(names)].join(', ')} asked for a change, which starts no work)`
+}
+
 const commentsById = (f: PrFacts): ReadonlyMap<string, Comment> =>
   new Map(f.comments.ok ? f.comments.value.map((c) => [c.id, c]) : [])
 

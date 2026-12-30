@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { actionId, causeOf, type Action, type JobRequest } from '../../src/core/actions.js'
 import type { PrFacts } from '../../src/core/facts.js'
 import type { PrHistory } from '../../src/core/history.js'
+import { CHANGES } from '../../src/core/problem.js'
 import { workId } from '../../src/core/work.js'
 import { aHistory, aQuestion, aWork, aWorkspace } from '../fakes/decide.js'
 import { aComment, aPr, aThread, HEAD, NOW, OLD_HEAD, read, unreadable, writer } from '../fakes/facts.js'
@@ -117,7 +118,14 @@ test('a thread that got a new comment is resolved again', () => {
 test('actions that name their target need no cause', () => {
   const none = (a: Action) => causeOf(a, aPr({ threads: read([]) }), aHistory())
   expect(causeOf(RESOLVE, aPr({ threads: unreadable() }), aHistory())).toBe('')
-  expect([RESOLVE, work(1, 'push'), forge({ type: 'close', text: 'replaced' }), CLEAN_UP, MERGE].map(none)).toEqual(['', '', '', '', ''])
+  expect([RESOLVE, forge({ type: 'close', text: 'replaced' }), CLEAN_UP, MERGE].map(none)).toEqual(['', '', '', ''])
+})
+
+test('a change that starts after another one has ended is a new one, and so are the steps of its work', () => {
+  const after = (changes: number, a: Action) => causeOf(a, aPr(), aHistory({ attempts: new Map([[CHANGES, changes]]) }))
+  const job = (kind: 'change' | 'decide'): Action => ({ type: 'job', job: { kind, problem: 'p', tier: 'mid', input: null, vendor: 'any', attempt: 1 } })
+  for (const a of [job('change'), work(1, 'verify')]) expect(after(2, a)).not.toBe(after(1, a))
+  expect(after(2, job('decide'))).toBe(after(1, job('decide')))
 })
 
 test('a reply to an edited comment is a new one, whatever the wording', () => {

@@ -86,6 +86,14 @@ export interface Question {
   readonly answer: Answer | null
 }
 
+export interface Stopped {
+  // The commit that could not be put on the base.
+  readonly at: string
+  // The commit of the base branch.
+  readonly onto: string
+  readonly files: readonly string[]
+}
+
 export interface PrHistory {
   readonly last: LastPass | null
   readonly seenBefore: boolean
@@ -115,6 +123,8 @@ export interface PrHistory {
     readonly headSha: string
     readonly baseBranch: string
     readonly gitFile: string
+    // It may not be used any more, and is discarded before anything else.
+    readonly isSpent: boolean
   } | null
   readonly refreshed: {
     readonly headSha: string
@@ -122,6 +132,8 @@ export interface PrHistory {
     readonly status: 'ok' | 'not_rebased' | 'conflicts' | 'stopped'
     readonly detail: string
     readonly retryAt: number | null
+    // Where git stopped at conflicts. null: it did not.
+    readonly stopped: Stopped | null
   } | null
   readonly work: Work | null
   readonly hardCalls: readonly HardCall[]

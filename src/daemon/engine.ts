@@ -3,6 +3,7 @@ import type { StatusView } from '../core/status.js'
 import { localDay } from '../core/summary.js'
 import { systemZone } from './clock.js'
 import { reasonOf, type EngineDeps } from './context.js'
+import { createCrew, type Crew } from './crew.js'
 import { createForgeTrouble, type ForgeTrouble } from './forge-trouble.js'
 import { logSafe } from './plugin-calls.js'
 import { createProblems } from './problems.js'
@@ -56,6 +57,8 @@ class RunningEngine implements Engine {
   #watching: ReadonlyMap<string, Watching> = new Map()
   // By repo: resolves when the last check of its former loop has ended.
   #ending: ReadonlyMap<string, Promise<void>> = new Map()
+  // null: there are no agents, or the engine does not run.
+  #crew: Crew | null = null
   #running: { readonly stopping: AbortController; readonly unsubscribe: () => void; readonly jumps: Promise<void> } | null = null
 
   constructor(deps: EngineDeps) {
@@ -67,6 +70,7 @@ class RunningEngine implements Engine {
   start(): void {
     if (this.#running !== null) return
     const stopping = new AbortController()
+    this.#crew = this.#newCrew()
     this.#running = {
       stopping,
       unsubscribe: this.#deps.config.onChange(() => this.#followSafely()),
@@ -82,7 +86,7 @@ class RunningEngine implements Engine {
     running.unsubscribe()
     running.stopping.abort()
     for (const repo of this.#watching.keys()) this.#unwatch(repo)
-    await Promise.all([...this.#ending.values(), running.jumps])
+    await Promise.all([...this.#ending.values(), running.jumps, this.#crew?.stop()])
   }
 
   async checkNow(repo?: string): Promise<void> {
@@ -105,6 +109,19 @@ class RunningEngine implements Engine {
     if (found === undefined) return
     found.watch.forgetSafely(prs)
     void found.loop.request()
+  }
+
+  #newCrew(): Crew | null {
+    const { agents, journal, clock, log, config } = this.#deps
+    if (agents === undefined) return null
+    const onNews = (repo: string, pr: number) => {
+      this.wake(repo, [pr])
+      for (const [name, { watch }] of this.#watching) {
+        const waiting = watch.waitingForAgent()
+        if (waiting.length > 0) this.wake(name, waiting)
+      }
+    }
+    return createCrew(agents, { journal, clock, log, global: () => config.current().owner.global, onNews })
   }
 
   #checkAll(): void {
@@ -131,6 +148,7 @@ class RunningEngine implements Engine {
   #unwatch(repo: string): void {
     const found = this.#watching.get(repo)
     if (found === undefined) return
+    this.#crew?.cancel(repo)
     // A loop that still waits for the one before it ends after that one, so the latest is enough.
     this.#ending = new Map([...this.#ending, [repo, found.loop.stop()]])
     this.#watching = new Map([...this.#watching].filter(([name]) => name !== repo))
@@ -154,7 +172,7 @@ class RunningEngine implements Engine {
     const { repo, path } = watched
     const found = this.#watching.get(repo)
     if (found === undefined) {
-      const watch = new RepoWatch(this.#deps, watched, this.#trouble)
+      const watch = new RepoWatch(this.#deps, watched, this.#trouble, this.#crew)
       const loop = this.#startLoop(watch)
       this.#watching = new Map([...this.#watching, [repo, { watch, loop, path }]])
       return

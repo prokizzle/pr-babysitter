@@ -32,11 +32,11 @@ const dollars = (usd: number): string => `$${usd.toFixed(2)}`
 export const createJobLimits = (d: { readonly journal: Journal; readonly clock: Clock; readonly zone: string; global(): GlobalSettings }): JobLimits => {
   let running: ReadonlyMap<string, Running> = new Map()
 
-  const tellOnce = (repo: string, spent: number, limit: number): void => {
+  const tellOnce = (repo: string, pr: number, spent: number, limit: number): void => {
     const now = d.clock.now()
     const day = localDay(now, d.zone)
     if (d.journal.since(now - LONGEST_DAY_MS, ['limit.reached']).some((e) => e.repo === repo && localDay(e.at, d.zone) === day)) return
-    d.journal.append({ at: now, repo, pr: null, type: 'limit.reached', actionId: null, reason: `${dollars(spent)} of ${dollars(limit)} are spent`, data: { day } })
+    d.journal.append({ at: now, repo, pr, type: 'limit.reached', actionId: null, reason: `${dollars(spent)} of ${dollars(limit)} are spent`, data: { day } })
   }
 
   const look = (repo: string, pr: number, settings: RepoSettings): Place => {
@@ -48,7 +48,7 @@ export const createJobLimits = (d: { readonly journal: Journal; readonly clock: 
       prBusy: ofRepo.some((r) => r.pr === pr) || d.journal.history(repo, pr).runningJob !== null,
     })
     if (!may.ok && may.why === 'limit') {
-      tellOnce(repo, spentToday, settings.dailyLimitUsd)
+      tellOnce(repo, pr, spentToday, settings.dailyLimitUsd)
       return { ok: false, why: 'limit', retryAt: nextLocalDay(now, d.zone) }
     }
     const limitUsd = jobLimit(settings, spentToday + ofRepo.reduce((sum, r) => sum + r.limitUsd, 0))

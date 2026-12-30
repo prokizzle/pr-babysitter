@@ -1,9 +1,13 @@
 // The repo's check command runs PR code. Every login here is a decoy in a temporary home.
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
-import { runCheck, type CheckOptions } from '../../src/daemon/check-command.js'
+import { endLostCheck, runCheck, type CheckOptions } from '../../src/daemon/check-command.js'
+import { markJob } from '../../src/sandbox/end-job.js'
+import { seatbeltProfile } from '../../src/sandbox/seatbelt.js'
 import { unlockFolder } from '../../src/sandbox/unlock-folder.js'
 import { isAlive } from '../fakes/plugin-host.js'
 import { aTemporaryHome } from '../fakes/worktree.js'
@@ -134,3 +138,34 @@ describe('the sandbox', () => {
     expect(await w.check(`touch '${w.home}/made'`, { extraWritable })).toMatchObject({ passed: false })
   })
 })
+
+describe('a command that is no longer wanted', () => {
+  test('is ended at once, with all that it started', async () => {
+    const w = world()
+    const stop = new AbortController()
+    const running = w.check('sleep 60 & echo $! > pid; wait', { signal: stop.signal })
+    await vi.waitFor(() => expect(readFileSync(join(w.cwd, 'pid'), 'utf8')).toMatch(/\d+\n/), { timeout: 5000 })
+    stop.abort()
+    expect(await running).toEqual({ passed: false, tail: 'The command was cancelled.' })
+    expect(isAlive(Number(readFileSync(join(w.cwd, 'pid'), 'utf8')))).toBe(false)
+  })
+  test('of an earlier life of the program is found by its folder, and ended', async () => {
+    const w = world()
+    const folder = join(w.root, 'bsc-lost')
+    const { closed } = markJob(join(folder, 'm'))
+    const profile = seatbeltProfile({ writable: [w.cwd], denyRead: [closed] })
+    const child = spawn('/usr/bin/sandbox-exec', ['-p', profile, '/bin/sh', '-c', 'echo up; sleep 60'], { cwd: w.cwd, detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    const exited = once(child, 'exit')
+    await once(child.stdout, 'data')
+    await endLostCheck(folder)
+    await exited
+    expect(child.signalCode).toBe('SIGKILL')
+    expect(existsSync(folder)).toBe(false)
+  })
+  test('is not looked for in a folder that is none of these', async () => {
+    const w = world()
+    await endLostCheck(w.cwd)
+    await endLostCheck(join(w.root, 'bsc-gone'))
+    expect(existsSync(w.cwd)).toBe(true)
+  })
+}, 30_000)

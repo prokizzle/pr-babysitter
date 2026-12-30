@@ -64,7 +64,7 @@ describe('the end of a job', () => {
     vi.mocked(endJob).mockResolvedValue(0)
     const lost: unknown[] = []
     await w.jobs.recover((l) => void lost.push(l))
-    expect(lost).toMatchObject([{ repo: REPO, pr: 7, kind: 'change', jobId: 'job-1', isWorktreeGone: true }])
+    expect(lost).toMatchObject([{ repo: REPO, pr: 7, kind: 'change', problem: expect.any(String), jobId: 'job-1', isWorktreeGone: true }])
     expect(history(w).runningJob).toBeNull()
     expect(existsSync(w.w.tree)).toBe(false)
     expect(w.events('problem.over')).toHaveLength(1)
@@ -157,7 +157,7 @@ describe('after a crash of the program', () => {
   const crashed = (over: object = {}) => {
     const w = jobsWorld()
     const folder = join(w.w.root, 'bsj-lost')
-    const data = { kind: 'change', folder, worktree: w.w.tree, isSandboxed: true, limitUsd: 5, day: '2026-12-30', isCounted: false, ...over }
+    const data = { kind: 'change', problem: 'p', folder, worktree: w.w.tree, isSandboxed: true, limitUsd: 5, day: '2026-12-30', isCounted: false, ...over }
     w.journal.intend({ id: 'lost-1', repo: REPO, pr: 7, type: 'job', reason: 'x', data })
     w.journal.update(REPO, 7, { runningJob: { kind: 'change', jobId: 'lost-1' } })
     return { ...w, folder }
@@ -172,7 +172,7 @@ describe('after a crash of the program', () => {
     const store = vi.fn()
     await w.jobs.recover(store)
     expect(endJob).toHaveBeenCalledOnce()
-    expect(store).toHaveBeenCalledWith({ repo: REPO, pr: 7, kind: 'change', jobId: 'lost-1', isWorktreeGone: true })
+    expect(store).toHaveBeenCalledWith({ repo: REPO, pr: 7, kind: 'change', problem: 'p', jobId: 'lost-1', isWorktreeGone: true })
     expect(existsSync(w.w.tree)).toBe(false)
     expect(existsSync(w.folder)).toBe(false)
     expect(w.journal.unfinished()).toEqual([])

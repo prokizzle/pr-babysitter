@@ -32,7 +32,9 @@ export const failuresOf = ({ journal, clone }: RepoContext, { decision, facts, i
   const name = nameOf(decision.action)
   const failed = journal.timeline(clone.repo, facts.number).filter((e) => {
     const data = failureData.safeParse(e.data)
-    if (e.type !== `${name}.failed` || !data.success || !data.data.delays) return false
+    // The review of a change is a job with the ID of its step.
+    const isOurs = e.type === `${name}.failed` || e.type === 'job.failed'
+    if (!isOurs || !data.success || !data.data.delays) return false
     return name === 'merge' ? data.data.headSha === facts.headSha : e.actionId === id
   })
   const last = failed.at(-1)

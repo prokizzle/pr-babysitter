@@ -4,11 +4,11 @@ import { expect, test } from 'vitest'
 import { questionSubject } from '../../src/core/hard-calls.js'
 import type { Answer } from '../../src/core/history.js'
 import { withAnswer } from '../../src/core/questions.js'
-import type { Journal } from '../../src/journal/journal.js'
 import { aHardCall, aRound } from '../fakes/decide.js'
 import { aBotReview, VIEWER } from '../fakes/forge.js'
 import { aComment, aReading, MINUTE, NOW, read, writer } from '../fakes/facts.js'
 import { aWorld, APP, type World } from '../fakes/engine.js'
+import { mortal } from '../fakes/mortal.js'
 
 // Behind its base, armed by the owner before somebody asked to wait, and blocked by the review of a bot.
 const aFullRun = (): World => {
@@ -26,37 +26,11 @@ const settleTheHold = (w: World) => {
   w.journal.update(APP, 7, { readings: [aReading({ kind: 'hold' }), aReading({ commentId: 'issue-2', settles: ['issue-1'] })] })
 }
 
-// Dies after so many steps. From then on nothing that it does has any effect.
-const mortal = (w: World, livesFor: number) => {
-  let steps = 0
-  let isDead = false
-  const step = () => {
-    steps += 1
-    if (steps !== livesFor) return
-    isDead = true
-    throw new Error('killed')
-  }
-  const alive = () => { if (isDead) throw new Error('killed') }
-  const writes: readonly (string | symbol)[] = ['append', 'intend', 'complete', 'update', 'transaction']
-  let depth = 0
-  const journal = new Proxy(w.journal, {
-    get: (target, name) => {
-      const value: unknown = Reflect.get(target, name)
-      if (typeof value !== 'function') return value
-      return (...args: readonly unknown[]) => {
-        alive()
-        depth += 1
-        let result: unknown
-        try { result = Reflect.apply(value, target, args) } finally { depth -= 1 }
-        // What is inside a transaction is one step with it.
-        if (depth === 0 && writes.includes(name)) step()
-        return result
-      }
-    },
-  }) as Journal
-  w.fake.beforeCall(alive)
-  w.fake.afterEffect(step)
-  return { journal, steps: () => steps, isDead: () => isDead }
+const killable = (w: World, livesFor: number) => {
+  const m = mortal(w.journal, livesFor)
+  w.fake.beforeCall(m.alive)
+  w.fake.afterEffect(m.step)
+  return m
 }
 
 interface Scenario {
@@ -79,7 +53,7 @@ const asked = (w: World) => w.journal.since(0, ['question.asked']).map((e) => e.
 
 const run = async ({ world, events }: Scenario, livesFor: number) => {
   const w = world()
-  const first = mortal(w, livesFor)
+  const first = killable(w, livesFor)
   const engine = await w.start({ journal: first.journal })
   let isReplaced = false
   const live = async () => {

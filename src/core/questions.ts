@@ -74,6 +74,10 @@ const isRefused = ({ state, answer }: Question): boolean => state === 'answered'
 export const answerTo = (h: PrHistory, situation: About, f: PrFacts): Answer | null =>
   h.questions.findLast((q) => q.state === 'answered' && q.situation === situation && isSameThing(q, f))?.answer ?? null
 
+// How often the owner answered that a login or secret is missing for this.
+export const answersAboutLogin = (h: PrHistory, problem: string): number =>
+  h.questions.filter((q) => q.state === 'answered' && q.situation === 'missing_credentials' && q.problem === problem).length
+
 // The answer to the question about this call.
 export const answerToCall = (h: PrHistory, c: HardCall): Answer | null =>
   h.questions.findLast((q) => q.state === 'answered' && q.problem === c.problem && q.subject === c.subject)?.answer ?? null

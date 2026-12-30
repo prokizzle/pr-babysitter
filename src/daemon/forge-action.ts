@@ -1,4 +1,5 @@
 // Carries out one action on the forge, and says what has to be remembered about it.
+import { afterRerun } from '../core/diagnosis.js'
 import { knownFrom } from '../core/gate-input.js'
 import type { PrHistory } from '../core/history.js'
 import { openQuestions, resolutionKey } from '../core/people.js'
@@ -45,6 +46,8 @@ const whenDone = (action: ForgeAction, look: Look): Partial<PrHistory> => {
       const key = resolutionKey(thread, facts, knownFrom(history, new Set()))
       return { resolvedOnce: new Set([...history.resolvedOnce, key]) }
     }
+    case 'rerun_failed':
+      return afterRerun(history, facts, action.runId)
     default:
       return {}
   }

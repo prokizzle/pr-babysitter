@@ -41,10 +41,10 @@ export const aWork = (over: Partial<Work> = {}): Work => ({
   ...over,
 })
 export const aWorkspace = (over: Partial<NonNullable<PrHistory['workspace']>> = {}): NonNullable<PrHistory['workspace']> => ({
-  path: '/worktrees/pr-7', headSha: HEAD, baseBranch: 'main', gitFile: 'gitdir: /x', ...over,
+  path: '/worktrees/pr-7', headSha: HEAD, baseBranch: 'main', gitFile: 'gitdir: /x', isSpent: false, ...over,
 })
 export const aRefresh = (over: Partial<NonNullable<PrHistory['refreshed']>> = {}): NonNullable<PrHistory['refreshed']> => ({
-  headSha: HEAD, baseSha: aPr().baseSha, status: 'ok', detail: 'what the script said', retryAt: null, ...over,
+  headSha: HEAD, baseSha: aPr().baseSha, status: 'ok', detail: 'what the script said', retryAt: null, stopped: null, ...over,
 })
 export const aRound = (over: Partial<Round> = {}): Round => ({
   choice: 'keep both sides', reason: 'both are used', alternatives: ['keep one'], confidence: 'high', cannotFix: false, proceed: null, verdict: null, ...over,

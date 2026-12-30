@@ -2,9 +2,9 @@
 // the folders for package caches.
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { credentialPathsIn } from '../sandbox/credential-paths.js'
 import { endJob, JobNotEnded, markJob, type JobMark } from '../sandbox/end-job.js'
@@ -14,6 +14,7 @@ import { redact } from '../shared/redact.js'
 import { endGroup } from '../shared/process-group.js'
 
 const PASSED_ON = ['PATH', 'HOME', 'USER', 'LANG', 'SHELL', 'TERM'] as const
+const PREFIX = 'bsc-'
 const GRACE_MS = 5000
 const LAST_OUTPUT_MS = 1000
 // More than is given back, so that a secret is seen whole before the text is cut.
@@ -28,6 +29,10 @@ export interface CheckOptions {
   // Folders of package caches. A login inside one stays closed.
   readonly extraWritable: readonly string[]
   readonly limitMs: number
+  // Ends it early.
+  readonly signal?: AbortSignal
+  // Is told the folder of the command before anything runs. With it, `endLostCheck` can end what a crash left behind.
+  readonly onFolder?: (folder: string) => void
 }
 
 export interface CheckResult {
@@ -70,6 +75,11 @@ const collect = (streams: readonly NodeJS.ReadableStream[]): (() => string) => {
   return () => kept.toString('utf8')
 }
 
+const aborted = async (signal: AbortSignal, over: AbortSignal): Promise<'cancelled'> => {
+  if (!signal.aborted) await once(signal, 'abort', { signal: over }).catch(() => {})
+  return 'cancelled'
+}
+
 const runIn = async (o: CheckOptions, folders: Folders): Promise<CheckResult> => {
   const [program, args] = commandLine(o, folders)
   // A process group of its own, so that everything it starts can be ended with it.
@@ -87,11 +97,12 @@ const runIn = async (o: CheckOptions, folders: Folders): Promise<CheckResult> =>
     if (o.sandbox) await endJob(folders.mark)
   }
   try {
-    const first = await Promise.race([exited, late])
+    const first = await Promise.race([exited, late, ...(o.signal === undefined ? [] : [aborted(o.signal, limit.signal)])])
     await endAll()
     // Without a sandbox, a process that left the group can hold the output open.
     await Promise.race([closed, wait(LAST_OUTPUT_MS)])
     const text = lastLines(output())
+    if (first === 'cancelled') return { passed: false, tail: `${text}\nThe command was cancelled.`.trimStart() }
     if (first !== 'late') return { passed: first[0] === 0, tail: text }
     return { passed: false, tail: `${text}\nThe command did not end within ${o.limitMs / 1000} s, and was ended.`.trimStart() }
   } finally {
@@ -116,9 +127,10 @@ export const runCheck = async (o: CheckOptions): Promise<CheckResult> => {
   // Node would say that the shell is missing.
   if (!statSync(o.cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`There is no folder ${o.cwd}`)
   // A short name, because the path of a socket in it has a limit.
-  const own = realpathSync(mkdtempSync(join(tmpdir(), 'bsc-')))
+  const own = realpathSync(mkdtempSync(join(tmpdir(), PREFIX)))
   const folders = { temporary: join(own, 't'), zsh: join(own, 'z'), mark: markJob(join(own, 'm')) }
   let mayStillRun = false
+  o.onFolder?.(own)
   try {
     for (const folder of [folders.temporary, folders.zsh]) mkdirSync(folder)
     return await runIn(o, folders)
@@ -128,4 +140,12 @@ export const runCheck = async (o: CheckOptions): Promise<CheckResult> => {
   } finally {
     await removeOwn(own, mayStillRun)
   }
+}
+
+/** Ends what a check command of an earlier life of the program left. Rejects with JobNotEnded as `runCheck` does. */
+export const endLostCheck = async (folder: string): Promise<void> => {
+  // The path comes from the journal, so it must at least look like one of these.
+  if (!basename(folder).startsWith(PREFIX) || !existsSync(folder)) return
+  await endJob(markJob(join(folder, 'm')))
+  await removeOwn(folder, false)
 }

@@ -4,7 +4,7 @@ import { dependencyLevel } from './dependencies.js'
 import type { PrFacts } from './facts.js'
 import { knownFrom } from './gate-input.js'
 import { bothViews, callStillApplies, isActive, needsCode, nextHardCallStep, questionSubject } from './hard-calls.js'
-import type { HardCall, PrHistory, Question, Work } from './history.js'
+import type { HardCall, JobKind, PrHistory, Question, Work } from './history.js'
 import { openQuestions } from './people.js'
 import { isGone, isTakenBack } from './problem.js'
 import { callQuestion, IRREVERSIBLE, isLasting, isSamePatch, stillApplies } from './questions.js'
@@ -43,6 +43,8 @@ const judgeHead = ({ h, f }: Pick<Input, 'h' | 'f'>): 'new_commits' | 'nothing_n
 // Whether somebody pushed something new and nobody can say who.
 export const isPusherUnknown = (h: PrHistory, f: PrFacts): boolean => judgeHead({ h, f }) === 'unknown'
 
+const ABOUT_THE_OLD_CODE: readonly JobKind[] = ['change', 'diagnose_ci', 'review_change']
+
 // A head can be judged long after it was first seen. What was asked about that same change by then stays.
 const startOver = (h: PrHistory, f: PrFacts): PrHistory => {
   const isCurrent = (q: Question): boolean => q.state !== 'closed' && isSamePatch(q, f)
@@ -51,6 +53,7 @@ const startOver = (h: PrHistory, f: PrFacts): PrHistory => {
   return {
     ...h,
     attempts: new Map(),
+    results: new Map([...h.results].filter(([, r]) => !ABOUT_THE_OLD_CODE.includes(r.kind))),
     hardCalls: h.hardCalls.map((c) => (needsCode(c.situation) && !isAskedNow(c) ? { ...c, state: 'closed' } : c)),
     questions: h.questions.map((q) =>
       q.state === 'answered' && !isLasting(q) && !isCurrent(q) ? { ...q, state: 'closed' } : q),
@@ -175,6 +178,7 @@ export const settle = (h: PrHistory, f: PrFacts, s: RepoSettings): Settled => {
     patch: {
       ...(i.h.judgedHead === h.judgedHead ? {} : { judgedHead: i.h.judgedHead }),
       ...(i.h.attempts === h.attempts ? {} : { attempts: i.h.attempts }),
+      ...(i.h.results === h.results ? {} : { results: i.h.results }),
       ...(isSame(questions, h.questions) ? {} : { questions }),
       ...(isSame(hardCalls, h.hardCalls) ? {} : { hardCalls }),
       ...(work === h.work ? {} : { work }),

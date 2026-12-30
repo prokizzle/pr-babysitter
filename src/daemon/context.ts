@@ -7,6 +7,7 @@ import type { PrLine } from '../core/status.js'
 import type { Journal } from '../journal/journal.js'
 import type { Clock } from './clock.js'
 import type { ConfigStore } from './config-store.js'
+import type { Agents, Crew } from './crew.js'
 import type { Log } from './plugin-host.js'
 import type { Problems } from './problems.js'
 
@@ -16,11 +17,14 @@ export interface EngineDeps {
   readonly config: ConfigStore
   readonly clock: Clock
   readonly log: Log
+  // Without them, a PR that needs one waits.
+  readonly agents?: Agents
   // By default the owner's own.
   readonly zone?: string
 }
 
-export interface RepoContext extends Omit<EngineDeps, 'config' | 'zone'> {
+export interface RepoContext extends Omit<EngineDeps, 'config' | 'zone' | 'agents'> {
+  readonly crew: Crew | null
   readonly clone: Clone
   // For worktrees.
   readonly folder: string
@@ -49,6 +53,8 @@ export interface Ended {
   readonly line: string
   readonly needsOwner: boolean
   readonly stuck: PrLine['stuck']
+  // It can go on when an agent has time.
+  readonly waitsForAgent?: boolean
 }
 
 // The forge did not answer, or not in a way that can be used. It says nothing about the PR.

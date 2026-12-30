@@ -21,7 +21,8 @@ import {
   passedOverRow,
 } from './rows-merge.js'
 import { activeHardCall, irreversibleChange, newHardCall, openQuestion } from './rows-calls.js'
-import { behindBase, branchWork, unpushedWork, unreadComments } from './rows-work.js'
+import { branchWork } from './rows-branch.js'
+import { behindBase, unpushedWork, unreadComments } from './rows-work.js'
 
 export type { DecideInput, Decision } from './decision.js'
 

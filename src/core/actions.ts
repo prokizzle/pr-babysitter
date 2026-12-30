@@ -1,10 +1,12 @@
 // What the program can do next for a PR.
+import { onlyReads } from './agent-use.js'
 import type { PrFacts } from './facts.js'
 import { knownFrom } from './gate-input.js'
 import { canonical, sha256 } from './hash.js'
 import type { JobKind, PrHistory, Question } from './history.js'
 import { resolutionKey } from './people.js'
 import type { ForgeAction } from './ports.js'
+import { attemptsAt, CHANGES } from './problem.js'
 import type { Tier } from './settings-schema.js'
 import type { Outcome } from './skip-gate.js'
 
@@ -125,7 +127,10 @@ export const causeOf = (a: Action, f: PrFacts, h: PrHistory): string => {
     case 'refresh':
       return f.baseSha
     case 'job':
-      return canonical([a.job.attempt, sha256(canonical(a.job.input))])
+      return canonical([a.job.attempt, sha256(canonical(a.job.input)), onlyReads(a.job.kind) ? null : attemptsAt(h, CHANGES)])
+    case 'work':
+      // The attempts of a problem can start again at the same head. These cannot.
+      return String(attemptsAt(h, CHANGES))
     case 'clean_up':
       return h.workspace?.path ?? h.work?.id ?? ''
     case 'ask':

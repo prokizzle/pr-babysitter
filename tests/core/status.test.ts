@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { failureLine, statusLine } from '../../src/core/status.js'
 import type { PrFacts } from '../../src/core/facts.js'
-import { on, type Situation } from '../fakes/decide.js'
+import { aRefresh, on, type Situation } from '../fakes/decide.js'
 import { aComment, aPr, aReading, HEAD, MINUTE, NOW, read, stranger, unreadable } from '../fakes/facts.js'
 
 const line = (s: Situation = {}) => statusLine(on(s), aPr(s.facts))
@@ -21,8 +21,11 @@ test.each<[string, Situation]>([
   ['green, rita asked to wait: "text"', {
     facts: { comments: read([aComment()]) }, history: { readings: [aReading({ kind: 'hold' })] },
   }],
-  ['checks fail, waits for an agent, which it needs for a failed check', { facts: { failed: 1 }, rest: NO_JOBS }],
-  ['conflicts, waits for an agent, which it needs for conflicts with main', { facts: { mergeable: 'no' }, rest: NO_JOBS }],
+  ['checks fail, waits for an agent, which it needs for a failed check', { facts: { failed: 1, checks: read([{ name: 'test', state: 'failed', runId: '1', attempt: 1, link: null }]) }, rest: NO_JOBS }],
+  ['conflicts, waits for an agent, which it needs for conflicts with main', {
+    facts: { mergeable: 'no' }, rest: NO_JOBS,
+    history: { refreshed: aRefresh({ status: 'conflicts', stopped: { at: 'a', onto: 'b', files: ['a.ts'] } }) },
+  }],
   [`green, waits for an approval of ${HEAD} by a person with write access`, { facts: { author: stranger('sam') } }],
   ['green, could not read the reviews: timed out', { facts: { reviews: unreadable(), author: stranger('sam') } }],
   ['blocked: no checks have started', { facts: { total: 0, checks: read([]), lastPushAt: NOW - 60 * MINUTE } }],

@@ -8,6 +8,7 @@ const TYPE = 'job'
 
 const begun = z.object({
   kind: z.enum(JOB_KINDS),
+  problem: z.string(),
   folder: z.string(),
   // null: the job did not work in one.
   worktree: z.string().nullable(),
@@ -29,7 +30,7 @@ export interface UnfinishedJob extends JobId {
   readonly job: BegunJob | null
 }
 
-export const beginJob = (journal: Journal, { id, repo, pr }: JobId, reason: string, job: BegunJob & { readonly problem: string; readonly attempt: number }): void =>
+export const beginJob = (journal: Journal, { id, repo, pr }: JobId, reason: string, job: BegunJob & { readonly attempt: number }): void =>
   journal.transaction(() => {
     const state = journal.intend({ id, repo, pr, type: TYPE, reason, data: job })
     if (state !== 'new') throw new Error(`the job ${id} is ${state} already`)

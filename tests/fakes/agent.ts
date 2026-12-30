@@ -18,7 +18,7 @@ export const ANSWERS: Readonly<Record<JobKind, unknown>> = {
   assess_irreversible: { irreversible: false, reason: 'it only adds a table' },
 }
 
-type Answer = AgentResult | Error | ((run: AgentRun, signal: AbortSignal | undefined) => Promise<AgentResult>)
+export type Answer = AgentResult | Error | ((run: AgentRun, signal: AbortSignal | undefined) => Promise<AgentResult>)
 
 type Report = CheckReport | PluginError | (() => CheckReport)
 
@@ -27,7 +27,7 @@ export const answered = (output: unknown, over: Partial<{ usd: number | null; to
 export const failedWith = (why: Extract<AgentResult, { ok: false }>['why'], usd: number | null = 0.5): AgentResult =>
   ({ ok: false, why, detail: `it says ${why}`, usd, tokens: null })
 
-const kindOf = (schema: object): JobKind | undefined => JOB_KINDS.find((k) => JSON.stringify(jsonSchemaOf(k)) === JSON.stringify(schema))
+export const kindOf = (schema: object): JobKind | undefined => JOB_KINDS.find((k) => JSON.stringify(jsonSchemaOf(k)) === JSON.stringify(schema))
 
 export interface Asked {
   readonly agent: string
@@ -36,10 +36,24 @@ export interface Asked {
 
 export const fakeAgents = () => {
   let script: readonly Answer[] = []
+  let byKind: ReadonlyMap<JobKind, readonly Answer[]> = new Map()
+  let usual: ReadonlyMap<JobKind, Answer> = new Map()
   let asked: readonly Asked[] = []
   let events: readonly string[] = []
   let reports: ReadonlyMap<string, Report> = new Map()
   const note = (event: string) => { events = [...events, event] }
+
+  // Those for the kind come first. After them, one good output for the kind.
+  const nextFor = (kind: JobKind | undefined): Answer | undefined => {
+    const [own, ...others] = kind === undefined ? [] : (byKind.get(kind) ?? [])
+    if (kind !== undefined && own !== undefined) {
+      byKind = new Map([...byKind, [kind, others]])
+      return own
+    }
+    const [next, ...rest] = script
+    script = rest
+    return next
+  }
 
   const start = ({ name }: { readonly name: string }): PluginHandle => {
     let isStopped = false
@@ -53,10 +67,8 @@ export const fakeAgents = () => {
     const run = async (params: AgentRun, signal: AbortSignal | undefined) => {
       asked = [...asked, { agent: name, run: params }]
       note(`run ${name}`)
-      const [next, ...rest] = script
-      script = rest
       const kind = kindOf(params.schema)
-      const answer = next ?? answered(kind === undefined ? null : ANSWERS[kind])
+      const answer = nextFor(kind) ?? (kind === undefined ? undefined : usual.get(kind)) ?? answered(kind === undefined ? null : ANSWERS[kind])
       if (answer instanceof Error) throw answer
       return typeof answer === 'function' ? await answer(params, signal) : answer
     }
@@ -73,6 +85,10 @@ export const fakeAgents = () => {
     start,
     // What the next runs give, whichever agent they are for. After these, one good output for the kind.
     answerNext: (...answers: readonly Answer[]) => { script = [...script, ...answers] },
+    // The same for one kind of job.
+    willDo: (kind: JobKind, ...answers: readonly Answer[]) => { byKind = new Map([...byKind, [kind, [...(byKind.get(kind) ?? []), ...answers]]]) },
+    // What such a job gives when nothing else was said.
+    usually: (kind: JobKind, answer: Answer) => { usual = new Map([...usual, [kind, answer]]) },
     says: (name: string, report: Report) => { reports = new Map([...reports, [name, report]]) },
     note,
     asked: () => asked,

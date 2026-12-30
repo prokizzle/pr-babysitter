@@ -14,7 +14,7 @@ const NAMES: ReadonlySet<string> = new Set([
   'default_branch.green', 'default_branch.red',
   'hard_call.decided', 'limit.reached', 'question.asked', 'question.closed',
   'pr.blocked', 'pr.closed', 'pr.decided', 'pr.merged', 'pr.seen', 'pr.updated',
-  'problem.over', 'program.problem', 'repo.config', 'repo.problem',
+  'problem.over', 'request.noted', 'program.problem', 'repo.config', 'repo.problem',
   'summary.empty', 'summary.ready',
   ...ACTIONS.flatMap((name) => [name, `${name}.done`, `${name}.failed`]),
   ...WOULD.map((name) => `would.${name}`),

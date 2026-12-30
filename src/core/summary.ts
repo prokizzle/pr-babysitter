@@ -60,12 +60,14 @@ export const summarize = (
   const named = (type: string) => [...new Set(events.filter((e) => e.type === type).map(nameOf))]
   const merged = named('pr.merged')
   const calls = events.filter((e) => e.type === 'hard_call.decided').map((e) => `${nameOf(e)}: ${oneLine(e.reason)}`)
+  const requests = events.filter((e) => e.type === 'request.noted').map((e) => `${nameOf(e)}: ${oneLine(e.reason)}`)
   const blocked = stuckPrs(repos, 'blocked')
   const waiting = stuckPrs(repos, 'person')
   const sections: readonly (readonly [string, readonly string[], string])[] = [
     ['Merged', merged, ', '],
     ['Hard calls decided', calls, '; '],
     ['Refactored more than the PR was about', named('note_scope.done'), ', '],
+    ['Asked for by others, and left to you', requests, '; '],
     ['Blocked', blocked.map((p) => p.text), '; '],
     ['Waiting for a person', waiting.map((p) => p.text), '; '],
     ['The default branch fails', redBranches(events), '; '],

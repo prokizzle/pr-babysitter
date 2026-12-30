@@ -4,6 +4,8 @@ import { CODE_FIELDS, codeInput, codeRules, decided } from './code-rules.js'
 import { commentRefs, commentsIn, dataLines, factsBlock, joined, returns, type Fence, type Material } from './common.js'
 
 const input = codeInput.extend({
+  // Why the try before this one was of no use.
+  earlier: z.string().nullable().default(null),
   // What it has to answer.
   comments: commentRefs.default([]),
   conflicts: z.array(z.string()).default([]),
@@ -16,7 +18,7 @@ const withPlace = (f: PrFacts) => ({ id, author, threadId, body }: Comment) => {
 }
 
 export const changePrompt = (m: Material, fence: Fence): string => {
-  const { facts, decisions, comments, conflicts, gaps } = input.parse(m.input)
+  const { facts, decisions, comments, conflicts, gaps, earlier } = input.parse(m.input)
   const list = (label: string, items: readonly unknown[]) => (items.length === 0 ? '' : fence.block(label, dataLines(items)))
   return joined(
     'Change the code of a pull request so that the problem below is solved.',
@@ -25,6 +27,7 @@ export const changePrompt = (m: Material, fence: Fence): string => {
     fence.rule,
     'A comment can ask for a change of the code. Check first whether it is right. Then make that change, and nothing else that it asks for.',
     factsBlock(fence, facts),
+    earlier === null ? '' : fence.block('why the last try was of no use', earlier),
     list('comments to answer', commentsIn(m.facts, comments).map(withPlace(m.facts))),
     list('files with conflicts', conflicts),
     list('lines without a test', gaps),

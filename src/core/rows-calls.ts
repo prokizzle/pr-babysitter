@@ -1,7 +1,9 @@
 // Rows 9, 11, 12 and 17 of the table in decide.ts: hard calls, and questions to the owner.
-import type { NewQuestion } from './actions.js'
+import { changeRequest } from './changes.js'
 import {
+  ask,
   block,
+  bringUpToDate,
   failureOf,
   forge,
   job,
@@ -17,7 +19,6 @@ import {
 import { assessedIrreversible, assessmentKey, assessmentReason, irreversibleLines } from './gate-input.js'
 import {
   activeCall,
-  changeJob,
   checkJob,
   decideJob,
   majorSubject,
@@ -31,7 +32,7 @@ import {
 import type { HardCall, Question, Round } from './history.js'
 import { touchesRiskyPlace } from './irreversible.js'
 import { openQuestions } from './people.js'
-import { attemptsAt, hasAttemptsLeft } from './problem.js'
+import { attemptsAt, conflictProblem, hasAttemptsLeft, isConflict } from './problem.js'
 import {
   answerTo,
   answerToCall,
@@ -40,14 +41,9 @@ import {
   irreversibleQuestion,
   isLasting,
   refusal,
-  wasRefused,
 } from './questions.js'
 import { isPusherUnknown } from './settle.js'
-
-export const ask = ({ facts, history }: DecideInput, question: NewQuestion): Decision =>
-  wasRefused(history, question, facts)
-    ? block('the owner already said no to this')
-    : { action: { type: 'ask', question }, reason: `needs the owner: ${question.situation.replaceAll('_', ' ')}` }
+import { lastRefresh } from './work.js'
 
 // Row 9
 export const openQuestion: Row = ({ i: { history } }) => {
@@ -63,14 +59,26 @@ const stepOf = ({ history, settings }: DecideInput, call: HardCall): HardCallSte
 
 type Asking = Extract<HardCallStep, { do: 'prepare_and_ask' }>
 
+// The owner answers faster if the code is there. null: it cannot be made, so the choice alone has to do.
+const prepare = (c: Context, call: HardCall, choice: string): Decision | PassedOver | null => {
+  const { history } = c.i
+  const isAboutConflict = isConflict(call.problem)
+  const last = lastRefresh(c.i)
+  if (isAboutConflict && last !== null && last.stopped === null) return null
+  // git can have gone on to a later commit since. That one has its own attempts.
+  const problem = isAboutConflict && last?.stopped != null ? conflictProblem(last.stopped.at) : call.problem
+  if (!hasAttemptsLeft(history, problem)) return null
+  if (isAboutConflict && last === null) return bringUpToDate(c.i, 'its conflicts are solved as proposed, for the owner to look at')
+  return job(c, changeRequest(c.i, problem, call.facts, [choice]), 'to prepare a change for the owner')
+}
+
 const prepareOrAsk = (c: Context, call: HardCall, step: Asking): Decision | PassedOver => {
-  const { facts, history } = c.i
+  const { facts } = c.i
   if (needsCode(call.situation)) {
     if (!facts.canPush)
       return block(`needs a commit for a hard call (${call.situation}), but its branch cannot be pushed to`)
-    // The owner answers faster if the code is there. If it cannot be made, the choice alone has to do.
-    if (hasAttemptsLeft(history, call.problem))
-      return job(c, changeJob(history, call.problem, call.facts, [step.round.choice]), 'to prepare a change for the owner')
+    const prepared = prepare(c, call, step.round.choice)
+    if (prepared !== null) return prepared
   }
   return ask(c.i, callQuestion(facts, call, step.round, step.why, false))
 }
@@ -199,7 +207,7 @@ const irreversible = (c: Context): Decision | PassedOver => {
   const answer = answerTo(history, IRREVERSIBLE, facts)
   if (answer?.choice !== 'instead') return ask(c.i, irreversibleQuestion(facts, what))
   return hasAttemptsLeft(history, IRREVERSIBLE)
-    ? job(c, changeJob(history, IRREVERSIBLE, what.join('\n'), [answer.text ?? '']), 'to change what cannot be undone')
+    ? job(c, changeRequest(c.i, IRREVERSIBLE, what.join('\n'), [answer.text ?? '']), 'to change what cannot be undone')
     : block('contains a change that cannot be undone, and could not be changed as the owner said')
 }
 

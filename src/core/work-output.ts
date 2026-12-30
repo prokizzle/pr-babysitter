@@ -1,0 +1,28 @@
+// What is kept about the work of an agent from its answer until its comments are answered.
+import { z } from 'zod'
+import type { Work } from './history.js'
+
+const shape = z.object({
+  // What it was asked for, in the words of the program or of the request. Never what its author says about it.
+  facts: z.string(),
+  comments: z.array(z.object({ id: z.string(), version: z.string() })),
+  summary: z.string(),
+  commits: z.array(z.object({ message: z.string(), paths: z.array(z.string()) })),
+  items: z.array(z.object({ commentId: z.string(), result: z.enum(['fixed', 'no_change', 'already_done']), reply: z.string() })),
+  // Where the worktree was when the agent began, and what git was in the middle of.
+  startedAt: z.string(),
+  how: z.enum(['rebase', 'merge']).nullable(),
+  // The last commit of the work. null: nothing was committed yet.
+  head: z.string().nullable(),
+  // One sentence for each check that it makes easier to pass.
+  weakened: z.array(z.string()),
+  // What a refactor for it did, and why. For the note in the PR.
+  refactored: z.string().nullable(),
+  // The folder of a check command that may still run, if the program ended meanwhile.
+  checkFolder: z.string().nullable(),
+})
+
+export type WorkOutput = Readonly<z.output<typeof shape>>
+
+// null: it cannot be read, so the work cannot be used.
+export const outputOf = (work: Work | null): WorkOutput | null => shape.safeParse(work?.output).data ?? null

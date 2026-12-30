@@ -2,10 +2,12 @@
 import { actionId, causeOf } from '../core/actions.js'
 import { decide } from '../core/decide.js'
 import type { PrFacts } from '../core/facts.js'
-import { toGateInput } from '../core/gate-input.js'
+import { knownFrom, toGateInput } from '../core/gate-input.js'
 import type { PrHistory } from '../core/history.js'
+import { openChanges } from '../core/people.js'
 import { settle } from '../core/settle.js'
 import { asked, type RepoContext } from './context.js'
+import { endLostDisarm, endLostJob, endLostWork, lostArming } from './lost-ends.js'
 
 export interface Look {
   readonly facts: PrFacts
@@ -16,32 +18,11 @@ export interface Look {
 
 // Rows up to this one can still ask for a rebase of a PR that is new to the program.
 const REBASE_ROW = 13
-// Stage B brings the first one.
 const NO_AGENTS = { allowed: false, retryAt: null } as const
 
 const mergedPrs = async (ctx: RepoContext, { readings }: PrHistory): Promise<ReadonlySet<number>> => {
   const prs = [...new Set(readings.flatMap((r) => (r.waitsForPr === null ? [] : [r.waitsForPr])))]
   return new Set(prs.length === 0 ? [] : await asked(ctx.forge.merged({ ...ctx.clone, prs })))
-}
-
-// A merge whose answer got lost can have turned auto-merge on. If it is on in the owner's name now, that was it.
-const lostArming = (h: PrHistory, f: PrFacts, viewer: string): Partial<PrHistory> => {
-  if (!h.armingUnfinished || !f.armed) return {}
-  if (f.autoMerge === null) return { armingUnfinished: false, queuedHead: f.headSha }
-  if (f.autoMerge.by.login !== viewer) return {}
-  return { armingUnfinished: false, ourArmings: new Set([...h.ourArmings, f.autoMerge.at]) }
-}
-
-// A disarm whose answer got lost can have happened. If the PR is not armed now, it is over, and the next merge is a
-// new one. While the PR is still armed, the same disarm runs again.
-const endLostDisarm = ({ journal, clone: { repo } }: RepoContext, before: PrHistory, f: PrFacts): Partial<PrHistory> => {
-  if (f.state !== 'open' || f.armed || f.autoMerge !== null) return {}
-  for (const { actionId, ...e } of journal.unfinished())
-    if (actionId !== null && e.repo === repo && e.pr === f.number && e.type === 'disarm')
-      journal.complete(actionId, { ok: true, detail: 'the PR is no longer armed', data: { headSha: f.headSha } })
-  const last = journal.timeline(repo, f.number).findLast((e) => e.type === 'disarm.done' || e.type === 'disarm.failed')
-  if (last === undefined || last.actionId === before.lastDisarmId) return {}
-  return { lastDisarmId: last.actionId, queuedHead: null }
 }
 
 const remember = (ctx: RepoContext, pr: number, patch: Partial<PrHistory>): PrHistory => {
@@ -55,6 +36,19 @@ const newsIn = (ctx: RepoContext, before: PrHistory, facts: PrFacts): Partial<Pr
     ...(isNewHead ? { headSeen: { sha: facts.headSha, at: ctx.clock.now() } } : {}),
     ...lostArming(before, facts, ctx.profile.viewer),
     ...endLostDisarm(ctx, before, facts),
+    ...endLostWork(ctx, before, facts),
+    ...endLostJob(ctx, before, facts),
+  }
+}
+
+// Requests that start no work are for the owner to see. Each version of one is noted once.
+const noteRequests = ({ journal, clock, clone: { repo } }: RepoContext, facts: PrFacts, history: PrHistory): void => {
+  if (!facts.comments.ok) return
+  for (const { id, version, author, body } of openChanges(facts, knownFrom(history, new Set())).listOnly) {
+    const actionId = `request-${id}-${version}`
+    if (journal.timeline(repo, facts.number).some((e) => e.actionId === actionId)) continue
+    const reason = `${author.login} asked for a change, but may not start work: "${body.replace(/\s+/g, ' ').trim()}"`
+    journal.append({ at: clock.now(), repo, pr: facts.number, type: 'request.noted', actionId, reason, data: { commentId: id } })
   }
 }
 
@@ -66,19 +60,24 @@ const noteNews = (ctx: RepoContext, facts: PrFacts): PrHistory =>
     const { patch, notes } = settle(before, facts, ctx.current().settings)
     for (const note of notes)
       ctx.journal.append({ at: ctx.clock.now(), repo, pr: facts.number, actionId: null, ...note })
-    return remember(ctx, facts.number, { ...newsIn(ctx, before, facts), ...patch })
+    const history = remember(ctx, facts.number, { ...newsIn(ctx, before, facts), ...patch })
+    noteRequests(ctx, facts, history)
+    return history
   })
 
 export const lookAt = async (ctx: RepoContext, pr: number, path: 'fast' | 'full'): Promise<Look> => {
   const { repo } = ctx.clone
   const facts = await asked(ctx.forge.facts({ ...ctx.clone, pr }))
-  const seen = noteNews(ctx, facts)
+  const stored = noteNews(ctx, facts)
+  const task = ctx.crew?.taskOn(repo, pr) ?? null
+  // A job begins in the journal only when its agent does, and a check command is no job there.
+  const seen = task === null ? stored : { ...stored, runningJob: stored.runningJob ?? { kind: task.kind, jobId: '' } }
   const view = { profile: ctx.profile, openHeads: ctx.openHeads, mergedPrs: await mergedPrs(ctx, seen) }
   const { settings, paused, watchOnly } = ctx.current()
   const input = toGateInput(facts, seen, settings, view, ctx.clock.now())
-  const decision = decide({ ...input, history: seen, paused, watchOnly, path, jobs: NO_AGENTS })
+  const decision = decide({ ...input, history: seen, paused, watchOnly, path, jobs: ctx.crew?.mayStart(repo, pr, settings) ?? NO_AGENTS })
   const isPastRebase = !seen.seenBefore && decision.row > REBASE_ROW
-  const history = isPastRebase ? remember(ctx, pr, { seenBefore: true }) : seen
+  const history = isPastRebase ? { ...remember(ctx, pr, { seenBefore: true }), runningJob: seen.runningJob } : seen
   const { action } = decision
   return { facts, history, decision, id: actionId(repo, pr, action, facts.headSha, causeOf(action, facts, history)) }
 }
