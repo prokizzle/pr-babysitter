@@ -9,7 +9,7 @@ import { createEngine, type Engine } from '../../src/daemon/engine.js'
 import { openState } from '../../src/daemon/state.js'
 import type { Journal } from '../../src/journal/journal.js'
 import { testClock, type TestClock } from './clock.js'
-import { NOW } from './facts.js'
+import { aComment, NOW, read } from './facts.js'
 import { fakeForge, type FakeForge } from './forge.js'
 
 export const APP = 'a/app'
@@ -83,4 +83,17 @@ export const aWorld = (settings = '', repos: readonly string[] = [APP], looksFor
     },
     types: (pr = 7, repo = APP) => journal.timeline(repo, pr).map((e) => e.type),
   }
+}
+
+// A PR with a comment that nobody has read yet.
+export const unread = { comments: read([aComment()]) }
+
+// How often the engine asked for the facts of a PR in this repo.
+export const factsOf = (w: World, repo = APP) => w.fake.calls('facts').filter((c) => c.repo === repo).length
+
+// A second clone of the same repo.
+export const movedTo = (w: World): string => {
+  const path = join(w.watched().path, '..', 'moved', APP)
+  mkdirSync(path, { recursive: true })
+  return path
 }

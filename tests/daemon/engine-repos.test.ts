@@ -1,25 +1,15 @@
 // What the engine does around the PRs: several repos, wakes, settings, problems and the status.
 import { mkdirSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, test } from 'vitest'
 import type { Engine } from '../../src/daemon/engine.js'
-import type { Journal } from '../../src/journal/journal.js'
 import { aComment, HEAD, MINUTE, NOW, read } from '../fakes/facts.js'
-import { aWorld, APP, type World } from '../fakes/engine.js'
+import { aWorld, APP, factsOf, movedTo, unread, type World } from '../fakes/engine.js'
 import { settle } from '../fakes/clock.js'
 
 const OTHER = 'b/other'
 const BOTH = [APP, OTHER]
-const unread = { comments: read([aComment()]) }
 const events = (w: World, type: string) => w.journal.since(0, [type])
-const factsOf = (w: World, repo = APP) => w.fake.calls('facts').filter((c) => c.repo === repo).length
-// A second clone of the same repo.
-const movedTo = (w: World): string => {
-  const path = join(w.watched().path, '..', 'moved', APP)
-  mkdirSync(path, { recursive: true })
-  return path
-}
 const damage = (w: World, pr: number) => {
   const db = new DatabaseSync(w.journalFile)
   db.prepare("INSERT OR REPLACE INTO pr_history (repo, pr, history) VALUES (?, ?, '{}')").run(APP, pr)
@@ -379,131 +369,5 @@ describe('the engine itself', () => {
       { repo: OTHER, needYou: 1, prs: [{ pr: 7, title: 'fix: a bug', line: 'green, waits for the owner to merge it' }] },
     ])
     expect(e.status().today).toEqual({ merged: 1, hardCalls: 0, questions: 0, usd: 1.5, estimated: true })
-  })
-})
-
-// Fails in the named methods while `isBroken` says so.
-const breaking = (w: World, names: readonly string[], isBroken: () => boolean): Journal =>
-  new Proxy(w.journal, {
-    get: (target, name) =>
-      isBroken() && names.includes(String(name)) ? () => { throw new Error('the disk is full') } : Reflect.get(target, name),
-  })
-
-describe('a journal that fails', () => {
-  test('to write stops no check for good', async () => {
-    const w = aWorld()
-    w.fake.addPr(APP)
-    let isBroken = true
-    const e = await w.start({ journal: breaking(w, ['append'], () => isBroken) })
-    await w.time.pass(30 * MINUTE)
-    expect(w.fake.effects()).toEqual([])
-    expect(e.status().repos[0]?.prs[0]?.line).toContain('the disk is full')
-    isBroken = false
-    await w.time.pass(15 * MINUTE)
-    expect(w.fake.effects()).toEqual(['merge a/app#7'])
-  })
-  test.each(['unsettledPrs', 'since'])('when a repo is first watched is shown, and tried again: %s', async (method) => {
-    const w = aWorld()
-    w.fake.addPr(APP)
-    let isBroken = true
-    const e = await w.start({ journal: breaking(w, [method], () => isBroken) })
-    await w.time.pass(5 * MINUTE)
-    expect(w.fake.effects()).toEqual([])
-    isBroken = false
-    expect(e.status().repos[0]?.problem).toContain('the disk is full')
-    await w.time.pass(15 * MINUTE)
-    expect(w.fake.effects()).toEqual(['merge a/app#7'])
-    expect(e.status().repos[0]?.problem).toBeNull()
-  })
-  test('when a new loop takes over is shown, and tried again', async () => {
-    const w = aWorld()
-    w.fake.addPr(APP)
-    // Its pass is recorded after the change, so the new loop has to forget it.
-    w.fake.answerNext(new Error('timed out'))
-    let release = () => {}
-    w.fake.beforeCall(async ({ method }) => {
-      if (method === 'act') await new Promise<void>((resolve) => { release = resolve })
-    })
-    let isBroken = false
-    const e = await w.start({ journal: breaking(w, ['unsettledPrs'], () => isBroken) })
-    w.config.saveRepos([w.watched(APP, { path: movedTo(w) })])
-    isBroken = true
-    w.fake.beforeCall(() => {})
-    release()
-    await w.time.pass(MINUTE)
-    expect(e.status().repos[0]?.problem).toContain('the disk is full')
-    isBroken = false
-    await w.time.pass(15 * MINUTE)
-    expect(w.fake.effects()).toEqual(['merge a/app#7'])
-  })
-  test.each(['unsettledPrs', 'update'])('when a setting changes does not lose that change: %s', async (method) => {
-    const w = aWorld('', [APP], true)
-    w.fake.addPr(APP, unread)
-    let isBroken = false
-    await w.start({ journal: breaking(w, [method], () => isBroken) })
-    await w.time.pass(5 * MINUTE)
-    expect(factsOf(w)).toBe(1)
-    isBroken = true
-    w.writeConfig('[repo."a/app"]\nmerge = "never"\n')
-    await w.time.pass(5000)
-    isBroken = false
-    await w.time.pass(5 * MINUTE)
-    expect(factsOf(w)).toBeGreaterThan(1)
-  })
-  test('at the end of a PR notes neither the end nor how its last action ended, and then both', async () => {
-    const w = aWorld()
-    w.fake.addPr(APP, { state: 'merged' })
-    w.journal.append({ at: NOW, repo: APP, pr: 7, type: 'pr.seen', actionId: null, reason: 'r', data: null })
-    w.journal.intend({ id: 'merge-1', repo: APP, pr: 7, type: 'merge', reason: 'r', data: null })
-    let isBroken = true
-    await w.start({ journal: breaking(w, ['complete'], () => isBroken) })
-    expect(w.types()).toEqual(['pr.seen', 'merge', 'repo.problem'])
-    isBroken = false
-    await w.time.pass(MINUTE)
-    expect(w.types().slice(3)).toEqual(['pr.merged', 'merge.done'])
-    expect(w.journal.unfinished()).toEqual([])
-  })
-})
-
-describe('a quiet repo', () => {
-  const methods = (w: World) => new Set(w.fake.calls().map((c) => c.method))
-  const quiet = async (isHeadKnown: boolean) => {
-    const w = aWorld()
-    w.fake.addPr(APP, unread)
-    w.fake.addPr(APP, { number: 8, draft: true })
-    if (!isHeadKnown) w.fake.setHealth(APP, null)
-    await w.start()
-    w.fake.forgetCalls()
-    return w
-  }
-  test('costs one overview for each check, also over many hours', async () => {
-    const w = await quiet(true)
-    await w.time.pass(5 * 60 * MINUTE)
-    expect(w.fake.calls().length).toBeGreaterThan(20)
-    expect(methods(w)).toEqual(new Set(['overview']))
-  })
-  test('costs no more while the head of the default branch is not known, but for its file once an hour', async () => {
-    const w = await quiet(false)
-    await w.time.pass(50 * MINUTE)
-    expect(methods(w)).toEqual(new Set(['overview']))
-    await w.time.pass(4 * 60 * MINUTE)
-    expect(methods(w)).toEqual(new Set(['overview', 'readFile']))
-    expect(w.fake.calls('readFile').length).toBeLessThanOrEqual(5)
-  })
-  test('whose head is not known has its file read again before a PR gets a pass', async () => {
-    const w = await quiet(false)
-    w.fake.putFile(APP, 'merge = "never"')
-    w.fake.setHealth(APP, null)
-    w.fake.change(APP, 7, { comments: read([]) })
-    await w.time.pass(MINUTE)
-    expect(w.fake.calls().map((c) => c.method).slice(0, 2)).toEqual(['overview', 'readFile'])
-    expect(w.fake.effects()).toEqual([])
-  })
-  test('gets a new profile when a PR needs a pass and the old one is over an hour old', async () => {
-    const w = await quiet(true)
-    await w.time.pass(2 * 60 * MINUTE)
-    w.fake.change(APP, 7, {})
-    await w.time.pass(15 * MINUTE)
-    expect(w.fake.calls('profile')).toHaveLength(1)
   })
 })
