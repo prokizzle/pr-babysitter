@@ -7,8 +7,9 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { credentialPathsIn } from '../sandbox/credential-paths.js'
-import { endJob, markJob, type JobMark } from '../sandbox/end-job.js'
+import { endJob, JobNotEnded, markJob, type JobMark } from '../sandbox/end-job.js'
 import { seatbeltProfile } from '../sandbox/seatbelt.js'
+import { unlockFolder } from '../sandbox/unlock-folder.js'
 import { redact } from '../shared/redact.js'
 import { endGroup } from './process-group.js'
 
@@ -100,6 +101,16 @@ const runIn = async (o: CheckOptions, folders: Folders): Promise<CheckResult> =>
   }
 }
 
+const removeOwn = async (folder: string, mayStillRun: boolean): Promise<void> => {
+  // A process that still runs could put a link in the place of a folder, and have one of the owner's unlocked.
+  if (!mayStillRun) await unlockFolder(folder)
+  try {
+    rmSync(folder, { recursive: true, force: true })
+  } catch {
+    // Something of the command is still in the way. The system clears its temporary folder.
+  }
+}
+
 // Rejects with JobNotEnded if something of the command may still run. Then its worktree must not be used.
 export const runCheck = async (o: CheckOptions): Promise<CheckResult> => {
   // Node would say that the shell is missing.
@@ -107,14 +118,14 @@ export const runCheck = async (o: CheckOptions): Promise<CheckResult> => {
   // A short name, because the path of a socket in it has a limit.
   const own = realpathSync(mkdtempSync(join(tmpdir(), 'bsc-')))
   const folders = { temporary: join(own, 't'), zsh: join(own, 'z'), mark: markJob(join(own, 'm')) }
+  let mayStillRun = false
   try {
     for (const folder of [folders.temporary, folders.zsh]) mkdirSync(folder)
     return await runIn(o, folders)
+  } catch (error) {
+    mayStillRun = error instanceof JobNotEnded
+    throw error
   } finally {
-    try {
-      rmSync(own, { recursive: true, force: true })
-    } catch {
-      // The command took its own rights to a folder away. The system clears its temporary folder.
-    }
+    await removeOwn(own, mayStillRun)
   }
 }

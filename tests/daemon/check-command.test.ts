@@ -1,9 +1,10 @@
 // The repo's check command runs PR code. Every login here is a decoy in a temporary home.
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 import { runCheck, type CheckOptions } from '../../src/daemon/check-command.js'
+import { unlockFolder } from '../../src/sandbox/unlock-folder.js'
 import { isAlive } from '../fakes/plugin-host.js'
 import { aTemporaryHome } from '../fakes/worktree.js'
 
@@ -70,6 +71,14 @@ describe.each([true, false])('with sandbox = %s', (sandbox) => {
     expect(made).toBe('made')
     expect(folder).not.toBe(tmpdir())
     expect(existsSync(folder)).toBe(false)
+  })
+  test('the temporary folder goes also if the command locked what is in it', async () => {
+    const { tail } = await world().check('cd "$TMPDIR" && mkdir a && touch a/file && chflags uchg a/file && chmod 0 a && pwd', { sandbox })
+    // Before the check, so that a failure leaves nothing behind.
+    const isThere = existsSync(tail)
+    if (isThere) await unlockFolder(dirname(tail)).then(() => rmSync(dirname(tail), { recursive: true }))
+    expect(tail).toContain('/bsc-')
+    expect(isThere).toBe(false)
   })
   test('the limit ends the whole process group', async () => {
     const w = world()

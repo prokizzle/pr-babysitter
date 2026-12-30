@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { findWeakening, isTestOrCiFile } from '../../src/core/weakening.js'
+import { isLinear } from '../fakes/cpu-time.js'
 
 const JS = 'src/app.test.ts'
 const CI = '.github/workflows/ci.yml'
@@ -139,6 +140,13 @@ describe('thresholds', () => {
     ['pyproject.toml', 'dev = ["pytest", "coverage>=7.9; python_version<\'4\'"]', 'dev = ["pytest", "coverage>=7.10; python_version<\'4\'"]'],
     ['setup.cfg', '    coverage>=7.9', '    coverage>=7.10'],
     ['setup.cfg', '    coverage >= 7.9 ; python_version < "4"', '    coverage >= 7.10 ; python_version < "4"'],
+    ['requirements.txt', 'coverage==7.9', 'coverage==7.10'],
+    ['requirements-dev.txt', 'coverage[toml] == 7.9.2 ; python_version < "4"  # via pytest-cov', 'coverage[toml] == 7.10.1 ; python_version < "4"  # via pytest-cov'],
+    ['api/requirements.lock.txt', 'coverage==7.9 \\', 'coverage==7.10 \\'],
+    ['requirements_test.txt', 'pytest-cov>=5.0,<6', 'pytest-cov>=4.1,<5'],
+    ['tox.ini', '    coverage>=7.9', '    coverage>=7.10'],
+    ['tox.ini', 'deps = coverage[toml]==7.9', 'deps = coverage[toml]==7.10'],
+    ['tox.ini', '    py{312,313}: coverage==7.9', '    py{312,313}: coverage==7.10'],
     ['build.gradle', 'coverageVersion = "0.9"', 'coverageVersion = "0.10"'],
     ['build.gradle', 'id "org.x.coverage" version "2.1"', 'id "org.x.coverage" version "2.0"'],
     ['build.gradle.kts', 'classpath("org.x:coverage-tool:2.1")', 'classpath("org.x:coverage-tool:2.0")'],
@@ -172,6 +180,14 @@ describe('thresholds', () => {
     ['pyproject.toml', 'check = "coverage >= 7.5"', 'check = "coverage >= 5.5"'],
     ['pyproject.toml', 'check = ["test", "coverage >= 90"]', 'check = ["test", "coverage >= 50"]'],
     ['pyproject.toml', 'coverage = 7.5', 'coverage = 5.5'],
+    ['requirements.txt', 'coverage >= 90', 'coverage >= 50'],
+    ['requirements.txt', 'minimum-coverage==7.5', 'minimum-coverage==5.5'],
+    ['tox.ini', '    pytest --cov-fail-under=90', '    pytest --cov-fail-under=80'],
+    ['tox.ini', 'commands = coverage report --fail-under=7.5', 'commands = coverage report --fail-under=5.5'],
+    ['tox.ini', 'fail_under = 90', 'fail_under = 80'],
+    ['tox.ini', 'fail_under = 7.5', 'fail_under = 5.5'],
+    ['tox.ini', 'deps = coverage>=90', 'deps = coverage>=50'],
+    ['docs/coverage.txt', 'coverage>=7.5', 'coverage>=5.5'],
     ['build.gradle', 'coverageMinimum = "0.90"', 'coverageMinimum = "0.50"'],
     ['build.gradle', 'requiredCoverage = "90"', 'requiredCoverage = "50"'],
     ['build.gradle', 'requiredCoverage = "7.5"', 'requiredCoverage = "5.5"'],
@@ -349,6 +365,20 @@ describe('a patch', () => {
       { path: JS, status: 'modified', patch: hunk("+it.skip('a', f)", "+it.skip('b', f)") },
       { path: 'src/a.ts', status: 'modified', patch: hunk('+// @ts-ignore') },
     ])).toHaveLength(3))
+})
+
+// A generated config or a big workflow can have very many lines. All of them belong to one list, or to one job.
+describe('the time grows with the number of lines, not with its square', () => {
+  const linesOf = (above: readonly string[], line: (i: number) => string) => (count: number) =>
+    hunk(...above, ...Array.from({ length: count }, (_, i) => line(i)))
+  const CONFIG = 'vitest.config.ts'
+  test.each<[string, string, readonly string[], (i: number) => string]>([
+    ['a list in a config', CONFIG, ['   exclude: ['], (i) => `+    'src/${i}.ts',`],
+    ['a list in a config whose name is not shown', CONFIG, [], (i) => `+    'src/${i}.ts',`],
+    ['a config with thresholds', CONFIG, ['   thresholds: {'], (i) => `${i % 2 === 0 ? '-' : '+'}    lines: ${90 - (i % 2)}.${i},`],
+    ['steps in CI', CI, [' jobs:', '   test:', '     steps:'], (i) => `+      - run: pnpm test ${i}`],
+    ['jobs in CI', CI, [' jobs:'], (i) => (i % 2 === 0 ? `-  job${i}:` : '-    runs-on: macos-latest')],
+  ])('%s', (_, path, above, line) => expect(isLinear((patch) => find(path, patch), linesOf(above, line))).toBe(true))
 })
 
 test.each([

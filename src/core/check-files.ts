@@ -25,8 +25,8 @@ const LINT_CONFIG =
 // They hold the settings of many tools, and the commands that CI runs.
 const MANIFEST = /(?:^|\/)(?:package\.json|pyproject\.toml|setup\.cfg|build\.gradle(?:\.kts)?|Makefile|justfile)$/
 
-// Of these, the ones that name packages with their versions.
-const PACKAGES = /(?:^|\/)(?:package\.json|pyproject\.toml|setup\.cfg|build\.gradle(?:\.kts)?)$/
+// Files that name packages with their versions. Most are manifests, but not all.
+const PACKAGES = /(?:^|\/)(?:package\.json|pyproject\.toml|setup\.cfg|build\.gradle(?:\.kts)?|requirements[\w.-]*\.txt|tox\.ini)$/
 
 const IGNORE_LIST = /(?:^|\/)\.(?:eslint|stylelint)ignore$/
 
@@ -42,7 +42,7 @@ export interface FileRole {
   readonly coverageTargets: boolean
   readonly lintConfig: boolean
   readonly manifest: boolean
-  // A manifest that names packages with their versions.
+  // It names packages with their versions.
   readonly packages: boolean
   // Each line of it takes files away from a lint tool.
   readonly ignoreList: boolean

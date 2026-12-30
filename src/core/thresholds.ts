@@ -20,7 +20,9 @@ const VERSIONS: readonly RegExp[] = [
   // `coverage[toml]>=7,<8`, as an entry of a list or on a line of its own, with nothing else but the condition that can
   // come after a `;`. In a longer text it can be a comparison that a command makes.
   new RegExp(String.raw`(?<=(?:^|[[,])\s{0,40})(?<quote>["'])${REQUIREMENT}(?:;(?:(?!\k<quote>).){0,300})?\k<quote>(?=\s*(?:[\],#]|$))`, 'g'),
-  new RegExp(String.raw`^\s*${REQUIREMENT}(?:[;#].*)?$`, 'g'),
+  // In tox, a name of the list or the conditions for the entry can come before it. In a list for pip, a backslash after it
+  // says that the hashes follow.
+  new RegExp(String.raw`^\s*(?:deps\s*=\s*)?(?:[\w{},.!-]{1,100}:\s+)?${REQUIREMENT}(?:[;#].*)?$`, 'g'),
   // `"coverage": "^7"` and `version "1.2"`
   new RegExp(String.raw`${NAME}["']?(?:\s*[:=]\s*|(?<=\bversion)\s+)(?<quote>["'])(?<range>[^"']{1,100})\k<quote>`, 'g'),
 ]
@@ -45,7 +47,7 @@ const isSurelyVersion = (part: string): boolean => {
 }
 
 const isRange = (name: string, range: string): boolean => {
-  const parts = range.replace(/([<>=!~^])\s+/g, '$1').split(/[\s,|]+/).filter((p) => p !== '')
+  const parts = range.replace(/\s\\$/, '').replace(/([<>=!~^])\s+/g, '$1').split(/[\s,|]+/).filter((p) => p !== '')
   return parts.every((p) => (SAYS_VERSION.test(name) ? PART.test(p) : isSurelyVersion(p)))
 }
 
@@ -92,5 +94,5 @@ export const easierThresholds = (hunks: readonly Hunk[], role: FileRole): readon
     const [before, after] = [old.get(name) ?? [], now.get(name) ?? []]
     return Array.from({ length: Math.max(before.length, after.length) }, (_, i) => compare(name, before[i], after[i], role)).flat()
   })
-  return found.filter((f, i) => found.findIndex((g) => g.line === f.line && g.kind === f.kind) === i)
+  return [...new Map(found.map((f) => [`${f.kind} ${f.line}`, f])).values()]
 }
