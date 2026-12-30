@@ -240,7 +240,7 @@ const runningChecks = async ({ status, paths, now }: DoctorDeps): Promise<readon
   try {
     return [ok('The background program answers'), ...(await status()).repos.map((r) => lastCheck(r, now, paths))]
   } catch (error) {
-    return [failed(reasonOf(error), `Look at the end of ${join(paths.logs, LOG_FILE)}, and run: babysit install`)]
+    return [failed(reasonOf(error), `Run: babysit install. If that does not help, look at the end of ${join(paths.logs, LOG_FILE)}. If the log says nothing, run \`babysit daemon\` in a terminal to see why it does not start`)]
   }
 }
 

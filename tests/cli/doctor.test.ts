@@ -245,6 +245,8 @@ describe('what is wrong is named with its fix, and the code is 1:', () => {
     const w = await setUp()
     await w.daemon.stop()
     await fails(w, 'babysit is not running', join(w.paths.state, 'logs', 'babysit.log'))
+    // A service that cannot even begin writes no log.
+    await fails(w, 'babysit is not running', 'If the log says nothing, run `babysit daemon` in a terminal to see why it does not start')
   })
   test('a repo that was not checked for long, or that has a problem', async () => {
     const w = await setUp()
