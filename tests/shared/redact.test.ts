@@ -40,9 +40,21 @@ const ESCAPES: readonly (readonly [name: string, escape: string])[] = [
   ['colour in JSON', '\\u001b[32m'],
   ['short reset in JSON', '\\u001b[m'],
   ['colour without its escape character', '[32m'],
-  ...['n', 'r', 't', 'b', 'f'].map((letter) => [`backslash ${letter}`, `\\${letter}`] as const),
+  ...['n', 'r', 't', 'b', 'f', 'v'].map((letter) => [`backslash ${letter}`, `\\${letter}`] as const),
   ['unicode escape', '\\u003d'],
   ['hex escape', '\\x3d'],
+  ['colour with colons', '\x1b[38:5:1m'],
+  ['key mode', '\x1b[>4m'],
+  ['key mode without its escape character', '[>4m'],
+  ['cursor shape', '\x1b[2 q'],
+  ['save cursor', '\x1b7'],
+  ['keypad mode', '\x1b='],
+  ['full reset', '\x1bc'],
+  ['save cursor in JSON', '\\u001b7'],
+  ['save cursor in octal', '\\0337'],
+  ['character set in JSON', '\\u001b(B'],
+  ['octal escape', '\\075'],
+  ['short octal escape', '\\0'],
   ['percent escape', '%3D'],
   ['percent escape in small letters', '%3d'],
 ]
@@ -81,7 +93,7 @@ describe('secrets', () => {
   })
   test('long hostile text takes well under a second', () => {
     const start = performance.now()
-    for (const part of ['eyJ-', 'a.', '://', 'sk-', 'gh' + 'p_', '-----BEGIN ', 'Bearer ', '[1;', '1;', '%3DeyJ-'])
+    for (const part of ['eyJ-', 'a.', '://', 'sk-', 'gh' + 'p_', '-----BEGIN ', 'Bearer ', '[1;', '1;', '%3DeyJ-', '\x1b[1;', '\x1b(', '\x1b////0', '\\0337eyJ-'])
       redact(part.repeat(50_000))
     expect(performance.now() - start).toBeLessThan(1000)
   })
@@ -97,6 +109,8 @@ test.each([
   String.raw`C:\task-force-of-the-long-named-people-1234567890`,
   '%20task-force-of-the-long-named-people-1234567890',
   '\x1b[32mtask-force-of-the-long-named-people-1234567890',
+  '\x1b7task-force-of-the-long-named-people-1234567890',
+  String.raw`\075task-force-of-the-long-named-people-1234567890`,
   'https://host.example:8080/a/b',
   'git@host.example:owner/repo.git',
   'mail olga@host.example: hello',

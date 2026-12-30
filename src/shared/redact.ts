@@ -5,12 +5,15 @@ const HIDDEN = '[redacted]'
 // Built from parts, so that no secret scanner takes this file for a key.
 const PEM_KIND = ` [A-Z0-9 ]*${['PRIVATE', 'KEY'].join(' ')}(?: BLOCK)?-----`
 
+// The escape character, also written out as in JSON, a shell or source code.
+const ESC = String.raw`(?:\x1b|\\u001[bB]|\\x1[bB]|\\033|\\e)`
+
 // An escape can end in a letter or digit, and a token can start right after it.
 const ESCAPE_ENDS = [
-  String.raw`\[\??\d[\d;]*[A-Za-z]`, // terminal colour, also when its escape character is lost or written out
-  String.raw`(?:\x1b|\\u001[bB]|\\x1[bB]|\\033|\\e)\[[A-Za-z]`, // the same without numbers
-  String.raw`\x1b\([A-Z0-9]`, // terminal character set
-  String.raw`\\(?:[nrtbf]|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})`,
+  String.raw`${ESC}\[[0-?]*[ -/]*[@-~]`, // colour, cursor and modes
+  String.raw`\[[<-?]?\d[\d;:]*[A-Za-z]`, // the same when its escape character is lost
+  String.raw`${ESC}[ -/]*[0-Zcno]`, // character set, saved cursor, keypad, reset
+  String.raw`\\(?:[nrtbfv]|[0-7]{1,3}|u[0-9A-Fa-f]{4}|x[0-9A-Fa-f]{2})`,
   '%[0-9A-Fa-f]{2}',
 ].join('|')
 

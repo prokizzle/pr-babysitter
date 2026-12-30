@@ -4,15 +4,20 @@ import type { Reading } from './facts.js'
 import type { Mode, Situation, StopItem } from './settings-schema.js'
 import type { LastPass } from './skip-gate.js'
 
-export type JobKind =
-  | 'read_comments'
-  | 'diagnose_ci'
-  | 'change'
-  | 'refactor'
-  | 'decide'
-  | 'check_decision'
-  | 'review_change'
-  | 'assess_irreversible'
+export const JOB_KINDS = [
+  'read_comments',
+  'diagnose_ci',
+  'change',
+  'refactor',
+  'decide',
+  'check_decision',
+  'review_change',
+  'assess_irreversible',
+] as const
+export const WORK_STATES = ['returned', 'verified', 'reviewed', 'pushed', 'dropped'] as const
+
+export type JobKind = (typeof JOB_KINDS)[number]
+export type WorkState = (typeof WORK_STATES)[number]
 
 export interface JournalEvent {
   readonly id: number
@@ -31,7 +36,7 @@ export interface Work {
   readonly problem: string
   readonly job: 'change' | 'refactor'
   readonly headSha: string
-  readonly state: 'returned' | 'verified' | 'reviewed' | 'pushed' | 'dropped'
+  readonly state: WorkState
   readonly needsAnswer: boolean
   // The fix that follows a refactor.
   readonly then: JobRequest | null

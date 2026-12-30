@@ -69,15 +69,31 @@ describe('comments inside a statement', () => {
   })
 })
 
-test.each([
-  ['TRUNCATE a;', 8000],
-  ['DELETE FROM a;', 8000],
-  ['/*', 0],
-  ['ALTER TABLE a ADD b int', 0],
-])('8,000 lines of %s take well under a second', (line, count) => {
-  const start = performance.now()
-  expect(found(SQL, ...Array.from({ length: 8000 }, () => line))).toHaveLength(count)
-  expect(performance.now() - start).toBeLessThan(500)
+// Compares two sizes on the same machine, so that a slow one does not fail. For 16 times the lines,
+// linear code takes about 16 times as long and quadratic code about 256 times.
+describe('the time grows with the number of lines, not with its square', () => {
+  const FEW = 1000
+  const TIMES = 16
+  const fastest = (patch: string, runs: number): number =>
+    Math.min(
+      ...Array.from({ length: runs }, () => {
+        const start = performance.now()
+        findIrreversible([file(SQL, patch)])
+        return performance.now() - start
+      }),
+    )
+  test.each(['TRUNCATE a;', 'DELETE FROM a;', '/*', 'ALTER TABLE a ADD b int'])('%s', (line) => {
+    const patch = (count: number) => added(...Array.from({ length: count }, () => line))
+    const few = fastest(patch(FEW), 10)
+    expect(fastest(patch(FEW * TIMES), 3) / few).toBeLessThan(TIMES * 4)
+  })
+  test.each([
+    ['TRUNCATE a;', 8000],
+    ['DELETE FROM a;', 8000],
+    ['/*', 0],
+    ['ALTER TABLE a ADD b int', 0],
+  ])('8,000 lines of %s are all read', (line, count) =>
+    expect(found(SQL, ...Array.from({ length: 8000 }, () => line))).toHaveLength(count))
 })
 
 describe('DELETE FROM', () => {

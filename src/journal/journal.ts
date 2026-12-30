@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { emptyHistory, type JournalEvent, type PrHistory } from '../core/history.js'
 import { redact } from '../shared/redact.js'
 import { openFile } from './schema.js'
-import { decodeEvent, decodeHistory, encodeEventData, encodeHistory } from './stored.js'
+import { decodeEvent, decodeHistory, encodeEventData, encodeHistory, refuseSecret } from './stored.js'
 import { createTransactions, type Transactions } from './transactions.js'
 
 export type Intent = Omit<JournalEvent, 'id' | 'at' | 'actionId'> & { readonly id: string }
@@ -16,7 +16,7 @@ export interface ActionResult {
 }
 
 export interface Journal {
-  // Secrets are taken out of the type, reason and data. The repo and the action ID are stored as given.
+  // Secrets are taken out of the type, reason and data. A repo or action ID that holds one is refused.
   append(e: Omit<JournalEvent, 'id'>): JournalEvent
   // new: go ahead. unfinished: it was started before, and may have happened. done: do not do it again.
   intend(a: Intent): 'new' | 'unfinished' | 'done'
@@ -28,7 +28,7 @@ export interface Journal {
   history(repo: string, pr: number): PrHistory
   // Synchronous. A throw undoes everything. Listeners hear of the events after the commit.
   transaction<T>(f: () => T): T
-  // Stores the text as given: agent output is searched for secrets later, before it is published.
+  // Secrets are taken out of free text and job data. An ID, SHA, version or key that holds one is refused.
   update(repo: string, pr: number, patch: Partial<PrHistory>): void
   timeline(repo: string, pr: number): readonly JournalEvent[]
   // The time itself is included.
@@ -56,6 +56,8 @@ const eventLog = (db: DatabaseSync, { transaction, publish }: Transactions) => {
   return {
     append: (e: Omit<JournalEvent, 'id'>): JournalEvent =>
       transaction(() => {
+        refuseSecret('repo', e.repo)
+        refuseSecret('action ID', e.actionId)
         const texts = [redact(e.type), e.actionId, redact(e.reason), encodeEventData(e.data)]
         const { lastInsertRowid } = insert.run(e.at, e.repo, e.pr, ...texts)
         // Read back, so that an event that cannot be read is never stored.
@@ -119,10 +121,9 @@ const historyStore = (db: DatabaseSync, { transaction }: Transactions) => {
     history,
     update: (repo: string, pr: number, patch: Partial<PrHistory>) =>
       transaction(() => {
-        const json = encodeHistory({ ...history(repo, pr), ...patch })
-        // What cannot be read back must not replace what can.
-        decodeHistory(json, `The new history of ${repo}#${pr} cannot be stored`)
-        write.run(repo, pr, json)
+        refuseSecret('repo', repo)
+        const problem = `The new history of ${repo}#${pr} cannot be stored`
+        write.run(repo, pr, encodeHistory({ ...history(repo, pr), ...patch }, problem))
       }),
   }
 }

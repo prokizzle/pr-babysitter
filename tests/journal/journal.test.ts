@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
-import { emptyHistory, type JournalEvent } from '../../src/core/history.js'
+import { emptyHistory, type JournalEvent, type PrHistory } from '../../src/core/history.js'
 import type { Journal } from '../../src/journal/journal.js'
 import { event, folder, FULL, journal, merge, NOW, OK, reopened, REPO, setTime, tamper } from '../fakes/journal.js'
 
@@ -160,14 +160,99 @@ describe('redaction', () => {
     j.close()
     for (const name of readdirSync(folder)) expect(readFileSync(join(folder, name), 'latin1')).not.toContain(SECRET)
   })
-  test('never changes an action ID', () => {
+  test('covers every free text in the history', () => {
     const j = journal()
-    const id = `merge:${SECRET}`
-    expect(j.intend(merge({ id }))).toBe('new')
-    expect(j.unfinished()[0]?.actionId).toBe(id)
-    j.complete(id, OK)
-    expect(j.intend(merge({ id }))).toBe('done')
-    expect(j.append(event({ actionId: id })).actionId).toBe(id)
+    const free = (t: string): Partial<PrHistory> => ({
+      readings: FULL.readings.map((r) => ({ ...r, quote: t })),
+      results: new Map([['r1', { kind: 'diagnose_ci', output: { [t]: [t, { deep: t }, 1, null] } }]]),
+      refreshed: { headSha: 'h', baseSha: 'b', status: 'stopped', detail: t, retryAt: null },
+      work: {
+        id: 'w1', problem: 'p', job: 'refactor', headSha: 'h', state: 'returned', needsAnswer: true, output: t,
+        then: { kind: 'change', problem: 'p', tier: 'mid', input: [t], vendor: 'any', attempt: 1 },
+      },
+      hardCalls: FULL.hardCalls.map((c) => ({
+        ...c,
+        facts: t,
+        rounds: c.rounds.map((r) => ({
+          ...r, choice: t, reason: t, alternatives: [t], verdict: { agrees: false, reason: t },
+        })),
+      })),
+      questions: FULL.questions.map((q) => ({
+        ...q, text: t, proposal: t, answer: { choice: 'instead', text: t, scope: 'once', mode: null },
+      })),
+    })
+    j.update(REPO, 5, { ...FULL, ...free(text) })
+    expect(j.history(REPO, 5)).toEqual({ ...FULL, ...free(clean) })
+    j.close()
+    for (const name of readdirSync(folder)) expect(readFileSync(join(folder, name), 'latin1')).not.toContain(SECRET)
+  })
+})
+
+describe('an ID that holds a secret is refused, not changed:', () => {
+  const id = `x:${SECRET}`
+  const refused = (f: () => unknown) => {
+    expect(f).toThrow('GitHub token')
+    expect(f).not.toThrow(SECRET)
+  }
+  const [reading] = FULL.readings
+  const [call] = FULL.hardCalls
+  const [question] = FULL.questions
+  if (!reading || !call || !question || !FULL.last || !FULL.workspace || !FULL.refreshed || !FULL.work?.then)
+    throw new Error('FULL is not full')
+  const patches: readonly (readonly [string, Partial<PrHistory>])[] = [
+    ['last.signature', { last: { ...FULL.last, signature: id } }],
+    ['last.headSha', { last: { ...FULL.last, headSha: id } }],
+    ['last.baseBranch', { last: { ...FULL.last, baseBranch: id } }],
+    ['headSeen.sha', { headSeen: { sha: id, at: NOW } }],
+    ['readings.commentId', { readings: [{ ...reading, commentId: id }] }],
+    ['readings.version', { readings: [{ ...reading, version: id }] }],
+    ['readings.settles', { readings: [{ ...reading, settles: [id] }] }],
+    ['ours', { ours: new Set([id]) }],
+    ['a key of handled', { handled: new Map([[id, 'v']]) }],
+    ['a version in handled', { handled: new Map([['c', id]]) }],
+    ['a key of settledByProgram', { settledByProgram: new Map([[id, 'v']]) }],
+    ['a version in settledByProgram', { settledByProgram: new Map([['c', id]]) }],
+    ['resolvedOnce', { resolvedOnce: new Set([id]) }],
+    ['lastDisarmId', { lastDisarmId: id }],
+    ['ourPushes', { ourPushes: new Set([id]) }],
+    ['a key of attempts', { attempts: new Map([[id, 1]]) }],
+    ['a key of results', { results: new Map([[id, { kind: 'change', output: null }]]) }],
+    ['runningJob', { runningJob: { kind: 'change', jobId: id } }],
+    ['workspace.path', { workspace: { ...FULL.workspace, path: id } }],
+    ['workspace.headSha', { workspace: { ...FULL.workspace, headSha: id } }],
+    ['workspace.baseBranch', { workspace: { ...FULL.workspace, baseBranch: id } }],
+    ['workspace.gitFile', { workspace: { ...FULL.workspace, gitFile: id } }],
+    ['refreshed.headSha', { refreshed: { ...FULL.refreshed, headSha: id } }],
+    ['refreshed.baseSha', { refreshed: { ...FULL.refreshed, baseSha: id } }],
+    ['work.id', { work: { ...FULL.work, id } }],
+    ['work.problem', { work: { ...FULL.work, problem: id } }],
+    ['work.headSha', { work: { ...FULL.work, headSha: id } }],
+    ['work.then.problem', { work: { ...FULL.work, then: { ...FULL.work.then, problem: id } } }],
+    ['hardCalls.id', { hardCalls: [{ ...call, id }] }],
+    ['hardCalls.subject', { hardCalls: [{ ...call, subject: id }] }],
+    ['hardCalls.problem', { hardCalls: [{ ...call, problem: id }] }],
+    ['questions.id', { questions: [{ ...question, id }] }],
+    ['questions.subject', { questions: [{ ...question, subject: id }] }],
+    ['questions.problem', { questions: [{ ...question, problem: id }] }],
+    ['questions.patchId', { questions: [{ ...question, patchId: id }] }],
+    ['questions.headSha', { questions: [{ ...question, headSha: id }] }],
+  ]
+  test.each(patches)('update, %s', (_, patch) => {
+    const j = journal()
+    j.update(REPO, 5, FULL)
+    refused(() => j.update(REPO, 5, patch))
+    expect(j.history(REPO, 5)).toEqual(FULL)
+  })
+  test('append, intend and update, with their repo and action ID', () => {
+    const j = journal()
+    refused(() => j.append(event({ repo: id })))
+    refused(() => j.append(event({ actionId: id })))
+    refused(() => j.intend(merge({ id })))
+    refused(() => j.intend(merge({ repo: id })))
+    refused(() => j.update(id, 5, { seenBefore: true }))
+    expect(j.since(0)).toEqual([])
+    expect(j.unfinished()).toEqual([])
+    expect(j.history(id, 5)).toEqual(emptyHistory())
   })
 })
 
