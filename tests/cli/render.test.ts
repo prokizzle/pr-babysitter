@@ -1,0 +1,54 @@
+import { expect, test } from 'vitest'
+import type { RepoStatus } from '../../src/core/status.js'
+import { renderStatus, renderWhy } from '../../src/cli/render.js'
+import type { StatusReply } from '../../src/protocol/commands.js'
+
+const at = (hour: number, minute: number, day = 30) => new Date(2026, 11, day, hour, minute).getTime()
+const NOW = at(12, 0)
+const repo = (over: Partial<RepoStatus> = {}): RepoStatus => ({
+  repo: 'me/goodparts', mode: 'act', paused: false, quietSince: null, problem: null, working: 0, needYou: 0, prs: [], ...over,
+})
+const reply = (repos: readonly RepoStatus[], over: Partial<StatusReply> = {}): StatusReply =>
+  ({ repos, problem: null, today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false }, ...over })
+const pr = (n: number, line = 'l') => ({ pr: n, title: `title ${n}`, line })
+
+test('is exactly the example of the design', () => {
+  const state = reply([
+    repo({
+      working: 1,
+      prs: [pr(812, 'fixing CI: snapshot test, attempt 1 of 2'), pr(809, 'green, waiting on Copilot review'), pr(805, 'waits for #812')],
+    }),
+    repo({ repo: 'me/image-pipeline', quietSince: at(9, 14) }),
+  ], { today: { merged: 4, hardCalls: 2, questions: 0, usd: 0, estimated: false } })
+  expect(renderStatus(state, NOW)).toBe(`goodparts        3 open   1 working   0 need you
+  #812  fixing CI: snapshot test, attempt 1 of 2
+  #809  green, waiting on Copilot review
+  #805  waits for #812
+image-pipeline   quiet since 09:14
+Today: 4 merged, 2 hard calls decided, 0 questions
+`)
+})
+test('shows the mode, a pause, a problem and what waits also in a quiet repo', () => {
+  const quiet = repo({ mode: 'watch-only', paused: true, quietSince: at(9, 14, 28), problem: 'gone\u001b', needYou: 1, prs: [pr(5), pr(12)] })
+  expect(renderStatus(reply([quiet], { problem: 'bad\nconfig' }), NOW)).toBe(`Problem: bad\\u{a}config
+goodparts   2 open   0 working   1 need you   quiet since 2026-12-28 09:14   watch-only   paused
+  gone\\u{1b}
+  #5   l
+  #12  l
+Today: 0 merged, 0 hard calls decided, 0 questions
+`)
+})
+test('gives the full name of two repos that share a short one, and counts one as one', () => {
+  const today = { merged: 1, hardCalls: 1, questions: 1, usd: 1.5, estimated: true }
+  expect(renderStatus(reply([repo({ repo: 'a/app' }), repo({ repo: 'b/App' })], { today }), NOW)).toBe(`a/app   0 open   0 working   0 need you
+b/App   0 open   0 working   0 need you
+Today: 1 merged, 1 hard call decided, 1 question, about $1.50 spent (an estimate)
+`)
+})
+test('why has one harmless line for each event', () => {
+  const event = { id: 1, at: at(9, 5), repo: 'a/app', pr: 5, type: 'pr.seen', actionId: null, reason: 'a\nb\u202e', data: null }
+  expect(renderWhy({ prs: [{ repo: 'a/app', pr: 5, events: [event, { ...event, type: 'merge' }] }] })).toBe(
+    '2026-12-30 09:05  pr.seen  a\\u{a}b\\u{202e}\n2026-12-30 09:05  merge    a\\u{a}b\\u{202e}\n')
+  expect(renderWhy({ prs: [{ repo: 'a/app', pr: 5, events: [event] }, { repo: 'b/app', pr: 5, events: [] }] })).toBe(
+    'a/app#5\n2026-12-30 09:05  pr.seen  a\\u{a}b\\u{202e}\nb/app#5\nNothing is known of it.\n')
+})

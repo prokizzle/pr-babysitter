@@ -1,4 +1,5 @@
 // Carries out what was decided, if a second look comes to the same decision.
+import type { Action } from '../core/actions.js'
 import { failureLine, nameOf } from '../core/status.js'
 import { attempt, blocked, failuresOf, type Next } from './attempts.js'
 import type { RepoContext } from './context.js'
@@ -25,16 +26,42 @@ const carryOut = (ctx: RepoContext, look: Look, failures: ReturnType<typeof fail
   }
 }
 
+// A step of finished work has its own name: 'push' or 'answer'.
+const stepOf = (action: Action): string => (action.type === 'work' ? action.step : nameOf(action))
+
+// Everything that others would see. A new type of action counts as that until somebody says otherwise.
+const isSeenByOthers = (action: Action): boolean => {
+  switch (action.type) {
+    case 'clean_up':
+    case 'job':
+    case 'ask':
+      return false
+    case 'work':
+      return action.step === 'push' || action.step === 'answer'
+    default:
+      return true
+  }
+}
+
+// For a repo that is only watched. The pass ends here until the PR changes. The same action is noted only once.
+const noteInstead = ({ journal, clock, clone: { repo } }: RepoContext, { decision, facts, id }: Look): Next => {
+  const { action, reason } = decision
+  const { number: pr, headSha } = facts
+  const type = `would.${stepOf(action)}`
+  const last = journal.timeline(repo, pr).findLast((e) => e.type.startsWith('would.'))
+  if (last?.type !== type || last.actionId !== id)
+    journal.append({ at: clock.now(), repo, pr, type, actionId: id, reason, data: { headSha, action } })
+  return blocked(`only watched, would now do: ${stepOf(action).replaceAll('_', ' ')}`, null)
+}
+
 // 'again': the PR needs another look, because something was done or has changed.
 export const execute = async (ctx: RepoContext, first: Look, path: 'fast' | 'full'): Promise<Next> => {
   const look = await lookAt(ctx, first.facts.number, path)
   if (look.id !== first.id || ctx.signal.aborted) return 'again'
-  const name = nameOf(look.decision.action)
-  // Task 11 journals what it would have done.
-  if (ctx.current().watchOnly && look.decision.action.type !== 'clean_up')
-    return blocked(`only watched, would now do: ${name.replaceAll('_', ' ')}`, null)
+  const { action } = look.decision
+  if (ctx.current().watchOnly && isSeenByOthers(action)) return noteInstead(ctx, look)
   const failures = failuresOf(ctx, look)
   if (failures !== null && failures.retryAt > ctx.clock.now())
-    return blocked(failureLine(name, failures.detail), failures.retryAt)
+    return blocked(failureLine(nameOf(action), failures.detail), failures.retryAt)
   return carryOut(ctx, look, failures)
 }

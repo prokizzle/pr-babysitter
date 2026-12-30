@@ -7,10 +7,15 @@ import type { Clock } from './clock.js'
 
 const OWNER_ONLY = 0o700
 
-export const openState = (folder: string, clock: Clock): Journal => {
+// Creates the folder if needed. Only its owner can enter it.
+export const ownFolder = (folder: string): void => {
   mkdirSync(folder, { recursive: true, mode: OWNER_ONLY })
   // It may have been there already.
   chmodSync(folder, OWNER_ONLY)
+}
+
+export const openState = (folder: string, clock: Clock): Journal => {
+  ownFolder(folder)
   return openJournal(join(folder, 'journal.db'), clock.now)
 }
 

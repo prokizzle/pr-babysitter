@@ -11,6 +11,7 @@ import type { RepoStatus } from '../core/status.js'
 import type { WatchedRepo } from './config-store.js'
 import { asked, ForgeError, reasonOf, type Ended, type EngineDeps, type RepoContext } from './context.js'
 import { isNotedOpen, noteOpen, passOver } from './pass.js'
+import { logSafe } from './plugin-calls.js'
 import { createProblems, type Problems } from './problems.js'
 import { RepoFile } from './repo-file.js'
 import { worktreesFolder } from './state.js'
@@ -208,7 +209,7 @@ export class RepoWatch {
     if (this.#file.valid?.text === textBefore) return
     const { owner, rules } = this.#deps.config.current()
     const { ignored } = resolveSettings(owner, rules, this.#file.valid?.config ?? null, this.repo)
-    for (const { key, reason } of ignored) this.#deps.log(`${this.repo}: .babysit.toml: ${key} is ignored: ${reason}`)
+    for (const { key, reason } of ignored) this.#deps.log(logSafe(`${this.repo}: .babysit.toml: ${key} is ignored: ${reason}`))
   }
 
   // In the journal as open or with a worktree, but no longer in the list.

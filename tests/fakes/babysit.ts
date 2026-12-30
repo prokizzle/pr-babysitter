@@ -1,0 +1,71 @@
+// The background program in this process, with the fake forge and folders of its own, and the commands beside it.
+// Every one is stopped after its test, also after a failed one.
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { afterEach } from 'vitest'
+import { runCommand } from '../../src/cli/program.js'
+import { runDaemon } from '../../src/daemon/main.js'
+import { pathsFor, type Paths } from '../../src/shared/paths.js'
+import { systemClock, type Clock } from '../../src/daemon/clock.js'
+import { NOW } from './facts.js'
+import { fakeForge, asPlugin } from './forge.js'
+
+let closing: readonly (() => Promise<void>)[] = []
+afterEach(async () => {
+  const all = closing
+  closing = []
+  for (const close of all.toReversed()) await close()
+})
+export const afterwards = (close: () => Promise<void>): void => { closing = [...closing, close] }
+
+// Short, because the path of a socket has to be.
+export const aHome = (): string => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'b-')))
+  afterwards(async () => rmSync(home, { recursive: true, force: true }))
+  return home
+}
+
+export interface Ran { readonly code: number; readonly out: string; readonly err: string }
+
+export const command = async (home: string, ...args: readonly string[]): Promise<Ran> => {
+  let [out, err] = ['', '']
+  const code = await runCommand(args, {
+    home, cwd: home, now: Date.now,
+    out: (text) => { out += text },
+    err: (text) => { err += text },
+  })
+  return { code, out, err }
+}
+
+export const aBabysit = async (repos: readonly string[] = [], settings = '') => {
+  const home = aHome()
+  const paths: Paths = pathsFor(home)
+  // Real time, but from the day of the fake PRs on.
+  const began = Date.now()
+  const clock: Clock = { ...systemClock, now: () => NOW + Date.now() - began }
+  const fake = fakeForge(clock)
+  const clone = (repo: string) => join(home, 'clones', repo)
+  for (const repo of repos) {
+    fake.addRepo(repo)
+    mkdirSync(clone(repo), { recursive: true })
+  }
+  mkdirSync(paths.config, { recursive: true })
+  if (settings !== '') writeFileSync(join(paths.config, 'config.toml'), settings)
+  const start = async () => {
+    const stopping = new AbortController()
+    let logged: readonly string[] = []
+    const started = Promise.withResolvers<void>()
+    const ended = runDaemon({
+      home, clock, signal: stopping.signal, startForge: () => asPlugin(fake.forge),
+      log: (line) => { logged = [...logged, line] },
+      onStart: () => started.resolve(),
+    })
+    const stop = () => { stopping.abort(); return ended }
+    await Promise.race([started.promise, ended])
+    afterwards(stop)
+    return { stop, logged: () => logged }
+  }
+  const daemon = await start()
+  return { home, paths, fake, clone, daemon, start, run: (...args: readonly string[]) => command(home, ...args) }
+}

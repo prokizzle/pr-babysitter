@@ -43,17 +43,17 @@ class CallError extends Error {
   }
 }
 
-const errorOf = (thrown: unknown): { readonly code: string; readonly message: string } => {
+export const errorOf = (thrown: unknown): { readonly code: string; readonly message: string } => {
   if (!(thrown instanceof Error)) return { code: 'failed', message: String(thrown) }
   const code = 'code' in thrown && typeof thrown.code === 'string' ? thrown.code : 'failed'
   return { code, message: thrown.message }
 }
 
-type AnyHandler = (params: unknown, signal: AbortSignal) => Promise<unknown>
+export type AnyHandler = (params: unknown, signal: AbortSignal) => Promise<unknown>
 type AnyMethods = Readonly<Record<string, { readonly params: z.ZodType }>>
 
 // Without the types of the single methods, which cannot be followed through a name that comes in.
-const dispatcher = (methods: AnyMethods, handlers: Readonly<Record<string, AnyHandler>>) =>
+export const dispatcher = (methods: AnyMethods, handlers: Readonly<Record<string, AnyHandler>>) =>
   async (method: string, params: unknown, signal: AbortSignal): Promise<unknown> => {
     const schema = Object.hasOwn(methods, method) ? methods[method] : undefined
     const handler = Object.hasOwn(handlers, method) ? handlers[method] : undefined

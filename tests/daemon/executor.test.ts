@@ -24,6 +24,16 @@ test.each<Action>([
   expect(w.fake.effects()).toEqual([])
 })
 
+test.each(['push', 'answer'] as const)('a watch-only repo never gets the step %s of finished work', async (step) => {
+  const w = aWorld()
+  w.config.saveRepos([w.watched(APP, { mode: 'watch-only' })])
+  w.fake.addPr(APP)
+  decided.action = { type: 'work', workId: 'w', step }
+  await w.start()
+  expect(w.types()).toContain(`would.${step}`)
+  expect(w.journal.since(0, ['repo.problem'])).toEqual([])
+})
+
 test('a PR that never comes to rest is left until the next minute', async () => {
   const w = aWorld()
   w.fake.addPr(APP)

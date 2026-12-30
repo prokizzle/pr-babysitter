@@ -2,6 +2,7 @@
 import { encodeLine, LineTooLong } from '../protocol/framing.js'
 import { failure, parseLine, response, success } from '../protocol/messages.js'
 import { createLineRedactor, redact } from '../shared/redact.js'
+import { safeText } from '../shared/safe-text.js'
 
 const LONGEST_TIMER_MS = 2 ** 31 - 1
 const QUOTED_CHARACTERS = 500
@@ -35,12 +36,8 @@ export interface CallOptions {
 // Secrets go first: one that is cut in two is no longer found.
 const redactedStart = (text: string, length: number): string => redact(text).slice(0, length)
 
-// Control characters, invisible ones such as those that turn the writing direction, and line ends.
-const UNPRINTABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
-
 // Makes any message safe for a log: one line, without secrets, and with control characters written out.
-export const logSafe = (text: string): string =>
-  redact(text).replace(UNPRINTABLE, (character) => `\\u{${character.codePointAt(0)?.toString(16)}}`)
+export const logSafe = (text: string): string => safeText(redact(text))
 
 // Quotes the lines of one stream, each without secrets and cut short. null for a line with nothing to log.
 export const createQuoter = (): ((line: string) => string | null) => {
