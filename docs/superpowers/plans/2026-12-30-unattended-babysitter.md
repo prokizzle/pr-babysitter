@@ -855,21 +855,35 @@ What each `change` or `refactor` output leads to:
 
 ## Stage C: ready to leave alone
 
-### Task 18: Questions, service and doctor commands
+### Task 18: Questions and answers
 
 **Files:**
-- Create: `src/cli/{questions,answer,install,uninstall,doctor}.ts`, `src/service/launchd.ts`, `src/daemon/doctor.ts`
-- Test: `tests/cli/{questions,doctor}.test.ts`, `tests/service/launchd.test.ts`
+- Create: `src/cli/{questions,answer}.ts`
+- Test: `tests/cli/questions.test.ts`, a scenario per kind of answer
 
 **Interfaces:**
-- Produces: `questions`; `answer <id> [--approve | --reject | --instead <text>] [--always <mode>]`, which asks for what is missing when run in a terminal. Without a terminal, `--always` with no mode is an error; `install`, `uninstall`, `doctor`. `plist(o: { node: string; script: string; path: string; logDir: string }): string`, label `dev.babysit.daemon`.
+- Produces: `questions`; `answer <id> [--approve | --reject | --instead <text>] [--always <mode>]`, which asks for what is missing when run in a terminal. Without a terminal, `--always` with no mode is an error.
 
 - [ ] **Step 1: Question tests.** Each question shows the repo, PR, link, what is asked, the proposal and, for prepared code, the diff's file list and worktree path. `--approve` alone is enough to answer. On an otherwise unchanged PR it pushes the prepared code. An answer to a closed question says why it closed.
-- [ ] **Step 2: Service tests.** The plist has `RunAtLoad`, `KeepAlive` on failure only, absolute paths to Node and the script, and a `PATH` on which `gh`, `git`, `claude` and `codex` were found at install time. It contains no secret. `install` twice updates it. `uninstall` keeps config and history and says where they are.
-- [ ] **Step 3: Doctor tests.** One line per check, with a fix for each failure: Node version, `git`, `gh` login, each agent's login, plugin versions, config, repo-file values that were ignored, config tables for repos that are not watched, each clone's path, the service, the last check per repo, and the Task 2 result for each agent's sandbox. It exits 1 if anything fails. `add` prints the sandbox limits too.
-- [ ] **Step 4: Logs.** JSON lines, redacted, rotated at 10 MB, five files kept.
-- [ ] **Step 5: Run, see FAIL, implement, run again.** Expected: PASS. Then install on this Mac **after asking the owner**, log out and in, and confirm that `babysit status` answers.
-- [ ] **Step 6: Commit** `feat: add question, service and doctor commands`
+- [ ] **Step 2: What an answer does.** The daemon journals the answer and any held work that it drops in one transaction, stores the rule from `ruleFrom` through `addRule`, and wakes the PR. The text of `--instead` is searched with `outgoingProblems` before it is stored. The same answer sent twice counts once.
+- [ ] **Step 3: Run, see FAIL, implement, run again.** Expected: PASS.
+- [ ] **Step 4: Commit** `feat: add question and answer commands`
+
+### Task 18b: Service, doctor and logs
+
+**Files:**
+- Create: `src/cli/{install,uninstall,doctor}.ts`, `src/service/launchd.ts`, `src/daemon/doctor.ts`
+- Test: `tests/cli/doctor.test.ts`, `tests/service/launchd.test.ts`
+
+**Interfaces:**
+- Produces: `install`, `uninstall`, `doctor`. `plist(o: { node: string; script: string; path: string; logDir: string }): string`, label `dev.babysit.daemon`.
+
+- [ ] **Step 1: Service tests.** The plist has `RunAtLoad`, `KeepAlive` on failure only, absolute paths to Node and the script, and a `PATH` on which `gh`, `git`, `claude` and `codex` were found at install time. It contains no secret. `install` twice updates it. `uninstall` keeps config and history and says where they are.
+- [ ] **Step 2: Doctor tests.** One line per check, with a fix for each failure: Node version, `git`, `gh` login, each agent's login, plugin versions, config, repo-file values that were ignored, config tables for repos that are not watched, each clone's path, the service, the last check per repo, and the Task 2 result for each agent's sandbox. It exits 1 if anything fails. `add` prints the sandbox limits too.
+- [ ] **Step 3: Logs.** JSON lines, redacted, rotated at 10 MB, five files kept.
+- [ ] **Step 4: Run, see FAIL, implement, run again.** Expected: PASS.
+- [ ] **Step 5: Commit** `feat: add service and doctor commands`
+- [ ] **Step 6: On this Mac, only after the owner agrees.** Install, log out and in, and confirm that `babysit status` answers. Look at one real notification with a long summary.
 
 ### Task 19: Documentation and the watch-only trial
 
