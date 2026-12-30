@@ -41,6 +41,11 @@ const redBranches = (events: readonly JournalEvent[]): readonly string[] => {
   return [...latest.values()].filter((e) => e.type === 'default_branch.red').map((e) => `${e.repo}: ${oneLine(e.reason)}`)
 }
 
+// The repos and PRs that nobody could read since the program began. A PR counts only if its repo was read.
+export const neverRead = (repos: readonly RepoStatus[]): readonly string[] =>
+  repos.flatMap(({ repo, neverRead: isWhole, prs }) =>
+    isWhole ? [repo] : prs.filter((p) => p.neverRead).map(({ pr }) => nameOf({ repo, pr })))
+
 const spending = ({ usd, estimated }: StatusView['today']): readonly string[] => {
   if (usd === 0) return []
   return [estimated ? `about $${usd.toFixed(2)} (an estimate)` : `$${usd.toFixed(2)}`]
@@ -65,7 +70,7 @@ export const summarize = (
     ['Waiting for a person', waiting.map((p) => p.text), '; '],
     ['The default branch fails', redBranches(events), '; '],
     ['Spent on agents', spending(today), ''],
-    ['Could not be read', repos.filter((r) => r.neverRead).map((r) => r.repo), ', '],
+    ['Could not be read', neverRead(repos), ', '],
   ]
   const lines = sections.filter(([, items]) => items.length > 0).map(([name, items, gap]) => `${name}: ${items.join(gap)}.`)
   if (lines.length === 0) return null

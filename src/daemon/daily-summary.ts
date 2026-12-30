@@ -2,7 +2,7 @@
 // one was, so a restart sends no second one.
 import { z } from 'zod'
 import type { JournalEvent } from '../core/history.js'
-import { localDay, summarize, summaryDue } from '../core/summary.js'
+import { localDay, neverRead, summarize, summaryDue } from '../core/summary.js'
 import type { Journal } from '../journal/journal.js'
 import type { Clock } from './clock.js'
 import type { ConfigStore } from './config-store.js'
@@ -71,10 +71,11 @@ const send = (deps: SummaryDeps, day: string): void => {
   else journal.append({ ...place, type: 'summary.ready', reason: summary.title, data: { ...summary, day } })
 }
 
-// A summary that is due, but waits for a repo that was never read.
-interface Waiting {
-  readonly day: string
-  readonly looks: number
+interface Progress {
+  // A summary that is due, but waits for a repo or PR that was never read.
+  readonly waiting: { readonly day: string; readonly looks: number } | null
+  // What an earlier summary waited for in vain. The next one does not.
+  readonly givenUp: readonly string[]
 }
 
 const dueDay = ({ journal, config, clock, zone }: SummaryDeps): string | null => {
@@ -83,22 +84,22 @@ const dueDay = ({ journal, config, clock, zone }: SummaryDeps): string | null =>
   return isDue ? localDay(now, zone) : null
 }
 
-// Gives what to wait for. null: nothing is due any more.
-const sendIfDue = async (deps: SummaryDeps, waiting: Waiting | null, signal: AbortSignal): Promise<Waiting | null> => {
+const sendIfDue = async (deps: SummaryDeps, { waiting, givenUp }: Progress, signal: AbortSignal): Promise<Progress> => {
   const { engine } = deps
   // The wait can go on past midnight, when nothing is due yet for the new day.
   const day = dueDay(deps) ?? waiting?.day
-  if (day === undefined) return null
+  if (day === undefined) return { waiting: null, givenUp }
   const looks = waiting?.day === day ? waiting.looks + 1 : 1
-  const mustWait = () => looks < MOST_LOOKS && engine.status().repos.some((r) => r.neverRead)
+  const unread = () => neverRead(engine.status().repos)
+  const mustWait = () => looks < MOST_LOOKS && unread().some((name) => !givenUp.includes(name))
   // The repo is tried again by its own loop. To ask for more checks here would make a short failure look like a long one.
-  if (looks > 1 && mustWait()) return { day, looks }
+  if (looks > 1 && mustWait()) return { waiting: { day, looks }, givenUp }
   // After a start or a sleep, nobody knows yet how the PRs are.
   await engine.checkNow()
-  if (signal.aborted) return null
-  if (mustWait()) return { day, looks }
+  if (signal.aborted) return { waiting: null, givenUp }
+  if (mustWait()) return { waiting: { day, looks }, givenUp }
   send(deps, day)
-  return null
+  return { waiting: null, givenUp: unread() }
 }
 
 export const startSummaries = (deps: SummaryDeps): Summaries => {
@@ -106,10 +107,10 @@ export const startSummaries = (deps: SummaryDeps): Summaries => {
   const stopping = new AbortController()
   const { signal } = stopping
   const run = async (): Promise<void> => {
-    let waiting: Waiting | null = null
+    let progress: Progress = { waiting: null, givenUp: [] }
     while (!signal.aborted) {
       try {
-        waiting = await sendIfDue(deps, waiting, signal)
+        progress = await sendIfDue(deps, progress, signal)
       } catch (error) {
         if (!signal.aborted) log(logSafe(`The daily summary failed, and is tried again: ${reasonOf(error)}`))
       }

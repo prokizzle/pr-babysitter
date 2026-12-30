@@ -26,7 +26,11 @@ const world = (settings = '') => {
     if (!owner.ok) throw new Error(owner.errors.join())
     return { owner: owner.value, rules: [], repos: [] }
   }
-  const config = { current, problem: () => problem }
+  let hear = () => {}
+  const config = {
+    current, problem: () => problem,
+    onChange: (f: () => void) => { hear = f; return () => { hear = () => {} } },
+  }
   const begin = (since = time.clock.now()): Notices =>
     startNotices({
       journal: log, config, clock: time.clock, zone: LA, startNotifier: fake.start,
@@ -37,7 +41,7 @@ const world = (settings = '') => {
     time, fake,
     journal: () => log,
     logged: () => logged,
-    configure: (next: string, broken: string | null = null) => { [text, problem] = [next, broken] },
+    configure: (next: string, broken: string | null = null) => { [text, problem] = [next, broken]; hear() },
     say: async (type: string, over: Partial<JournalEvent> = {}) => {
       log.append(event({ at: time.clock.now(), type, ...over }))
       await settle()
@@ -228,6 +232,36 @@ describe('a notifier that fails', () => {
     const stopped = w.stop()
     await w.time.pass(10_000)
     await stopped
+  })
+})
+
+describe('a notifier that is removed from the config', () => {
+  const hook = `${HOOK}events = ["pr.seen"]\n`
+  test('is stopped at once, and the others are not', async () => {
+    const w = world(`[[notify]]\nplugin = "macos"\n${hook}`)
+    await w.say('pr.seen')
+    await w.say('question.asked')
+    expect(w.fake.started()).toEqual(['command', 'macos'])
+    w.configure('[[notify]]\nplugin = "macos"\n')
+    expect(w.fake.stopped()).toEqual(['command'])
+    await w.stop()
+    expect(w.fake.stopped()).toEqual(['command', 'macos'])
+  })
+  test('while it sends a notice, or waits to try again, does not come back for it', async () => {
+    const w = world(hook)
+    w.fake.beforeShown(() => new Promise(() => {}))
+    await w.say('pr.seen')
+    w.configure('')
+    await settle()
+    expect(w.journal().unfinished()).toEqual([])
+    w.configure(hook)
+    w.fake.beforeShown(() => { throw new PluginError('down', 'it is down') })
+    await w.say('pr.seen')
+    w.configure('')
+    await w.time.pass(60 * MINUTE)
+    expect(w.fake.started()).toEqual(['command', 'command'])
+    expect(w.fake.stopped()).toEqual(['command', 'command'])
+    expect(w.journal().unfinished()).toEqual([])
   })
 })
 

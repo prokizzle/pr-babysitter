@@ -152,6 +152,29 @@ describe('a table for a repo that is not watched', () => {
   })
 })
 
+describe('an event of a notifier that does not exist', () => {
+  const hook = (events: string) => `[[notify]]\nplugin = "command"\ncommand = ["x"]\nevents = ${events}\n`
+  test('is told once, by its name, and the config stays valid', async () => {
+    write('repos', REPOS('a/app'))
+    write('config', hook('["pr.merged", "pr.megred", "merge.failed", "would.merge", "notice"]') + hook('["pr.megred"]'))
+    const store = open()
+    expect(store.problem()).toBeNull()
+    write('rules', '# nothing\n')
+    await edited()
+    expect(events('config.unknown_event')).toMatchObject([
+      { reason: expect.stringContaining('pr.megred'), data: { name: 'pr.megred' } }, { data: { name: 'notice' } },
+    ])
+  })
+  test('is told when an edit brings it', async () => {
+    write('config', hook('["pr.merged"]'))
+    open()
+    expect(events('config.unknown_event')).toEqual([])
+    write('config', hook('["pr.merge"]'))
+    await edited()
+    expect(events('config.unknown_event')).toMatchObject([{ data: { name: 'pr.merge' } }])
+  })
+})
+
 describe('saveRepos', () => {
   test('survives a restart, tells the listeners, and leaves no other file', () => {
     const store = open()

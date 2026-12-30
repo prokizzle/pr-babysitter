@@ -43,7 +43,7 @@ const world = (at: string, firstCheck = async () => {}) => {
 const statusOf = (neverRead: boolean): StatusView => ({
   repos: [{
     repo: 'a/app', mode: 'act', paused: false, quietSince: null, problem: null, neverRead, working: 0, needYou: 0,
-    prs: neverRead ? [] : [{ pr: 7, title: 't', line: 'waits for a review', stuck: 'person' }],
+    prs: neverRead ? [] : [{ pr: 7, title: 't', line: 'waits for a review', stuck: 'person', neverRead: false }],
   }],
   today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false },
 })
@@ -72,6 +72,41 @@ describe('while a repo was never read', () => {
     await w.time.pass(10 * MINUTE)
     expect(w.sent()).toMatchObject([{ data: { body: 'Could not be read: a/app.' } }])
     expect(w.checks()).toBe(2)
+  })
+  test('the summary waits for it only once since the start, and names it each day', async () => {
+    const w = world('2026-12-30T17:00Z')
+    w.setStatus(statusOf(true))
+    await w.time.pass(62 * MINUTE)
+    expect(w.sent()).toHaveLength(1)
+    await w.time.pass(23 * HOUR)
+    expect(w.sent()).toMatchObject([{}, { data: { day: '2026-12-31', body: 'Could not be read: a/app.' } }])
+    expect(w.sent()[1]?.at).toBeLessThan(Date.parse('2026-12-31T17:03Z'))
+    await w.restart()
+    await w.time.pass(25 * HOUR)
+    expect(w.sent()).toHaveLength(3)
+    expect(w.sent()[2]?.at).toBeGreaterThan(Date.parse('2027-01-01T17:55Z'))
+  })
+  test('the summary still waits for another one that was added later', async () => {
+    const w = world('2026-12-30T17:00Z')
+    w.setStatus(statusOf(true))
+    await w.time.pass(62 * MINUTE)
+    const [old] = statusOf(true).repos
+    if (old === undefined) throw new Error('no repo')
+    w.setStatus({ ...statusOf(true), repos: [old, { ...old, repo: 'b/new' }] })
+    await w.time.pass(23 * HOUR + 30 * MINUTE)
+    expect(w.sent()).toHaveLength(1)
+    await w.time.pass(HOUR)
+    expect(w.sent()[1]).toMatchObject({ data: { body: 'Could not be read: a/app, b/new.' } })
+  })
+  test('the summary waits for a PR that was never read too, and then names it', async () => {
+    const w = world('2026-12-30T17:00Z')
+    const status = statusOf(false)
+    const line = { pr: 8, title: 't', line: 'could not be read', stuck: null, neverRead: true }
+    w.setStatus({ ...status, repos: status.repos.map((r) => ({ ...r, prs: [...r.prs, line] })) })
+    await w.time.pass(50 * MINUTE)
+    expect(w.sent()).toEqual([])
+    await w.time.pass(15 * MINUTE)
+    expect(w.sent()).toMatchObject([{ data: { body: 'Waiting for a person: a/app#7: waits for a review.\nCould not be read: a/app#8.' } }])
   })
   test('the summary that waits past midnight is still sent, for the day on which it was due', async () => {
     const w = world('2026-12-31T07:50Z')

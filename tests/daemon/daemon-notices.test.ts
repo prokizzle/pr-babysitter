@@ -149,6 +149,29 @@ describe('a program that starts while the forge is down', () => {
     expect(summaries(w)).toHaveLength(1)
     await running.stop()
   })
+  test('waits for a PR whose facts alone cannot be read, and then has it', async () => {
+    const w = aWorld('[summary]\nat = "00:00"\n')
+    w.fake.addPr(APP, { number: 7, requested })
+    w.fake.addPr(APP, { number: 8, requested })
+    let isDown = true
+    w.fake.beforeCall((call) => { if (isDown && call.method === 'facts' && call.pr === 8) throw new Error('odd') })
+    const engine = await w.start()
+    const { journal, config, time: { clock } } = w
+    const running = startSummaries({ journal, config, engine, clock, zone: LA, log: () => {} })
+    const unread = () => engine.status().repos[0]?.prs.map((p) => p.neverRead)
+    await w.time.pass(10 * MINUTE)
+    expect(unread()).toEqual([false, true])
+    expect(summaries(w)).toEqual([])
+    isDown = false
+    await w.time.pass(30 * MINUTE)
+    expect(summaries(w)).toEqual([expect.stringMatching(/a\/app#7: .*a\/app#8: /)])
+    // It was read once, so a later failure is no reason to wait.
+    isDown = true
+    engine.wake(APP, 'all')
+    await w.time.pass(MINUTE)
+    expect(unread()).toEqual([false, false])
+    await running.stop()
+  })
   test('does not wait for a repo that is paused, or whose clone is gone', async () => {
     const { w, engine, running } = await startedWhileDown('overview')
     w.config.saveRepos([w.watched(APP, { paused: true })])

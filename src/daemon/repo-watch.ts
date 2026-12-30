@@ -40,6 +40,8 @@ export class RepoWatch {
   readonly #file: RepoFile
   #prs: readonly PrSummary[] = []
   #views: ReadonlyMap<number, View> = new Map()
+  // The PRs that were read since the program began.
+  #read: ReadonlySet<number> = new Set()
   #forgotten: ReadonlySet<number> = new Set()
   // Settings, rules and the program itself can have changed while it was not running.
   #mustForgetAll = true
@@ -122,7 +124,8 @@ export class RepoWatch {
       // Stage B: the PRs with a running job.
       working: 0,
       needYou: views.filter(({ view }) => view.needsOwner).length,
-      prs: views.map(({ p, view }) => ({ pr: p.number, title: p.title, line: view.line, stuck: view.stuck })),
+      prs: views.map(({ p: { number: pr, title }, view: { line, stuck } }) =>
+        ({ pr, title, line, stuck, neverRead: !paused && !this.#read.has(pr) })),
     }
   }
 
@@ -207,6 +210,7 @@ export class RepoWatch {
     this.#prs = sorted
     const open = new Set(sorted.map((p) => p.number))
     this.#views = new Map([...this.#views].filter(([pr]) => open.has(pr)))
+    this.#read = new Set([...this.#read].filter((pr) => open.has(pr)))
   }
 
   #noteHealth(health: Overview['health']): void {
@@ -298,11 +302,15 @@ export class RepoWatch {
   async #guarded(pr: number, signal: AbortSignal, pass: () => Promise<View | null>): Promise<void> {
     if (signal.aborted || this.#watched().paused) return
     try {
-      this.#show(pr, await pass())
+      const view = await pass()
+      if (view !== null) this.#read = new Set([...this.#read, pr])
+      this.#show(pr, view)
     } catch (error) {
       const reason = reasonOf(error)
       this.forget([pr])
       if (error instanceof ForgeError) return this.#show(pr, lineOnly(`could not be read, and is tried again: ${reason}`))
+      // The summary has it as blocked.
+      this.#read = new Set([...this.#read, pr])
       this.#problems.report(`pr ${pr}`, pr, reason)
       this.#show(pr, lineOnly(`cannot be handled: ${reason}`, 'blocked'))
     }

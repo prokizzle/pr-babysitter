@@ -9,6 +9,8 @@ export interface PrLine {
   readonly line: string
   // What the daily summary lists. null: it moves, or it waits for something that comes by itself.
   readonly stuck: 'blocked' | 'person' | null
+  // Its facts could not be read since the program began, so `line` says too little.
+  readonly neverRead: boolean
 }
 
 export interface RepoStatus {

@@ -14,6 +14,7 @@ import {
   type Texts,
   type WatchedRepo,
 } from './config-files.js'
+import { isEventName } from './event-names.js'
 import { openProblems, PROBLEM_OVER } from './problems.js'
 
 export type { Config, WatchedRepo } from './config-files.js'
@@ -50,6 +51,11 @@ const nothing = (): Config => {
   if (!parsed.ok) throw new Error(parsed.errors.join('\n'))
   return parsed.value
 }
+
+// Those in a notifier's list that never come.
+const unknownEvents = (config: Config | undefined): readonly string[] => [
+  ...new Set((config?.owner.global.notify ?? []).flatMap(({ events }) => events ?? []).filter((name) => !isEventName(name))),
+]
 
 const isSame = (a: Texts, b: Texts): boolean => FILES.every((name) => a[name] === b[name])
 
@@ -152,10 +158,14 @@ class FileConfigStore implements OpenConfigStore {
 
   #use(good: Good): void {
     const before = this.#good?.config.owner.unwatched ?? []
+    const eventsBefore = unknownEvents(this.#good?.config)
     this.#good = good
     for (const name of good.config.owner.unwatched)
       if (!before.includes(name))
         this.#tell('config.unknown_repo', `config.toml has a table for ${name}, which is not watched, so it does nothing`, { name })
+    for (const name of unknownEvents(good.config))
+      if (!eventsBefore.includes(name))
+        this.#tell('config.unknown_event', `config.toml has a notifier for the event ${name}, which does not exist, so it never comes`, { name })
     for (const { hear } of this.#listeners) hear()
   }
 

@@ -20,10 +20,11 @@ const ID_LENGTH = 32
 const MOST_TRIES = 5
 // For the notices that are on their way when the program stops.
 const LAST_NOTICES_MS = 5000
+const GONE = 'its notifier is no longer in the config'
 
 export interface NoticesDeps {
   readonly journal: Journal
-  readonly config: Pick<ConfigStore, 'current' | 'problem'>
+  readonly config: Pick<ConfigStore, 'current' | 'problem' | 'onChange'>
   readonly clock: Clock
   readonly log: Log
   readonly zone: string
@@ -44,15 +45,17 @@ const stored = z.object({
 class RunningNotices implements Notices {
   readonly #deps: NoticesDeps
   readonly #stopping = new AbortController()
-  readonly #unsubscribe: () => void
+  readonly #unsubscribe: readonly (() => void)[]
   // By notifier. In each one, a notice waits for the one before it.
   #lanes: ReadonlyMap<string, Promise<void>> = new Map()
   #handles: ReadonlyMap<string, PluginHandle> = new Map()
+  // Of the notifiers that are no longer in the config.
+  #ending: readonly Promise<void>[] = []
 
   constructor(deps: NoticesDeps, since: number) {
     this.#deps = deps
-    const { journal } = deps
-    this.#unsubscribe = journal.onEvent((e) => this.#hear(e))
+    const { journal, config } = deps
+    this.#unsubscribe = [journal.onEvent((e) => this.#hear(e)), config.onChange(() => this.#safely(() => this.#endOld()))]
     this.#safely(() => {
       for (const e of journal.unfinished()) if (e.type === NOTICE) this.#enqueue(e)
       for (const e of journal.since(since)) if (e.type !== NOTICE) this.#hear(e)
@@ -60,13 +63,13 @@ class RunningNotices implements Notices {
   }
 
   async stop(): Promise<void> {
-    this.#unsubscribe()
+    for (const f of this.#unsubscribe) f()
     this.#stopping.abort()
     const lanes = Promise.all(this.#lanes.values())
     const patience = new AbortController()
     await Promise.race([lanes, this.#deps.clock.sleep(LAST_NOTICES_MS, patience.signal).catch(() => {})])
     patience.abort()
-    await Promise.all([...this.#handles.values()].map((h) => h.stop()))
+    await Promise.all([...this.#ending, ...[...this.#handles.values()].map((h) => h.stop())])
     await lanes
   }
 
@@ -124,7 +127,7 @@ class RunningNotices implements Notices {
     const target = this.#targets().find((t) => t.id === to)
     if (target === undefined) {
       // A config that is wrong may still have it.
-      if (config.problem() === null) journal.complete(id, { ok: false, detail: 'its notifier is no longer in the config' })
+      if (config.problem() === null) journal.complete(id, { ok: false, detail: GONE })
       return
     }
     const error = await this.#send(target, notice)
@@ -151,15 +154,21 @@ class RunningNotices implements Notices {
     }
   }
 
+  #endOld(): void {
+    const ids = this.#targets().map((t) => t.id)
+    const old = [...this.#handles].filter(([id]) => !ids.includes(id))
+    this.#handles = new Map([...this.#handles].filter(([id]) => ids.includes(id)))
+    this.#ending = [...this.#ending, ...old.map(([, handle]) => handle.stop())]
+  }
+
   // A notifier starts with its first notice, and ends when it is no longer in the config.
   #handleOf(target: NotifierTarget): PluginHandle {
     const found = this.#handles.get(target.id)
     if (found !== undefined) return found
-    const ids = this.#targets().map((t) => t.id)
-    const old = [...this.#handles].filter(([id]) => !ids.includes(id))
-    for (const [, handle] of old) void handle.stop()
+    // It can have been removed while this notice waited to be tried again.
+    if (!this.#targets().some((t) => t.id === target.id)) throw new Error(GONE)
     const handle = this.#deps.startNotifier(target, this.#deps.log)
-    this.#handles = new Map([...this.#handles].filter(([id]) => ids.includes(id)).concat([[target.id, handle]]))
+    this.#handles = new Map([...this.#handles, [target.id, handle]])
     return handle
   }
 }
