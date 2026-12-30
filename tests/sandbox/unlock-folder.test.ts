@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, linkSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, expect, test } from 'vitest'
@@ -13,8 +13,9 @@ const forbid = (path: string, what: string) => run('/bin/chmod', '+a', `everyone
 let locked: readonly string[] = []
 afterEach(() => {
   for (const folder of locked.filter((f) => existsSync(f))) {
-    run('/usr/bin/chflags', 'nouchg', folder)
-    run('/bin/chmod', '-N', folder)
+    // A rule can stop the first of the three, and the mark the second.
+    for (const [program, what] of [['/usr/bin/chflags', 'nouchg'], ['/bin/chmod', '-N'], ['/usr/bin/chflags', 'nouchg']] as const)
+      spawnSync(program, [what, folder])
     chmodSync(folder, 0o700)
     if (existsSync(join(folder, 'file'))) run('/usr/bin/chflags', 'nouchg', join(folder, 'file'))
   }
@@ -27,6 +28,10 @@ const LOCKS: readonly (readonly [string, (folder: string) => void])[] = [
   ['cannot be changed', chflags],
   ['has a file that cannot be changed', (f) => chflags(join(f, 'file'))],
   ['has a rule against reading it', (f) => forbid(f, 'list,search')],
+  ['has a rule against going into it', (f) => forbid(f, 'search')],
+  ['has that rule and a file that cannot be changed', (f) => { chflags(join(f, 'file')); forbid(f, 'search') }],
+  ['has a rule against reading what it is', (f) => forbid(f, 'readattr,readextattr,readsecurity')],
+  ['has a file with a rule against reading what it is', (f) => forbid(join(f, 'file'), 'readattr,readextattr,readsecurity')],
   ['has a rule against deleting in it', (f) => forbid(f, 'delete_child')],
   ['has all of it', (f) => { forbid(f, 'list,delete_child,delete'); chmodSync(f, 0); chflags(f) }],
 ]

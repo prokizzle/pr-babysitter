@@ -136,7 +136,10 @@ describe('thresholds', () => {
     ['pyproject.toml', '"coverage[toml]>=7.9,<8",', '"coverage[toml]>=7.10,<8",'],
     ['pyproject.toml', '"pytest-cov == 5.0",', '"pytest-cov == 4.1",'],
     ['pyproject.toml', 'coverage = { extras = ["toml"], version = "7.9" }', 'coverage = { extras = ["toml"], version = "7.10" }'],
+    ['pyproject.toml', 'dev = ["pytest", "coverage>=7.9; python_version<\'4\'"]', 'dev = ["pytest", "coverage>=7.10; python_version<\'4\'"]'],
     ['setup.cfg', '    coverage>=7.9', '    coverage>=7.10'],
+    ['setup.cfg', '    coverage >= 7.9 ; python_version < "4"', '    coverage >= 7.10 ; python_version < "4"'],
+    ['build.gradle', 'coverageVersion = "0.9"', 'coverageVersion = "0.10"'],
     ['build.gradle', 'id "org.x.coverage" version "2.1"', 'id "org.x.coverage" version "2.0"'],
     ['build.gradle.kts', 'classpath("org.x:coverage-tool:2.1")', 'classpath("org.x:coverage-tool:2.0")'],
   ])('a new version of a coverage package in %s is no threshold: %s', (path, before, now) => {
@@ -153,6 +156,27 @@ describe('thresholds', () => {
     ['Makefile', '  test $(coverage) -ge 90', '  test $(coverage) -ge 80'],
     [CI, "          min_coverage: '90'", "          min_coverage: '80'"],
     [CI, "          coverage: '90'", "          coverage: '80'"],
+    // A comparison can look like the version that a package has to have.
+    [CI, '      run: check "coverage >= 90"', '      run: check "coverage >= 50"'],
+    [CI, "      condition: 'coverage<90'", "      condition: 'coverage<50'"],
+    ['scripts/check.sh', 'coverage >= 90', 'coverage >= 50'],
+    ['scripts/check.sh', 'coverage >= 7.5', 'coverage >= 5.5'],
+    ['Makefile', '\tawk "coverage < 90"', '\tawk "coverage < 50"'],
+    ['Makefile', "COVERAGE = '7.5'", "COVERAGE = '5.5'"],
+    ['package.json', `"check": "awk 'coverage < 90'"`, `"check": "awk 'coverage < 50'"`],
+    ['package.json', `"check": "awk 'coverage < 7.5'"`, `"check": "awk 'coverage < 5.5'"`],
+    ['package.json', '"coverage": "90"', '"coverage": "50"'],
+    ['package.json', '"coverage": "9"', '"coverage": "5"'],
+    ['package.json', '"coverageMinimum": "90"', '"coverageMinimum": "50"'],
+    ['package.json', '"coverageMin": "7.5"', '"coverageMin": "5.5"'],
+    ['pyproject.toml', 'check = "coverage >= 7.5"', 'check = "coverage >= 5.5"'],
+    ['pyproject.toml', 'check = ["test", "coverage >= 90"]', 'check = ["test", "coverage >= 50"]'],
+    ['pyproject.toml', 'coverage = 7.5', 'coverage = 5.5'],
+    ['build.gradle', 'coverageMinimum = "0.90"', 'coverageMinimum = "0.50"'],
+    ['build.gradle', 'requiredCoverage = "90"', 'requiredCoverage = "50"'],
+    ['build.gradle', 'requiredCoverage = "7.5"', 'requiredCoverage = "5.5"'],
+    ['build.gradle', 'rule "org.x:minimum-coverage:90"', 'rule "org.x:minimum-coverage:50"'],
+    ['build.gradle', 'coverageGoal = "1.0"', 'coverageGoal = "0.9"'],
   ])('a threshold in %s is still one: %s', (path, before, now) =>
     expect(kinds(path, `-${before}`, `+${now}`)).toEqual(['lowered threshold']))
   test('for codecov, the threshold is the drop that is allowed', () => {
@@ -203,6 +227,18 @@ describe('coverage and lint', () => {
     ['in a manifest', 'pyproject.toml', [' [tool.coverage.run]', '-include = ["src/a.py"]', '+omit = ["src/a.py"]']],
   ])('an entry that moves from include to exclude is found: %s', (_, path, lines) =>
     expect(kinds(path, ...lines)).toEqual(['coverage exclusion']))
+  // A diff shows three lines around a change, so the name of a longer list is not in it.
+  test.each<[string, string, readonly string[], readonly string[]]>([
+    ['vitest.config.ts', 'a list over more lines', ["     'src/0.ts',", "-    'src/a.ts',", "     'src/b.ts',", '   ],'], ['   exclude: [', "+    'src/a.ts',", '   ],']],
+    ['codecov.yml', 'YAML', ['   - src/0', '-  - src/a', '   - src/b'], [' ignore:', '+  - src/a']],
+  ])('an entry that moves to exclude from a list whose name is not shown is found, in %s: %s', (path, _, from, to) => {
+    expect(kinds(path, ...from, ...to)).toEqual(['coverage exclusion'])
+    expect(find(path, `${hunk(...from)}\n${hunk(...to)}`).map((f) => f.kind)).toEqual(['coverage exclusion'])
+  })
+  test('an entry that moves between two lists whose names are not shown is found', () =>
+    expect(find('vitest.config.ts', `${hunk("     'x',", "-    'a',")}\n${hunk("     'y',", "+    'a',")}`).map((f) => f.kind)).toEqual(['coverage exclusion']))
+  test('an entry that moves within one part of a list whose name is not shown is not found', () =>
+    expect(kinds('vitest.config.ts', "-    'a',", "     'b',", "+    'a',")).toEqual([]))
   test('an entry that moves from exclude to include, or within a list, is not found', () => {
     expect(kinds('vitest.config.ts', '   exclude: [', "-    'a',", '   ],', '   include: [', "+    'a',", '   ],')).toEqual([])
     expect(kinds('vitest.config.ts', '   exclude: [', "-    'a',", ' ', "     'b',", ' ', "+    'a',", '   ],')).toEqual([])

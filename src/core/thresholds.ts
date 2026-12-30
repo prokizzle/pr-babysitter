@@ -12,27 +12,53 @@ const ALLOWED_DROP = 'threshold'
 const NUMBER = /(?<![\w.^~@-])\d+(?:\.\d+)?(?!\w|\.\d)/g
 const LONGEST_NAME = 100
 
-// The versions of packages, whose names often have "coverage" in them. What `name` says decides: `fail_under` and
-// `"lines"` are never packages.
+// The versions of packages, whose names often have "coverage" in them. A threshold that is taken for one is never
+// found, so only what is surely a version counts.
 const NAME = String.raw`(?<name>[\w@/.-]{1,100})`
-const SIGNS = String.raw`(?:[<>=!~]=|[<>^~])`
-const RANGE = String.raw`(?:${SIGNS}?\s*v?\d[\w.*-]{0,50}[\s,|]*){1,9}`
-// `coverage[toml]>=7,<8`, in quotes or on a line of its own.
-const REQUIREMENT = new RegExp(String.raw`(?:["']|^\s*(?:-\s+)?)${NAME}(?:\[[^\]]{0,100}\])?\s*(?:[<>=!~]=|[<>])\s*${RANGE}`, 'g')
-const IN_MANIFEST: readonly RegExp[] = [
-  // `"coverage": "^7"` and `version "1.2"`. A threshold is seldom in quotes.
-  new RegExp(String.raw`${NAME}["']?(?:\s*[:=]\s*|(?<=\bversion)\s+)(?<quote>["'])\s*${RANGE}\k<quote>`, 'g'),
-  // `org.example:coverage-tool:1.2`
-  new RegExp(String.raw`["'][\w.-]{1,100}:${NAME}:\d[\w.-]{0,50}["']`, 'g'),
+const REQUIREMENT = String.raw`${NAME}(?:\[[^\]]{0,100}\])?\s*(?<range>(?:[<>=!~]=|[<>])[^"';#]{1,100})`
+const VERSIONS: readonly RegExp[] = [
+  // `coverage[toml]>=7,<8`, as an entry of a list or on a line of its own, with nothing else but the condition that can
+  // come after a `;`. In a longer text it can be a comparison that a command makes.
+  new RegExp(String.raw`(?<=(?:^|[[,])\s{0,40})(?<quote>["'])${REQUIREMENT}(?:;(?:(?!\k<quote>).){0,300})?\k<quote>(?=\s*(?:[\],#]|$))`, 'g'),
+  new RegExp(String.raw`^\s*${REQUIREMENT}(?:[;#].*)?$`, 'g'),
+  // `"coverage": "^7"` and `version "1.2"`
+  new RegExp(String.raw`${NAME}["']?(?:\s*[:=]\s*|(?<=\bversion)\s+)(?<quote>["'])(?<range>[^"']{1,100})\k<quote>`, 'g'),
 ]
-const SAYS_LIMIT = /thresh|under|(?:^|[-_.])min|statements|branches|functions|lines/i
+// `org.example:coverage-tool:1.2`
+const COORDINATES = new RegExp(String.raw`["'][\w-]{1,50}(?:\.[\w-]{1,50}){1,9}:${NAME}:\d[\w.-]{0,50}["']`, 'g')
+const SAYS_LIMIT = /thresh|under|minimum|required|(?:^|[-_.])min|statements|branches|functions|lines/i
+// As in `coverageMin`.
+const ENDS_IN_MIN = /[a-z]Min(?![a-z])/
+const SAYS_VERSION = /version$/i
+const PART = /^([<>=!~]=|[<>^~])?v?(\d[\w.*-]*)$/
 
-const withoutVersions = (line: string, isManifest: boolean): string =>
-  [REQUIREMENT, ...(isManifest ? IN_MANIFEST : [])].reduce(
-    (text, pattern) => text.replace(pattern, (found, name: string) => (SAYS_LIMIT.test(name) ? found : ' ')), line)
+const isLimit = (name: string): boolean => SAYS_LIMIT.test(name) || ENDS_IN_MIN.test(name)
 
-const numbersIn = (line: string, isManifest: boolean) => {
-  const text = withoutVersions(line, isManifest)
+// A limit is a whole number, a fraction up to 1 or a coverage in percent, which is seldom below 20. So `7.9`, `>=7`
+// and `1.2.3` are versions, and `90`, `>= 90` and `0.9` need not be.
+const LOWEST_PERCENT = 20
+const isSurelyVersion = (part: string): boolean => {
+  const [, sign, version] = PART.exec(part) ?? []
+  if (version === undefined) return false
+  const n = Number(version)
+  return Number.isNaN(n) || (n > 1 && n < LOWEST_PERCENT && (sign !== undefined || version.includes('.')))
+}
+
+const isRange = (name: string, range: string): boolean => {
+  const parts = range.replace(/([<>=!~^])\s+/g, '$1').split(/[\s,|]+/).filter((p) => p !== '')
+  return parts.every((p) => (SAYS_VERSION.test(name) ? PART.test(p) : isSurelyVersion(p)))
+}
+
+const withoutVersions = (line: string): string => {
+  const rest = line.replace(COORDINATES, (found, name: string) => (isLimit(name) ? found : ' '))
+  return VERSIONS.reduce((text, pattern) => text.replace(pattern, (found, ...args) => {
+    const { name, range } = args.at(-1) as { readonly name: string; readonly range: string }
+    return !isLimit(name) && isRange(name, range) ? ' ' : found
+  }), rest)
+}
+
+const numbersIn = (line: string, hasPackages: boolean) => {
+  const text = hasPackages ? withoutVersions(line) : line
   return [...text.matchAll(NUMBER)].map(({ index, 0: n }) => {
     const before = text.slice(Math.max(0, index - LONGEST_NAME), index).toLowerCase()
     // The last word before it.
@@ -57,7 +83,7 @@ export const easierThresholds = (hunks: readonly Hunk[], role: FileRole): readon
     Map.groupBy(
       lines
         .filter((l) => NAMES_LIMIT.test(l) || (isConfig && COVERAGE_KEY.test(l)) || (role.coverageTargets && TARGET_KEY.test(l)))
-        .flatMap((l) => numbersIn(l, role.manifest)),
+        .flatMap((l) => numbersIn(l, role.packages)),
       (l) => l.name,
     )
   const old = limits(hunks.flatMap((h) => h.removed))

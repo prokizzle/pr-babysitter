@@ -25,6 +25,9 @@ const LINT_CONFIG =
 // They hold the settings of many tools, and the commands that CI runs.
 const MANIFEST = /(?:^|\/)(?:package\.json|pyproject\.toml|setup\.cfg|build\.gradle(?:\.kts)?|Makefile|justfile)$/
 
+// Of these, the ones that name packages with their versions.
+const PACKAGES = /(?:^|\/)(?:package\.json|pyproject\.toml|setup\.cfg|build\.gradle(?:\.kts)?)$/
+
 const IGNORE_LIST = /(?:^|\/)\.(?:eslint|stylelint)ignore$/
 
 const PROSE = /\.(?:md|mdx|markdown|rst|adoc)$/i
@@ -39,6 +42,8 @@ export interface FileRole {
   readonly coverageTargets: boolean
   readonly lintConfig: boolean
   readonly manifest: boolean
+  // A manifest that names packages with their versions.
+  readonly packages: boolean
   // Each line of it takes files away from a lint tool.
   readonly ignoreList: boolean
 }
@@ -54,6 +59,7 @@ export const roleOf = (path: string): FileRole | null =>
         coverageTargets: COVERAGE_TARGETS.test(path),
         lintConfig: LINT_CONFIG.test(path),
         manifest: MANIFEST.test(path),
+        packages: PACKAGES.test(path),
         ignoreList: IGNORE_LIST.test(path),
       }
 
