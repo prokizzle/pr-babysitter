@@ -1,6 +1,18 @@
 // Builders for the facts of one PR. The default PR is settled, green and has nothing open.
-import type { Actor, Comment, PrFacts, Read, Reading, Review, Thread } from '../../src/core/facts.js'
+import type {
+  Actor,
+  Comment,
+  PrFacts,
+  Read,
+  Reading,
+  RepoProfile,
+  Review,
+  Thread,
+} from '../../src/core/facts.js'
+import type { GateInput } from '../../src/core/merge-gate.js'
 import type { Known } from '../../src/core/people.js'
+import { parseOwnerConfig, resolveSettings } from '../../src/core/settings.js'
+import type { RepoSettings } from '../../src/core/settings-schema.js'
 
 export const MINUTE = 60_000
 export const NOW = Date.UTC(2026, 11, 30, 12)
@@ -102,5 +114,36 @@ export const aPr = (over: Partial<PrFacts> = {}): PrFacts => ({
   files: read([{ path: 'src/app.ts', status: 'modified', patch: '@@ -1 +1 @@\n-a\n+b' }]),
   supersededBy: null,
   dependencyUpdate: read(null),
+  ...over,
+})
+
+export const aProfile = (over: Partial<RepoProfile> = {}): RepoProfile => ({
+  viewer: 'owner',
+  methods: ['squash'],
+  reviewBots: [],
+  runsChecksOnPrs: true,
+  recentPrsHadChecks: true,
+  mergeQueue: false,
+  ...over,
+})
+
+// The built-in defaults, as an empty config gives them.
+export const someSettings = (over: Partial<RepoSettings> = {}): RepoSettings => {
+  const config = parseOwnerConfig('', [])
+  if (!config.ok) throw new Error(config.errors.join('\n'))
+  return { ...resolveSettings(config.value, [], null, 'a/app').settings, ...over }
+}
+
+export const aGateInput = (over: Partial<GateInput> = {}): GateInput => ({
+  facts: aPr(),
+  settings: someSettings(),
+  profile: aProfile(),
+  known: aKnown(),
+  headSeenAt: OPENED,
+  openHeads: new Map(),
+  irreversible: false,
+  allowedIrreversible: false,
+  allowedMajorUpdate: false,
+  now: NOW,
   ...over,
 })
