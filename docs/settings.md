@@ -81,7 +81,7 @@ These stop a PR in every mode, also with `"decide"`. Only your own `config.toml`
 
 | Key | Values | Default | What stops the PR |
 |---|---|---|---|
-| `human_hold` | `true` or `false` | `true` | A person asked to wait, in a comment or [on the PR itself](#requests-to-wait-on-the-pr-itself). A comment whose meaning is not clear counts as that |
+| `human_hold` | `true` or `false` | `true` | A person asked to wait, in a comment or [on the PR itself](#requests-to-wait-on-the-pr-itself). A comment whose meaning is not clear counts as that. With `false`, a request to wait in a review thread still stops the PR until somebody resolves the thread |
 | `human_changes_requested` | `true` or `false` | `true` | The latest review by a person requests changes. babysit makes them, but the reviewer has to clear the review |
 | `missing_credentials` | `true` or `false` | `true` | Work needs a login or secret that babysit does not have. You are asked. In this release, `false` changes nothing: you are asked all the same |
 | `irreversible_change` | `true` or `false` | `true` | The PR has a change that cannot be undone, such as a migration that deletes data. You are asked, last of all. A refusal lasts until the code of the PR changes, also if you turn this off later |
