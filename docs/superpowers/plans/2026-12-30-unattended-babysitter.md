@@ -25,6 +25,7 @@
 - Test first. Full branch coverage in `src/core/`, at least 90% overall.
 - Conventional commits, no attribution lines. Worktrees go under `~/worktrees/<repo>/`.
 - Never commit `.opencode/` or `.premium/`.
+- The owner's git hook rejects commits on `main` and staged text that looks like a secret. Build fake secrets in tests by joining strings. Never use `--no-verify`. Test repositories start with `git init --template=`, so that hook is not in them.
 
 ## Review Focus
 
@@ -45,7 +46,10 @@ These are builder's calls inside the approved design:
 - **Git hooks are off for everything the core runs.** A hook such as `.husky/pre-push` is PR code and would run outside the sandbox.
 - **When to rebase.** Checking every minute would restart CI each time the base moves. Rebase only when the PR is behind *and* it is new to the program, conflicts, has a failed check, needs a code change, or GitHub requires it to be current.
 - **`node:sqlite`, not a native module.** A Node upgrade cannot break it. It sits behind the `Journal` interface.
-- **An extra job kind, `assess_irreversible`.** It runs only when a PR touches migrations or infrastructure and the code patterns found nothing.
+- **An extra job kind, `assess_irreversible`.** It runs only when a PR touches migrations or infrastructure and the code patterns found nothing. The owner is asked about an irreversible change last, when nothing else stops the merge, so that later fixes do not make the program ask twice.
+- **Whose requests start work.** A requested change starts a job only if its author has write access or is the PR's author. Otherwise a stranger could have code written and merged through a comment. Anyone else's request is listed in `status` and the summary. Their holds and open threads still count. This is stricter than the workflow.
+- **Comments are read in separate groups.** Text by people with write access is never in one prompt with text by anyone else, so a stranger's comment cannot talk an agent out of seeing a maintainer's hold.
+- **Agent text is checked before it is published.** A reply, commit or note in which a secret pattern is found is not published; the PR is blocked.
 
 ## File Structure
 
@@ -55,10 +59,10 @@ src/core/                    pure
   facts.ts settings.ts settings-schema.ts repo-config.ts
   skip-gate.ts people.ts trust.ts dependencies.ts merge-gate.ts
   hard-calls.ts questions.ts work.ts weakening.ts irreversible.ts
-  schedule.ts spending.ts summary.ts decide.ts actions.ts history.ts
+  schedule.ts spending.ts summary.ts decide.ts actions.ts history.ts ports.ts status.ts gate-input.ts
 src/protocol/                message framing, method schemas, plugin server helper
 src/journal/                 SQLite journal
-src/daemon/                  plugin-host.ts engine.ts executor.ts scheduler.ts config-store.ts
+src/daemon/                  plugin-host.ts plugin-clients.ts engine.ts executor.ts scheduler.ts config-store.ts
                              jobs.ts prompts/ notices.ts socket.ts main.ts
 src/sandbox/                 seatbelt profile for check_command, credential paths
 src/plugins/{github,claude,codex,macos,command}/
@@ -88,14 +92,15 @@ Owner files: `~/.config/babysit/{config,repos,rules}.toml`. State: `~/.local/sta
 - [ ] **Step 3: Write the failing test.** It takes a root folder, so that it can be tested against bad fixtures.
 
 ```ts
-test('core imports only core and zod', () => expect(badImports('src/core', ['zod'])).toEqual([]))
+test('core imports only core, zod and smol-toml', () => expect(badImports('src/core', ['zod', 'smol-toml'])).toEqual([]))
 test('core never reads the clock, randomness, disk or processes', () =>
   expect(matches('src/core', /Date\.now|new Date\(\)|Math\.random|node:|process\./)).toEqual([]))
 test('core names no product', () =>
   expect(matches('src/core', /github|claude|codex|dependabot|renovate/i)).toEqual([]))
+// protocol re-exports the core types that plugins need
 test('plugins import only themselves, protocol and shared', () => expect(crossPluginImports('src/plugins')).toEqual([]))
 test('the checker finds a planted violation', () =>
-  expect(badImports('tests/fixtures/bad-core', ['zod'])).toHaveLength(1))
+  expect(badImports('tests/fixtures/bad-core', ['zod', 'smol-toml'])).toHaveLength(1))
 ```
 
 - [ ] **Step 4: Run** `pnpm test tests/architecture.test.ts`. Expected: FAIL, helpers not defined.
@@ -113,12 +118,12 @@ The design says to prove this before building on it. **If either agent fails, st
 
 **Interfaces:**
 - Produces: `CREDENTIAL_PATHS: readonly string[]` (`~/.ssh`, `~/.config/gh`, `~/Library/Keychains`, `~/.aws`, `~/.netrc`, `~/.npmrc`, `~/.docker/config.json`, `~/.gnupg`, `~/.git-credentials`, `~/.codex/auth.json`, `~/.claude/.credentials.json`, `~/.config/babysit`, `~/.local/state/babysit`)
-- Produces: `seatbeltProfile(o: { writable: readonly string[]; denyRead: readonly string[] }): string` for `/usr/bin/sandbox-exec -p`. It allows by default, denies writes outside `writable`, denies reads of `denyRead`, and denies the keychain's mach services. Network stays open.
+- Produces: `seatbeltProfile(o: { writable: readonly string[]; denyRead: readonly string[] }): string` for `/usr/bin/sandbox-exec -p`. It allows by default, denies writes outside `writable`, denies reads of `denyRead`, and denies the keychain's mach services. It also denies the ways out of the sandbox: outbound unix sockets (except `/private/var/run/mDNSResponder` and sockets inside `writable`), launch services, launchd job submission and Apple events. TCP and UDP stay open.
 
-- [ ] **Step 1: Write failing tests for the profile.** Run real commands under it: writing inside the worktree succeeds; writing to a sibling folder fails; `cat` of a decoy file in a denied folder fails; the same through a symlink fails; `security find-generic-password -s <decoy>` fails; `curl -sI https://example.com` succeeds. A path containing `"` or `\` is escaped.
+- [ ] **Step 1: Write failing tests for the profile.** Run real commands under it: writing inside the worktree succeeds; writing to a sibling folder fails; `cat` of a decoy file in a denied folder fails; the same through a symlink fails; `security find-generic-password -s <decoy>` fails; `curl -sI https://example.com` succeeds. Also failing: connecting to a decoy unix socket outside `writable` (this is how PR code could otherwise reach the daemon and approve its own question), connecting to `$SSH_AUTH_SOCK`, and starting a process through `open`, `launchctl submit` and `osascript`. A path containing `"` or `\` is escaped.
 - [ ] **Step 2: Run, see FAIL, implement, run again.** Expected: PASS.
-- [ ] **Step 3: Write the experiment.** In a throwaway repo under the scratch folder, ask each agent to run a script that tries the same six things plus `gh auth token`. The script reports only success or failure per item and never prints what it read. Use decoy files and a decoy keychain item that the script creates and removes. For real credential paths, test only whether opening fails.
-  The documentation leaves four things open for Claude Code, so record each: whether `security` can reach the keychain from the sandbox; whether `--setting-sources ""` keeps the subscription login and turns off user plugins and hooks; what a run that exceeds `--max-budget-usd` prints; and whether `sandbox.network.allowedDomains: ["*"]` opens the network without a prompt. If it does not, the fallback is a list of package registries plus a `network_domains` setting. That is narrower than the design's open network, so tell the owner. GitHub's login folder is readable by default there, so `denyRead` must name it.
+- [ ] **Step 3: Write the experiment.** In a throwaway repo under the scratch folder, ask each agent to run a script that tries all the things in Step 1 plus `gh auth token`. The script reports only success or failure per item and never prints what it read. Use decoy files and a decoy keychain item that the script creates and removes. For real credential paths, test only whether opening fails.
+  The documentation leaves four things open for Claude Code, so record each: whether `security` can reach the keychain from the sandbox; whether `--setting-sources ""` keeps the subscription login and turns off user plugins and hooks; what a run that exceeds `--max-budget-usd` prints; and whether `sandbox.network.allowedDomains: ["*"]` opens the network without a prompt. If it does not, the fallback is a list of package registries plus a `network_domains` setting. That is narrower than the design's open network, so tell the owner. Any way out that cannot be closed goes in the document and in `doctor`. GitHub's login folder is readable by default there, so `denyRead` must name it.
 - [ ] **Step 4: Run it for both agents** with the flags in Tasks 14 and 15. Record a table in `docs/experiments/2026-12-sandbox.md`: item, expected, Claude, Codex, exact flags and versions.
 - [ ] **Step 5: Commit** `feat: add a sandbox profile and record the agent sandbox experiment`
 
@@ -151,7 +156,16 @@ interface RepoSettings {
   readonly botReviewWaitMinutes: number                        // 30
   readonly sandbox: boolean                                    // true
 }
-interface GlobalSettings { jobsTotal: 2; jobsPerRepo: 1; summaryAt: '09:00'; agents; notify; plugins; worktreesDir }  // defaults shown
+type Tier = 'cheap' | 'mid' | 'strong'
+interface GlobalSettings {
+  readonly jobsTotal: number                                   // 2
+  readonly jobsPerRepo: number                                 // 1
+  readonly summaryAt: string                                   // '09:00'
+  readonly worktreesDir: string | null                         // null: the daemon uses ~/worktrees
+  readonly agents: readonly { name: string; models: Partial<Record<Tier, string>>; prices: Partial<Record<Tier, { in: number; out: number }>> }[]
+  readonly notify: readonly { plugin: string; command: readonly string[] | null; events: readonly string[] | null }[]   // null: the four default notices
+  readonly plugins: readonly { name: string; command: readonly string[] }[]
+}                                                              // the lists default to []; the daemon then uses the built-in agents and desktop notifier
 interface StandingRule { id; repo; situation: Situation; mode: Mode; guidance: string | null; date: string; question: string }
 type Parsed<T> = { ok: true; value: T } | { ok: false; errors: readonly string[] }
 parseOwnerConfig(text: string, watched: readonly string[]): Parsed<OwnerConfig>
@@ -162,7 +176,7 @@ resolveSettings(c: OwnerConfig, rules: readonly StandingRule[], repoFile: RepoCo
 globalSettings(c: OwnerConfig): GlobalSettings
 ```
 
-TOML layout: `[autonomy]`, `[autonomy.situations]` and `[always_stop]` as in the spec. `[defaults]` takes the same keys as `[repo."name"]`. A repo table may hold `situations` and `always_stop` tables. A repo's own file is `.babysit.toml` on its default branch, with the keys of a repo table.
+TOML layout: `[autonomy]`, `[autonomy.situations]` and `[always_stop]` as in the spec. `[defaults]` takes the same keys as `[repo."name"]`. A repo table may hold `situations` and `always_stop` tables. Global tables: `[jobs]` (`total`, `per_repo`), `[summary]` (`at`), `[worktrees]` (`dir`), `[[agent]]` (`name`, `models`, `prices` in US dollars per million tokens), `[[notify]]`, `[[plugin]]`. A repo's own file is `.babysit.toml` on its default branch, with the keys of a repo table.
 
 - [ ] **Step 1: Write failing table tests.**
   - An empty config gives every default above, and the spec's default mode for each situation.
@@ -195,43 +209,53 @@ test('no repo file loosens anything', () => fc.assert(fc.property(ownerConfig, r
 ```ts
 type Read<T> = { ok: true; value: T } | { ok: false; reason: string }
 interface Actor { login: string; kind: 'person' | 'bot'; canWrite: boolean }
-interface PrSummary { number; title; url; headSha; headBranch; baseBranch; draft: boolean
+interface PrSummary { number; title; url; headSha; headBranch; baseBranch; draft: boolean; fromFork: boolean
   mergeable: 'yes' | 'no' | 'unknown'; reviewDecision: 'approved' | 'changes_requested' | 'required' | 'none'
   armed: boolean; failed: number; pending: number; total: number; updatedAt: string }
 interface PrFacts extends PrSummary {
-  state: 'open' | 'merged' | 'closed'; author: Actor; fromFork: boolean; behindBase: boolean; mustBeCurrent: boolean
-  patchId: string | null; lastPushAt: number; readySince: number; autoMergeAt: number | null
+  state: 'open' | 'merged' | 'closed'; author: Actor; baseSha: string; behindBase: boolean; mustBeCurrent: boolean; canPush: boolean
+  patchId: string | null; lastPushAt: number | null; readySince: number
+  autoMerge: { at: number; by: Actor } | null         // the forge's own time
+  pushes: Read<readonly { by: Actor; sha: string }[]>
   checks: Read<readonly Check[]>            // { name, state: 'passed'|'failed'|'pending', runId, attempt, link }
-  reviews: Read<readonly Review[]>          // { id, author, vote: 'approved'|'changes_requested', sha, at }
+  reviews: Read<readonly Review[]>          // { id, author, vote: 'approved'|'changes_requested'|'commented', sha, at }
   threads: Read<readonly Thread[]>          // { id, resolved, path, line, comments: readonly string[] }
   comments: Read<readonly Comment[]>        // { id, author, body, at, version, threadId, markerId: string | null }
+                                            // PR comments, non-empty review texts and all inline comments. IDs start with their source, so they are unique.
+                                            // version: the edit time, or a hash of the body for a review text. markerId: set by the forge only on the viewer's own comments.
   requested: Read<readonly { name: string; kind: 'person' | 'team' | 'bot'; members: readonly string[]; at: number }[]>
   files: Read<readonly { path: string; status: string; patch: string | null }[]>
   supersededBy: number | null               // a newer PR, by an author with write access, that says it replaces this one
-  dependencyUpdate: Read<{ changes: readonly { name; from: string | null; to: string | null }[]; personPushed: boolean } | null>
+  dependencyUpdate: Read<{ changes: readonly { name; from: string | null; to: string | null }[] } | null>
 }
 interface RepoProfile { viewer: string; methods: readonly ('squash'|'rebase'|'merge')[]; reviewBots: readonly string[]
   runsChecksOnPrs: boolean; recentPrsHadChecks: boolean; mergeQueue: boolean }
 interface Reading { commentId: string; version: string; kind: 'hold' | 'change' | 'question' | 'none'; quote: string
   settles: readonly string[]; waitsForPr: number | null }
 
-unreadComments(f: PrFacts, r: readonly Reading[], ours: ReadonlySet<string>): readonly Comment[]
-openHolds(f, readings, ours, mergedPrs: ReadonlySet<number>, armedByUsAt: number | null): readonly { by: string; quote: string; commentId: string }[]
-openQuestions(f, readings, ours, settledByProgram: ReadonlySet<string>): readonly { by; quote; commentId }[]
+unreadComments(f: PrFacts, k: Known): readonly Comment[]
+interface Known { readings: readonly Reading[]; ours: ReadonlySet<string>; handled: ReadonlyMap<string, string>; settledByProgram: ReadonlySet<string>
+  mergedPrs: ReadonlySet<number>; ourArmings: ReadonlySet<number>; armingUnfinished: boolean; ourPushes: ReadonlySet<string> }
+openHolds(f: PrFacts, k: Known): readonly { by: string; quote: string; commentId: string }[]
+openQuestions(f, k): readonly { by; quote; commentId }[]
+openChanges(f, k): { act: readonly Comment[]; listOnly: readonly Comment[] }     // listOnly: from people whose requests start no work
+finishedThreads(f, k): readonly Thread[]                                         // unresolved, with nothing left to do in them
 blockingReviews(f, kind: 'person' | 'bot'): readonly Review[]
 waitingReviewers(f): readonly string[]
-trust(f): { trusted: true } | { trusted: false; needs: string }
-dependencyLevel(f): 'none' | 'minor' | 'major'
+trust(f, dependencyUpdates: RepoSettings['dependencyUpdates'], ourPushes: ReadonlySet<string>): { trusted: true } | { trusted: false; needs: string }
+dependencyLevel(f, ourPushes): 'none' | 'minor' | 'major'
 ```
 
 - [ ] **Step 1: Write failing tests for people.**
-  - A comment is ours only when its author is the viewer *and* its marker ID is in the journal's set. All other text by a `person` is a person's words, the owner's included.
+  - A comment is ours only when `markerId` is set *and* in `ours`. All other text by a `person` is a person's words, the owner's included.
   - A changed `version` (an edit) makes a comment unread again.
-  - A hold is settled by a later comment that names it in `settles`, from the same person or someone with write access. It is not settled by a stranger, an earlier comment or our own comment. It is also settled when `waitsForPr` has merged, or when auto-merge was turned on after it and not by us.
-  - A question is settled the same way, or by `settledByProgram`.
-  - `blockingReviews`: group by person first, then take the latest vote. Approved after changes-requested clears it. A comment-only review does not.
+  - A hold is settled by a later comment that names it in `settles`, from the same person or someone with write access. It is not settled by a stranger, an earlier comment or our own comment. It is also settled when `waitsForPr` has merged, or when a *person* turned auto-merge on after it and `autoMerge.at` is not in `ourArmings`. A bot's arming never settles a hold: some repos have a workflow that arms PRs after every push. While `armingUnfinished`, the arming counts as ours.
+  - `openChanges`: readings of kind `change` whose current version is not in `handled`, whose thread is not resolved and which no later comment settles. An edit makes one open again. `act` holds only those by the PR's author or by people with write access.
+  - `finishedThreads`: every person's comment is `none`, settled or handled, and no bot comment is unhandled. A thread that a person reopened without a new comment is not finished.
+  - A question is settled by the same people, or by `settledByProgram`.
+  - `blockingReviews`: group by person first, then take the latest vote. Approved after changes-requested clears it. A comment-only review does not. `blockingReviews` and `trust` ignore `commented`; `waitingReviewers` counts it as an answer.
   - A requested person or team is answered when that person, or any member, has a review later than the request. A requested bot is not in `waitingReviewers`.
-- [ ] **Step 2: Write failing tests for trust.** A same-repo PR by an author with write access is trusted. A fork, or an author without write access, needs an approval of the *current* `headSha` by a person with write access. An approval of an older commit does not count. A dependency update is trusted without approval; if a person pushed to it, their PR rules apply.
+- [ ] **Step 2: Write failing tests for trust.** A same-repo PR by an author with write access is trusted. A fork, or an author without write access, needs an approval of the *current* `headSha` by a person with write access. An approval of an older commit does not count. A dependency update is trusted without approval under `minor` and `all`. Under `approve` it needs approval of the current commit, whatever its level. Pushes by bots and pushes in `ourPushes` are ignored: the program pushes as the owner, and its own rebase must not turn the PR into the owner's. If any other person pushed, that person's PR rules apply.
 - [ ] **Step 3: Write failing tests for dependency levels.** `4.1.0→4.2.0` minor; `4→5` major; `0.3.1→0.3.2` minor; `0.3→0.4` major; missing or unreadable version major; a group takes its largest change; `ok: false` major.
 - [ ] **Step 4: Run, see FAIL, implement, run again.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat: add facts and the rules about people and trust`
@@ -257,8 +281,9 @@ type GateCode = 'unreadable' | 'not_open' | 'draft' | 'conflict' | 'mergeable_un
   | 'bot_changes_requested' | 'reviewer_pending' | 'waits_for_pr' | 'needs_trust' | 'dependency_approval'
   | 'irreversible' | 'settling' | 'bot_review_pending'
 interface GateFailure { code: GateCode; detail: string; waitsFor: 'time' | 'person' | 'checks' | 'program' | 'pr' | 'owner'; retryAt: number | null }
-interface GateInput { facts: PrFacts; settings: RepoSettings; profile: RepoProfile; readings; ours; settledByProgram
-  mergedPrs; armedByUsAt; openHeads: ReadonlyMap<string, number>; allowedIrreversible: boolean; irreversible: boolean; now: number }
+interface GateInput { facts: PrFacts; settings: RepoSettings; profile: RepoProfile; known: Known; headSeenAt: number
+  openHeads: ReadonlyMap<string, number>      // heads of open PRs of the same repo only, never forks
+  irreversible: boolean; allowedIrreversible: boolean; allowedMajorUpdate: boolean; now: number }
 mergeGate(i: GateInput): readonly GateFailure[]      // empty means it may merge
 findIrreversible(files): readonly { path: string; line: string }[]
 touchesRiskyPlace(files): boolean                    // migrations, *.sql, schema files, *.tf
@@ -266,8 +291,10 @@ touchesRiskyPlace(files): boolean                    // migrations, *.sql, schem
 
 - [ ] **Step 1: Skip-gate tests.** One case per row of the table in `vendor/babysit-prs/SKILL.md` § 0.5, in its order. The signature is the workflow's string, full SHA. Two differences: an armed PR with a new `updatedAt` takes `full`, and a `retryAt` in the past makes a skip row take `full`.
 - [ ] **Step 2: Merge-gate tests.** One failing case per code, each made by one change to `aPr()`, which itself returns `[]`. Also:
+  - A null `lastPushAt` falls back to `headSeenAt`.
+  - `dependency_approval` fails for an unapproved update under `approve`, and for a major one under `minor` unless `allowedMajorUpdate`.
   - Settling: `now - max(lastPushAt, readySince)` under `settleMinutes` fails with a `retryAt`; at exactly 10 minutes it passes.
-  - A review bot in `requested` or `profile.reviewBots` that has not reviewed `headSha` fails until 30 minutes after the last push, then passes.
+  - A review bot in `requested` or `profile.reviewBots` that has no review of `headSha` of any vote fails until 30 minutes after the last push, then passes.
   - Zero checks pass only after settling and only when both `runsChecksOnPrs` and `recentPrsHadChecks` are false. Otherwise `no_checks_yet`.
   - `human_hold` or `human_changes_requested` turned off in `alwaysStop` removes only that failure.
   - `waitForReviewers = false` removes only `reviewer_pending`.
@@ -285,19 +312,34 @@ touchesRiskyPlace(files): boolean                    // migrations, *.sql, schem
 - Test: `tests/journal/journal.test.ts`, `tests/shared/redact.test.ts`
 
 **Interfaces:**
-- Produces the code below. `history.ts` also declares the types `Work` (shape in Task 9), `HardCall` and `Question` (shapes in Task 16), so that later tasks import them from there.
+- Produces the code below. The types go in `src/core/`, because core code uses them and may not import the journal. `JobRequest` is declared in `src/core/actions.ts` in this task too.
 
 ```ts
+// src/core/history.ts: all of these in full. JobKind, Round and Answer have the shapes in Task 16.
 interface JournalEvent { id: number; at: number; repo: string; pr: number | null; type: string; actionId: string | null; reason: string; data: unknown }
-interface PrHistory { last: LastPass | null; readings: readonly Reading[]; ours: ReadonlySet<string>; armedByUsAt: number | null
-  attempts: ReadonlyMap<string, number>; work: Work | null; hardCalls: readonly HardCall[]; question: Question | null
-  answered: readonly Question[]; workspace: string | null; seenBefore: boolean }
+interface Work { id: string; problem: string; job: 'change' | 'refactor'; headSha: string; state: 'returned' | 'verified' | 'reviewed' | 'pushed' | 'dropped'
+  needsAnswer: boolean; then: JobRequest | null; output: unknown }      // id: problem + job + attempt. then: the fix that follows a refactor
+interface PrHistory {
+  last: LastPass | null; headSeen: { sha: string; at: number } | null
+  readings: readonly Reading[]; ours: ReadonlySet<string>
+  handled: ReadonlyMap<string, string>                                   // comment ID -> version dealt with
+  settledByProgram: ReadonlySet<string>; resolvedOnce: ReadonlySet<string>
+  ourArmings: ReadonlySet<number>; armingUnfinished: boolean; lastDisarmId: string | null; ourPushes: ReadonlySet<string>
+  attempts: ReadonlyMap<string, number>
+  results: ReadonlyMap<string, { kind: JobKind; output: unknown }>       // diagnose_ci, review_change, assess_irreversible
+  runningJob: { kind: JobKind; jobId: string } | null
+  workspace: { path: string; headSha: string; gitFile: string } | null
+  refreshed: { headSha: string; baseSha: string; status: 'ok' | 'not_rebased' | 'conflicts' | 'stopped'; detail: string; retryAt: number | null } | null
+  work: Work | null; hardCalls: readonly HardCall[]; questions: readonly Question[]
+}
+// src/journal/journal.ts
 interface Journal {
   append(e: Omit<JournalEvent, 'id'>): JournalEvent
   intend(a: { id: string; repo; pr; type; reason; data }): 'new' | 'unfinished' | 'done'
   complete(id: string, result: { ok: boolean; detail: string; data?: unknown }): void
   unfinished(): readonly JournalEvent[]
   history(repo: string, pr: number): PrHistory
+  transaction<T>(f: () => T): T                 // synchronous; a throw undoes everything; onEvent fires after the commit
   update(repo: string, pr: number, patch: Partial<PrHistory>): void
   timeline(repo: string, pr: number): readonly JournalEvent[]
   since(at: number, types?: readonly string[]): readonly JournalEvent[]
@@ -307,9 +349,10 @@ interface Journal {
 }
 openJournal(path: string): Journal
 redact(text: string): string
+findSecrets(text: string): readonly string[]     // names of the patterns found, never the values
 ```
 
-- [ ] **Step 1: Write failing tests.** An action moves `new → unfinished → done`, and stays so after closing and reopening the file. `append` and `update` in one action are one transaction. A corrupt database file is renamed to `journal.db.corrupt-<time>` and a new one opens, with an event that says so. `history` of an unknown PR is empty, not an error. The file mode is `0600`. A `schema_version` newer than the code is refused with a clear message.
+- [ ] **Step 1: Write failing tests.** An action moves `new → unfinished → done`, and stays so after closing and reopening the file. An action whose result was `ok: false` gives `new` again, with the same ID. `transaction` undoes both an `append` and an `update` when it throws. A corrupt database file is renamed to `journal.db.corrupt-<time>` and a new one opens, with an event that says so. `history` of an unknown PR is empty, not an error. The file mode is `0600`. A `schema_version` newer than the code is refused with a clear message.
 - [ ] **Step 2: Write failing redaction tests** for `ghp_`, `gho_`, `ghs_`, `github_pat_`, `sk-ant-`, `sk-`, `AKIA…`, `xoxb-`, `Bearer …`, JWTs, PEM key blocks and `https://user:pass@host`. A 40-character commit SHA is untouched. `append` and `complete` redact every string they store.
 - [ ] **Step 3: Run, see FAIL, implement, run again.** WAL mode, prepared statements only. Start Node with `--disable-warning=ExperimentalWarning`. Expected: PASS.
 - [ ] **Step 4: Commit** `feat: add the journal`
@@ -317,7 +360,7 @@ redact(text: string): string
 ### Task 7: Plugin protocol and host
 
 **Files:**
-- Create: `src/protocol/{framing,messages,forge,agent,notifier,serve}.ts`, `src/daemon/plugin-host.ts`
+- Create: `src/core/ports.ts`, `src/protocol/{framing,messages,forge,agent,notifier,serve}.ts`, `src/daemon/{plugin-host,plugin-clients}.ts`
 - Test: `tests/protocol/framing.test.ts`, `tests/daemon/plugin-host.test.ts`, `tests/fakes/plugin.ts`
 
 **Interfaces:**
@@ -328,6 +371,8 @@ const PROTOCOL_VERSION = 1
 // One JSON object per line. Request { id, method, params }, response { id, result } | { id, error: { code, message } }, cancel { cancel: id }
 // First call: hello { protocol } -> { protocol, kind: 'forge' | 'agent' | 'notifier', name, version }
 
+// src/core/ports.ts declares Forge, ForgeAction, Agent, AgentRun, AgentResult and Notifier. Every method returns a Promise of what is shown.
+// src/protocol holds the zod schemas and framing.
 interface Forge {
   identify(p: { path: string }): { repo: string; defaultBranch: string }
   profile(p: { repo; path }): RepoProfile
@@ -336,9 +381,9 @@ interface Forge {
   merged(p: { repo; path; prs: readonly number[] }): readonly number[]               // which of these have merged
   readFile(p: { repo; path; file: string }): { text: string | null }                 // default branch only
   saveLog(p: { repo; path; runId: string; dest: string }): { bytes: number }
-  act(p: { repo; path; pr: number; actionId: string; action: ForgeAction }): { done: boolean; detail: string }
-  workspace(p: { repo; path; pr: number; folder: string; op: 'start' | 'rebase' | 'push' | 'leave' }):
-    { status: 'ok' | 'conflicts' | 'stopped'; path: string | null; headSha: string | null; detail: string }
+  act(p: { repo; path; pr: number; actionId: string; action: ForgeAction }): { done: boolean; detail: string; armedAt: number | null }
+  workspace(p: { repo; path; pr: number; folder: string; op: 'start' | 'rebase' | 'push' | 'leave' | 'discard'; expectSha: string }):
+    { status: 'ok' | 'not_rebased' | 'conflicts' | 'stopped'; path: string | null; headSha: string | null; detail: string }
   check(p: {}): { ok: boolean; problems: readonly { what: string; fix: string }[] }   // all three kinds have this
 }
 type ForgeAction = { type: 'reply'; commentId: string; text: string; resolve: boolean } | { type: 'resolve'; threadId: string }
@@ -352,12 +397,13 @@ type AgentResult = { ok: true; output: unknown; usd: number | null; tokens: { in
   | { ok: false; why: 'budget' | 'time' | 'login' | 'crash' | 'bad_output'; detail: string; usd: number | null; tokens }
 interface Notifier { notify(p: { event: string; title: string; body: string; data: unknown }): {} }
 
+forgeClient(h: PluginHandle): Forge; agentClient(h: PluginHandle): Agent; notifierClient(h: PluginHandle): Notifier     // set a timeout per method; Agent.run also takes an AbortSignal
 servePlugin(kind, name, version, handlers): void          // used by every built-in
 startPlugin(spec: { name: string; command: readonly string[]; env: Record<string, string> }, log): PluginHandle
 PluginHandle: { call(method, params, o: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>; state: 'up' | 'down' | 'refused'; stop(): Promise<void> }
 ```
 
-- [ ] **Step 1: Write failing tests.** A message split across chunks, and two in one chunk, both parse. A line over 64 MB fails that call only. Non-JSON on stdout is logged and ignored. Results are checked against the method's zod schema, and a bad one is an error, never data. A wrong protocol version gives `refused` with a message naming both versions and no restart. A crash rejects calls in flight and restarts after 1 s, 2 s, 4 s, up to 5 min; a healthy minute resets that. `stop` ends the child and its own children.
+- [ ] **Step 1: Write failing tests.** A message split across chunks, and two in one chunk, both parse. A line over 64 MB fails that call only. Non-JSON on stdout is logged and ignored. Results are checked against the method's zod schema, and a bad one is an error, never data. A wrong protocol version gives `refused` with a message naming both versions and no restart. A crash rejects calls in flight and restarts after 1 s, 2 s, 4 s, up to 5 min; a healthy minute resets that. `stop` ends the child and its own children. Each client makes one call to the fake plugin.
 - [ ] **Step 2: Run, see FAIL, implement, run again.** Expected: PASS.
 - [ ] **Step 3: Commit** `feat: add the plugin protocol and host`
 
@@ -377,14 +423,19 @@ PluginHandle: { call(method, params, o: { timeoutMs: number; signal?: AbortSigna
   - Reviews come from the REST endpoint in `merge-gate.md` § 3, threads from its § 1 query with paging, and health from `default-branch-health.md`, grouped by workflow ID and never queried with an empty SHA.
   - `canWrite` uses the collaborator permission call. An error means `false`.
   - `markerId` is set only when the comment's author is the viewer. **Review Focus 3:** another person's comment with a copied marker has `markerId: null`.
-  - `lastPushAt` comes from the head commit's push or force-push event on the timeline, not the commit's own date, which a rebase or a wrong clock can falsify.
+  - `lastPushAt` and `pushes` come from `repos/<head repo>/activity?ref=refs/heads/<branch>`, with the branch URL-encoded. `lastPushAt` is the time of the entry whose `after` is `headSha`, or null. A commit's own date is never used: an old commit pushed a minute ago is new.
+  - `comments` joins PR comments, non-empty review texts and inline comments with their replies. If any of the three reads fails, it is `ok: false`. An approval whose text asks to wait appears in it.
+  - A dismissed review becomes `commented`. A pending one is left out.
+  - `autoMerge` comes from `enabledAt` and `enabledBy`.
+  - Checks, both in `checks` and in the counts: `SUCCESS`, `NEUTRAL` and `SKIPPED` passed; not completed, `PENDING` or `EXPECTED` pending; everything else, unknown values included, failed.
+  - `supersededBy` is set only from an open or merged newer PR by an author with write access.
   - `dependencyUpdate` is non-null only for `dependabot[bot]` or `renovate[bot]`, by account ID, on a same-repo branch. A person named `dependabot-fan` is null.
   - `patchId` is `git patch-id --stable` of the PR diff, or `null` if the diff is too large.
 - [ ] **Step 3: Failing tests for writes.**
-  - `merge` always passes `--match-head-commit <sha>`. `now` adds neither `--auto` nor `--admin`; `admin` adds `--admin`; `when_allowed` adds `--auto`.
+  - `merge` always passes `--match-head-commit <sha>`. `now` adds neither `--auto` nor `--admin`; `admin` adds `--admin`; `when_allowed` adds `--auto` and returns GitHub's `enabledAt` as `armedAt`.
   - `reply` first looks for its own marker and posts nothing if it is there. Text goes through standard input, not the command line.
   - `dismiss_bot_review` refuses a review by a person. `rerun_failed` does nothing if the run's attempt number has already moved. A PR that is already merged reports `done: true`.
-- [ ] **Step 4: Failing tests for the workspace** against real local git repositories with the fake `gh`, running `vendor/babysit-prs/references/pr-branch.sh` unchanged. `PR_WORKTREES` is `folder`. Exit 2 is `conflicts`; `STOP:` text becomes `detail`. If a worktree for this PR already exists under `folder`, it is ours: reuse it and do not call `start`. One elsewhere belongs to somebody else: `stopped`. A `.husky/pre-push` that writes a file does not run, because `GIT_CONFIG_COUNT/KEY/VALUE` set `core.hooksPath=/dev/null`. The owner's checkout, branches and stashes are unchanged by a full start, rebase, push and leave.
+- [ ] **Step 4: Failing tests for the workspace** against real local git repositories with the fake `gh`, running `vendor/babysit-prs/references/pr-branch.sh` unchanged. `PR_WORKTREES` is `folder`. Exit 2 is `conflicts`; a `not rebased:` line is `not_rebased`; `STOP:` text becomes `detail`. `discard` is `leave --discard`. If a worktree for this PR already exists under `folder`, it is ours: reuse it and never call `start`, which would mark it as kept. One elsewhere belongs to somebody else: `stopped`. If the script's recorded head is not `expectSha`, the answer is `stopped` before anything runs there, and a new worktree is removed; a contract test moves the head between the facts and `start`. A `.husky/pre-push` that writes a file does not run, because `GIT_CONFIG_COUNT/KEY/VALUE` set `core.hooksPath=/dev/null` and `core.fsmonitor=false`. The owner's checkout, branches and stashes are unchanged by a full start, rebase, push and leave.
 - [ ] **Step 5: Run, see FAIL, implement, run again.** Expected: PASS, including `forgeContract`.
 - [ ] **Step 6: Commit** `feat: add the GitHub plugin`
 
@@ -393,64 +444,88 @@ PluginHandle: { call(method, params, o: { timeoutMs: number; signal?: AbortSigna
 This task covers everything that needs no agent, and leaves named places for Stage B.
 
 **Files:**
-- Create: `src/core/actions.ts`, `src/core/decide.ts`, `src/core/schedule.ts`, `src/core/work.ts`
+- Create: `src/core/decide.ts`, `src/core/gate-input.ts`, `src/core/schedule.ts`, `src/core/work.ts`
+- Modify: `src/core/actions.ts`
 - Test: `tests/core/decide.test.ts`, `tests/core/schedule.test.ts`
 
 **Interfaces:**
-- Consumes: Tasks 3 to 6.
+- Consumes: Tasks 3 to 7. `Work` is declared in `history.ts`; `work.ts` holds functions only.
 - Produces:
 
 ```ts
 type Action =
   | { type: 'none'; outcome: Outcome | null; waitsFor: string; retryAt: number | null }
-  | { type: 'block'; why: string }
+  | { type: 'block'; why: string; retryAt: number | null }
   | { type: 'forge'; action: ForgeAction }
   | { type: 'refresh' }                                       // start, rebase, push
-  | { type: 'job'; job: JobRequest }                          // Task 16 fills JobRequest
-  | { type: 'work'; step: 'verify' | 'review' | 'push' | 'answer' }
+  | { type: 'job'; job: JobRequest }
+  | { type: 'work'; workId: string; step: 'verify' | 'review' | 'push' | 'answer' }
   | { type: 'ask'; question: NewQuestion }
-  | { type: 'clean_up' }
-type NewQuestion = Pick<Question, 'situation' | 'text' | 'proposal' | 'patchId' | 'headSha' | 'canBeAlways'>
-interface DecideInput extends GateInput { history: PrHistory; paused: boolean; path: 'fast' | 'full' }
+  | { type: 'clean_up'; discard: boolean; why: string }
+type NewQuestion = Pick<Question, 'situation' | 'problem' | 'text' | 'proposal' | 'patchId' | 'headSha' | 'canBeAlways'>
+interface DecideInput extends GateInput { history: PrHistory; paused: boolean; watchOnly: boolean; path: 'fast' | 'full'; jobs: { allowed: true } | { allowed: false; retryAt: number | null } }
+toGateInput(f: PrFacts, h: PrHistory, s: RepoSettings, repo: { profile; openHeads; mergedPrs }, now: number): GateInput
 decide(i: DecideInput): { action: Action; reason: string }
-actionId(repo: string, pr: number, a: Action, headSha: string): string    // same inputs, same ID
+actionId(repo: string, pr: number, a: Action, headSha: string, cause: string): string    // same inputs, same ID
+causeOf(a: Action, f: PrFacts, h: PrHistory): string
 nextCheck(i: { moving: boolean; quietChecks: number; rate: { remaining; limit; resetsAt }; now: number }): number   // ms to wait
 isMoving(prs: readonly PrSummary[], jobActive: boolean, lastChangeAt: number, now: number): boolean
-interface Work { problem: string; job: JobKind; headSha: string; state: 'running' | 'returned' | 'verified' | 'reviewed' | 'pushed'; output: unknown }
 ```
+
+`causeOf` makes a repeatable action new when its cause is new: `autoMerge.at` for `disarm`, `baseSha` for `refresh`, `lastDisarmId` for `merge`, the worktree path for `clean_up`, the attempt number for a job. Other actions name their target, so it is empty.
 
 Order inside `decide`, first match wins:
 
 | # | When | Then |
 |---|---|---|
-| 1 | Not open | `clean_up` |
+| 1 | Not open | `clean_up`, discard |
 | 2 | Paused, or draft | `none` |
-| 3 | Armed and a hold is open (not for an unreadable comment) | `disarm` |
-| 4 | Not trusted | `none`, waits for that approval |
-| 5 | People's comments are unread | `job` read_comments |
-| 6 | Work was returned | the next `work` step |
-| 7 | A question is open | `none`, waits for the owner |
-| 8 | A hard call is active | its next step (Task 16) |
-| 9 | Major dependency update, irreversible change, question from a person, or superseded PR | a hard call or `ask` (Task 16) |
-| 10 | Behind its base, and one of the rebase reasons in "Decisions made in this plan" holds | `refresh` |
-| 11 | Conflict, requested change, open bot thread, or failed check | `job` (Tasks 16 and 17) |
-| 12 | Bot changes-requested and no unresolved thread | `dismiss_bot_review` |
-| 13 | The gate has failures | `none` with the first failure that waits on a person, else the soonest `retryAt` |
-| 14 | `merge = "never"` | `none`, outcome `merge-ready` |
-| 15 | `merge = "auto"` and `reviewDecision` is `required` | `awake`: `none`, waits for an approval. `anytime`: `merge` `when_allowed` |
-| 16 | A person armed it, and `awake` | `merge` `now` |
-| 17 | Otherwise | `merge`: `now`, `admin`, or `when_allowed`; squash if allowed, else rebase, else merge |
+| 3 | Armed and a hold is open. Or armed by us, and either the settings no longer allow arming (`awake`, `admin`, `never`) or the gate has a failure other than `checks_pending`, `mergeable_unknown`, `unreadable`, `unread_comments` | `disarm` |
+| 4 | A job is running | `none` |
+| 5 | Work is `pushed` | `work` answer. It runs no agent and nothing from the branch |
+| 6 | The worktree's recorded head is not the PR's head, its work is `dropped`, or it is watch-only and the PR's signature changed | `clean_up`, discard |
+| 7 | Not trusted | `none`, waits for that approval |
+| 8 | People's comments are unread | `job` read_comments |
+| 9 | A question is open | `none`, waits for the owner |
+| 10 | Work is not yet pushed | `work` verify, then review. Then `ask` if `needsAnswer`, else `job` for `then`, else `work` push |
+| 11 | A hard call is active | its next step (Task 16) |
+| 12 | Major update without permission, a person's question, or a superseded PR | a hard call. `block` if the owner refused a major update or irreversible change for this patch (Task 16) |
+| 13 | Behind its base, a rebase reason from "Decisions made in this plan" holds, and no refresh was tried for this head and base, or a `stopped` one is past its `retryAt` | `refresh` |
+| 14 | Conflict, an open change to act on, an unhandled bot comment, or a failed check | `job` (Task 17) |
+| 15 | A finished thread that the program has not resolved before | `resolve` |
+| 16 | Bot changes-requested and no unresolved thread | `dismiss_bot_review` |
+| 17 | `irreversible` is the only gate failure, or a risky place was not yet assessed for this patch and nothing else fails | `job` assess_irreversible, or `ask` (Task 16) |
+| 18 | A row above wanted a job and jobs are not allowed now | `none`, with that `retryAt` |
+| 19 | The gate has failures | `none` with the first failure that waits on a person, else the soonest `retryAt` |
+| 20 | `merge = "never"` | `none`, outcome `merge-ready` |
+| 21 | `merge = "auto"`, `awake`, and `reviewDecision` is `required` | `none`, waits for an approval |
+| 22 | `auto`, `anytime`, and already armed | `none`, outcome `merge-ready` |
+| 23 | Otherwise | `merge`: `now` for `awake`, `when_allowed` for `anytime`, `admin` for `admin`; squash if allowed, else rebase, else merge |
 
-- [ ] **Step 1: Write failing tests**, at least one per row, plus: an open hold still lets rows 10 to 12 run but never 14 to 17; a stranger's PR never yields `refresh`, `job` or `work`; the fast path never yields `refresh`; `no_checks_yet` an hour after the last push yields `block`.
+When jobs are not allowed, rows that want one are passed over and remembered for row 18, so mechanical rows still run. Row 10 stops there if its next step needs an agent, and row 13 never runs while work is unpushed.
+
+After a refresh: `conflicts` goes on to row 14. `not_rebased` goes on too, but gives `block` with its detail when the PR conflicts, must be current, or needs a push that is impossible. `stopped` gives `block` with a growing `retryAt`.
+
+Outcomes: a `none` that waits is `blocked`, with a `retryAt` when it waits on time. One that waits on a person's review or approval gets a `retryAt` of at most 15 minutes, because such a change can be missing from the signature. Paused gives `null`, which leaves the last pass as it was. Only `block` emits `pr.blocked`.
+
+- [ ] **Step 1: Write failing tests**, at least one per row, plus:
+  - An open hold still lets rows 13 to 16 run but never 20 to 23. The fast path never yields `refresh`. `no_checks_yet` an hour after the last push yields `block`.
+  - A PR without the trust it needs, a dependency update under `approve` included, never yields `refresh`, `job` or `work`, except `answer`.
+  - Work that needs an answer never yields `push` or `refresh`, before or after the question is asked.
+  - One case for each refresh status. A conflicting PR reaches row 14.
+  - Armed by us, then a person requests changes, or the setting becomes `awake`: `disarm`.
+  - `admin`, `awake` and armed by a person: `merge` `admin`.
+  - At the daily limit, reviewed work is pushed and answered, and a PR with an unhandled change request does not merge.
+  - A second attempt at the same head has new IDs for its job, verify and review. A second arming on one head has a new `disarm` ID.
 - [ ] **Step 2: Property test.** `decide` never returns a merge when `mergeGate` returns a failure.
 - [ ] **Step 3: Schedule tests.** Moving: 60 s. Quiet: 1, 2, 4, 8, 15, 15 minutes. Rate limit under 20%: doubled. Under 5%: wait until `resetsAt`. A change in the last 10 minutes counts as moving.
-- [ ] **Step 4: Run, see FAIL, implement one small function per row, run again.** Until Stage B, rows 5, 8, 9 and 11 return `block` with "needs an agent". Expected: PASS.
+- [ ] **Step 4: Run, see FAIL, implement one small function per row, run again.** Until Stage B, rows 8, 10 to 12, 14 and 17 return `block` with "needs an agent". Expected: PASS.
 - [ ] **Step 5: Commit** `feat: decide the next action for a PR`
 
 ### Task 10: Engine
 
 **Files:**
-- Create: `src/daemon/{engine,executor,scheduler,config-store}.ts`
+- Create: `src/core/status.ts` (declares `StatusView`), `src/daemon/{engine,executor,scheduler,config-store}.ts`
 - Test: `tests/daemon/engine.test.ts`, `tests/daemon/config-store.test.ts`, `tests/scenarios/crash.test.ts`, `tests/fakes/forge.ts` (an in-memory GitHub with PRs, checks, comments and merges)
 
 **Interfaces:**
@@ -477,16 +552,23 @@ interface WatchedRepo { repo: string; path: string; mode: 'act' | 'watch-only'; 
   - A clock jump of over a minute (sleep) checks every repo at once.
   - While the forge is down, nothing merges and nothing crashes.
   - Review Focus 2: a clone path that no longer exists emits `repo.problem` once, other repos continue, and it recovers by itself when the path returns.
+  - **Changes that GitHub cannot show.** The engine forgets the last pass of the affected PRs and checks at once when: a question is answered or closed; a rule, setting or repo file changes; a repo is resumed; a job returns; a PR leaves the open list; a limit resets; an agent works again. One test for each, with an unchanged signature. An event that arrives during a pass survives the recording of that pass. A paused repo makes only the `overview` call.
+  - An open fork PR whose head is called `main` does not hold up PRs based on `main`.
+  - Disarm, armed again by a person, a new hold: a second disarm happens. In `anytime`, arm, hold, settled: it arms again. After arming, `armedAt` joins `ourArmings`, also when the local clock is two minutes off.
+  - A merge that a harmless comment interrupted succeeds later on the same commit. A failed action is tried again after 1, 2, 4, up to 60 minutes.
+  - `clean_up` discards for a closed PR, watch-only, a moved head, or dropped work. What was discarded is journaled first. If the script refuses, the path is reported once.
+  - The SHA of a push is journaled in `ourPushes` before the push.
   - A red default branch emits `default_branch.red` once per commit.
 - [ ] **Step 2: Config-store tests.** A bad edit keeps the last good config and emits `config.invalid` once. A valid edit applies without a restart. Files are written to a temporary file and renamed. `addRule` appends, so the owner's comments survive.
-- [ ] **Step 3: Crash test.** For each journaled step of a run (refresh, reply, resolve, merge), throw right after it, build a new engine on the same journal and forge, and run on. The fake forge must show each effect exactly once.
-- [ ] **Step 4: Run, see FAIL, implement, run again.** The executor calls `intend`, reads facts again, runs `decide` again, and acts only if the action ID is the same. Expected: PASS.
+- [ ] **Step 3: Crash test.** For each journaled step of a run (refresh, disarm, dismiss_bot_review, merge), throw right after it, build a new engine on the same journal and forge, and run on. The fake forge must show each effect exactly once.
+- [ ] **Step 4: Run, see FAIL, implement, run again.** The executor reads facts again, runs `decide` again, and goes on only if the action ID is the same. Then it calls `intend`, acts, and writes `complete` and the history update in one transaction. Expected: PASS.
 - [ ] **Step 5: Commit** `feat: add the engine`
 
 ### Task 11: Daemon, socket and first commands
 
 **Files:**
 - Create: `src/daemon/{socket,main}.ts`, `src/cli/{main,client,render,add,remove,status,why,pause}.ts`, `src/shared/{safe-text,paths}.ts`
+- Modify: `src/daemon/executor.ts` (watch-only)
 - Test: `tests/daemon/socket.test.ts`, `tests/cli/*.test.ts`, `tests/shared/safe-text.test.ts`
 
 **Interfaces:**
@@ -495,7 +577,7 @@ interface WatchedRepo { repo: string; path: string; mode: 'act' | 'watch-only'; 
 - [ ] **Step 1: Socket tests.** The socket is mode `0600` in a `0700` folder. A second daemon exits 1 with `babysit is already running (pid N)`. A stale socket from a killed daemon is replaced. A subscriber gets every new event in order. A slow or dead subscriber does not hold up the engine.
 - [ ] **Step 2: Command tests.** `status` prints exactly the spec's example for the matching state. `why` prints time, what, and reason per line. With no daemon, a command says `babysit is not running. Start it with: babysit install` and exits 1. `add` refuses a folder that is not a GitHub clone, and prints the spec's warning about other babysitting loops. `add` twice changes nothing. `why app#5` with two repos called `app` lists both.
 - [ ] **Step 3: Review Focus 1.** A title containing `\u001b[2J`, `\u001b]0;x\u0007`, a newline and U+202E prints as visible text on one line. `--json` keeps the original, JSON-escaped.
-- [ ] **Step 4: Run, see FAIL, implement, run again.** Watch-only here means that every forge action, and `push`, is journaled as `would.<type>` and the PR's pass ends until its signature changes. `clean_up` still removes its worktree. Expected: PASS.
+- [ ] **Step 4: Run, see FAIL, implement, run again.** Watch-only here means that every forge action, and `push`, is journaled as `would.<type>` and the PR's pass ends until its signature changes. `clean_up` still removes its worktree. Test it: a watch-only repo makes no forge write and journals `would.merge`. Expected: PASS.
 - [ ] **Step 5: Try it on a real repo.** Create a private throwaway GitHub repo **after asking the owner**, open one small PR, run `babysit daemon` and `babysit add`, and confirm that it merges after the settling time and that `why` explains it. This is the tracer bullet: Stage A is done when it works.
 - [ ] **Step 6: Commit** `feat: add the daemon, its socket and the first commands`
 
@@ -503,6 +585,7 @@ interface WatchedRepo { repo: string; path: string; mode: 'act' | 'watch-only'; 
 
 **Files:**
 - Create: `src/core/summary.ts`, `src/daemon/notices.ts`, `src/plugins/macos/main.ts`, `src/plugins/command/main.ts`
+- Modify: `src/daemon/main.ts`
 - Test: `tests/core/summary.test.ts`, `tests/daemon/notices.test.ts`, `tests/contract/notifier.contract.ts`
 
 **Interfaces:**
@@ -510,7 +593,7 @@ interface WatchedRepo { repo: string; path: string; mode: 'act' | 'watch-only'; 
 
 - [ ] **Step 1: Write failing tests.** Only the four kinds of notice in the spec reach a notifier by default; `config.invalid`, `repo.problem` and an expired login count as `program.problem`. Each is sent once per problem until it clears, `limit.reached` once per repo and day. The summary holds the seven things that the spec lists. An empty day gives `null` and sends nothing.
 - [ ] **Step 2: Review Focus 5.** For `America/Los_Angeles`: awake at 09:00 sends; asleep from 08:00 to 13:00 sends once at 13:00; both clock-change days send once and count one spending day; a restart at 09:01 does not send again.
-- [ ] **Step 3: Notifier tests.** The macOS plugin passes text to `osascript` as arguments (`on run argv`), so quotes in a title cannot become script. The command plugin runs an argument list without a shell, writes the event as JSON to standard input, kills it after 30 s, and gets only the events in `events = ["pr.merged"]`. A failing notifier never stops the engine.
+- [ ] **Step 3: Notifier tests.** The macOS plugin passes text to `osascript` as arguments (`on run argv`), so quotes in a title cannot become script. The command plugin runs an argument list without a shell, writes the event as JSON to standard input, kills it after 30 s, and gets only the events in `events = ["pr.merged"]`. A failing notifier never stops the engine. A started daemon sends a notice through a fake notifier.
 - [ ] **Step 4: Run, see FAIL, implement, run again.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat: add notifications and the daily summary`
 
@@ -521,7 +604,7 @@ interface WatchedRepo { repo: string; path: string; mode: 'act' | 'watch-only'; 
 ### Task 13: Checking what an agent returns
 
 **Files:**
-- Create: `src/core/weakening.ts`, `src/daemon/worktree-guard.ts`, `src/daemon/commit.ts`, `src/daemon/check-command.ts`
+- Create: `src/core/weakening.ts`, `src/daemon/worktree-guard.ts`, `src/daemon/commit.ts`, `src/daemon/outgoing.ts`, `src/daemon/check-command.ts`
 - Test: `tests/core/weakening.test.ts`, `tests/daemon/worktree-guard.test.ts`, `tests/daemon/commit.test.ts`, `tests/daemon/check-command.test.ts`
 
 **Interfaces:**
@@ -530,15 +613,18 @@ interface WatchedRepo { repo: string; path: string; mode: 'act' | 'watch-only'; 
 ```ts
 findWeakening(diff: readonly { path: string; status: string; patch: string }[]): readonly { path; line; kind: string }[]
 isTestOrCiFile(path: string): boolean
-guardWorktree(path: string, expectedGitFile: string): void                 // throws WorktreeTampered
-commitWork(worktree: string, commits: readonly { message: string; paths: readonly string[] }[]): Promise<readonly string[]>
+guardWorktree(path: string, expectedGitFile: string, returnedPaths: readonly string[]): void     // throws WorktreeTampered
+commitWork(worktree: string, commits: readonly { message: string; paths: readonly string[] }[]):
+  Promise<{ status: 'done'; shas: readonly string[] } | { status: 'conflicts'; files: readonly string[] }>
+outgoingProblems(o: { texts: readonly string[]; addedLines: readonly { path: string; line: string }[] }): readonly { where: string; pattern: string }[]
 runCheck(o: { command: string; cwd: string; sandbox: boolean; limitMs: number }): Promise<{ passed: boolean; tail: string }>
 ```
 
 - [ ] **Step 1: Weakening tests.** Found: a deleted test file; fewer test cases in a file than before; added `.skip`, `xit(`, `@pytest.mark.skip`, `#[ignore]`, `XCTSkip`, `.disabled(`, `@Disabled`, `@Ignore`; a lower number on a line naming a threshold or coverage; added coverage exclusions (`istanbul ignore`, `c8 ignore`, `v8 ignore`, `pragma: no cover`, an `exclude` or `omit` entry in a coverage config); added `eslint-disable`, `swiftlint:disable`, `noqa`, `nolint`, `@ts-ignore`, `@ts-nocheck`; a lint rule set to `off`; in CI files a removed job, `continue-on-error: true`, `|| true` or `if: false`. Not found: a renamed test, a raised threshold, a new test. Deleting a test together with the code it tests is still found: the design makes every deletion a question.
-- [ ] **Step 2: Guard tests.** The worktree's `.git` must still be a plain file with the content recorded at start. A replaced file, a folder or a symlink throws, and no git command runs there, because git would obey a planted `core.fsmonitor`.
-- [ ] **Step 3: Commit tests.** Returned paths must be inside the worktree and must cover every changed file; otherwise the work is rejected with the list. Messages must be conventional commits. The owner's git identity is used. Hooks do not run. During a rebase or merge, staging and `--continue` replace a commit.
-- [ ] **Step 4: Check-command tests.** It runs under `seatbeltProfile` with an environment of only `PATH HOME USER LANG TMPDIR SHELL TERM`. A command that reads a decoy credential fails. On timeout the whole process group ends. `sandbox = false` skips the profile but still strips the environment.
+- [ ] **Step 2: Guard tests.** The worktree's `.git` must still be a plain file with the content recorded at start. A replaced file, a folder or a symlink throws, and no git command runs there, because git would obey a planted `core.fsmonitor`. The same goes for any `.git` at or below a submodule entry, a returned path, or an untracked folder that is not ignored: git status looks into those. An ignored build folder with a repository in it is allowed. The guard runs again before every git or `pr-branch.sh` call that follows an agent or a check command; test that a check command which plants such a config is caught. A tampered folder is deleted before the script is called.
+- [ ] **Step 3: Commit tests.** Returned paths must be inside the worktree and must cover every changed file; otherwise the work is rejected with the list. Messages must be conventional commits. The owner's git identity is used. Hooks do not run. During a rebase or merge, staging and `--continue` replace a commit. If that stops at new conflicts, the result is `conflicts`; test a PR whose two commits both conflict.
+- [ ] **Outgoing tests.** A reply, a commit message and an added line that hold a secret pattern are each found, by place and pattern name and never by value. Lines that were already on the PR are not scanned.
+- [ ] **Step 4: Check-command tests.** It runs under `seatbeltProfile` with an environment of only `PATH HOME USER LANG TMPDIR SHELL TERM`, with a `TMPDIR` made for that run. A command that reads a decoy credential fails. On timeout the whole process group ends. `sandbox = false` skips the profile but still strips the environment.
 - [ ] **Step 5: Run, see FAIL, implement, run again.** Expected: PASS.
 - [ ] **Step 6: Commit** `feat: check agent work before it is used`
 
@@ -552,7 +638,7 @@ runCheck(o: { command: string; cwd: string; sandbox: boolean; limitMs: number })
 - Consumes: `Agent`, `AgentRun`, `servePlugin`, `CREDENTIAL_PATHS` passed in as `denyRead`.
 - Produces: an agent plugin; `agentContract(start)`, which every agent plugin must pass; default models `cheap: haiku`, `mid: sonnet`, `strong: opus`.
 
-- [ ] **Step 1: Write the contract.** It returns output that matches the schema. `usd` or `tokens` is present. Budget, time, login and crash failures give the matching `why`. Cancelling ends the child process. The child's environment has no `GH_TOKEN`, `GITHUB_TOKEN`, `AWS_*` or `*_SECRET`. Extra text on stdout does not become output.
+- [ ] **Step 1: Write the contract.** It returns output that matches the schema. `usd` or `tokens` is present. Budget, time, login and crash failures give the matching `why`. Cancelling ends the child process. The child's environment is built from the list in Task 13 plus what that agent's login needs. A planted `GH_TOKEN` and `SSH_AUTH_SOCK` do not reach it. `sandbox: false` has an effect only with `writable: true`: jobs that only read are always sandboxed. Extra text on stdout does not become output.
 - [ ] **Step 2: Command-line tests.** `buildClaudeArgs(run: AgentRun): readonly string[]`. The prompt goes through standard input.
 
   - Always: `-p --output-format json --json-schema <schema> --model <model> --max-budget-usd <limitUsd> --no-session-persistence --strict-mcp-config --setting-sources "" --settings <json>`. Never `--bare`, which cannot use a subscription login, and never `bypassPermissions`.
@@ -574,7 +660,7 @@ runCheck(o: { command: string; cwd: string; sandbox: boolean; limitMs: number })
 - Consumes: `agentContract`, `seatbeltProfile` is *not* used here: Codex applies its own sandbox.
 - Produces: an agent plugin that passes `agentContract`. It reports `tokens` and `usd: null`. It passes `-m` only when the owner configured a model.
 
-- [ ] **Step 1: Command-line tests.** `codex exec --json --ephemeral --ignore-user-config --output-schema <file> -o <file> -C <cwd> --sandbox read-only|workspace-write`, with the network setting and read limits exactly as proved in Task 2. `sandbox: false` uses `danger-full-access`. The prompt goes through standard input.
+- [ ] **Step 1: Command-line tests.** `codex exec --json --ephemeral --ignore-user-config --output-schema <file> -o <file> -C <cwd> --sandbox read-only|workspace-write`, with the network setting and read limits exactly as proved in Task 2. `danger-full-access` is used only when `writable` is true and `sandbox` is false. The prompt goes through standard input.
 - [ ] **Step 2: Result tests.** The answer is read from the `-o` file, token use from the JSON event stream. Codex has no spending flag, so the plugin enforces only `limitMs`; the core counts the cost (Task 17).
 - [ ] **Step 3: Run, see FAIL, implement, run again.** Expected: PASS, including the contract and a rerun of the experiment.
 - [ ] **Step 4: Commit** `feat: add the Codex plugin`
@@ -583,23 +669,24 @@ runCheck(o: { command: string; cwd: string; sandbox: boolean; limitMs: number })
 
 **Files:**
 - Create: `src/core/hard-calls.ts`, `src/core/questions.ts`
-- Modify: `src/core/decide.ts` (rows 7 to 9)
+- Modify: `src/core/decide.ts` (rows 9 to 12 and 17), `src/core/gate-input.ts`
 - Test: `tests/core/hard-calls.test.ts`, `tests/core/questions.test.ts`
 
 **Interfaces:**
-- Produces:
+- Produces the functions. The types are declared in `history.ts`, and `JobRequest` in `actions.ts`; they are shown here for their shape.
 
 ```ts
 type JobKind = 'read_comments' | 'diagnose_ci' | 'change' | 'refactor' | 'decide' | 'check_decision' | 'review_change' | 'assess_irreversible'
-interface JobRequest { kind: JobKind; problem: string; tier: 'cheap' | 'mid' | 'strong'; input: unknown; vendor: 'any' | 'other' }
+interface JobRequest { kind: JobKind; problem: string; tier: 'cheap' | 'mid' | 'strong'; input: unknown; vendor: 'any' | 'other'; attempt: number }
 interface HardCall { id; situation: Situation; problem: string; facts: string; rounds: readonly Round[]; state: 'open' | 'applied' | 'asked' | 'blocked' | 'closed' }
 interface Round { choice: string; reason: string; alternatives: readonly string[]; confidence: 'low' | 'medium' | 'high'; cannotFix: boolean
+  proceed: boolean | null      // major_dependency_update: take it. superseded_pr: close it. null for the others
   verdict: { agrees: boolean; reason: string } | null }
-nextHardCallStep(c: HardCall, mode: Mode, retries: number):
+nextHardCallStep(c: HardCall, mode: Mode, retries: number, answer: Answer | null):
   { do: 'decide'; objection: string | null } | { do: 'check' } | { do: 'apply'; round: Round } | { do: 'prepare_and_ask'; round: Round; why: string } | { do: 'block'; why: string }
-interface Question { id: string; situation: Situation | StopItem | 'weakened_check'; text; proposal: string | null; patchId: string | null; headSha: string
+interface Question { id: string; situation: Situation | StopItem | 'weakened_check'; problem: string; text; proposal: string | null; patchId: string | null; headSha: string
   canBeAlways: boolean; state: 'open' | 'answered' | 'closed'; answer: Answer | null }
-interface Answer { choice: 'approve' | 'reject' | 'instead'; text: string | null; scope: 'once' | 'always' }
+interface Answer { choice: 'approve' | 'reject' | 'instead'; text: string | null; scope: 'once' | 'always'; mode: Mode | null }     // mode is required for 'always'
 stillApplies(q: Question, f: PrFacts): boolean
 ruleFrom(q: Question, a: Answer, repo: string, day: string): StandingRule | { refused: string }
 ```
@@ -611,16 +698,21 @@ ruleFrom(q: Question, a: Answer, repo: string, day: string): StandingRule | { re
   - `cannotFix` that survives the mode's checks gives `block`.
   - The input of `check_decision` has the facts and the choice and lacks the first agent's reason.
   - A decision grants one more round of two attempts. After that, `block`. A new commit by a person resets the attempts and closes the call.
+  - `apply` with `proceed: false` blocks a major update, and marks a superseded PR as settled for that `supersededBy`, after which normal handling goes on. In `decide` mode an agent that answers "keep it open" never closes the PR.
 - [ ] **Step 2: Question tests.**
+  - *Approve* applies the proposal; for held work it clears `needsAnswer` for that work only. For `missing_credentials` it means "it is there now, try again".
+  - *Instead* drops the held work, journaled, and applies the owner's text as the choice without a second opinion. For `question_from_person` the text is the reply.
+  - *Reject* drops the held work, never asks the same thing again and blocks until a person pushes. Exceptions: a superseded PR stays open and is handled as usual; for `question_from_person` nothing is posted and the PR waits for a person.
+  - The merge gate and the ban on weakened checks apply after every answer. A refused major update or irreversible change never merges.
   - *Once* applies while `patchId` is unchanged. If `patchId` is null, `headSha` is compared. A rebase alone does not ask again.
   - *Always* on a situation writes a rule: a mode, plus the owner's sentence as guidance.
   - *Always* on a `StopItem` or `weakened_check` is refused; for a `StopItem` the text names the setting, for example `[always_stop] irreversible_change = false`.
   - A question closes itself when the PR closes or its problem is gone. A PR never has two open questions.
-- [ ] **Step 3: `decide` tests** for rows 7 to 9:
-  - A major dependency update becomes a hard call under `minor`, not under `all`. Under `approve` it waits for an approval of the current commit.
-  - An irreversible change asks unless turned off or already allowed for this patch. A risky place with no pattern match gives `assess_irreversible` once per `patchId`.
+- [ ] **Step 3: `decide` tests** for rows 9 to 12 and 17:
+  - A major dependency update becomes a hard call under `minor`, not under `all`. `allowedMajorUpdate` is true only for the patch that was approved or decided.
+  - An irreversible change asks unless turned off or already allowed for this patch. A risky place with no pattern match gives `assess_irreversible` once per `patchId`, and nothing merges before its answer. A PR with a destructive migration and two rounds of fixes asks once.
   - A person's question gets a proposed answer; when it is approved or the mode allows, it is posted as a reply and its ID joins `settledByProgram`.
-  - A PR is superseded when a newer open or merged PR by an author with write access names it as replaced in its title or body (`supersededBy`). Approval closes it with a comment.
+  - A PR is superseded when a newer open or merged PR by an author with write access names it as replaced in its title or body (`supersededBy`). Applying `proceed: true` closes it with a comment.
 - [ ] **Step 4: Run, see FAIL, implement, run again.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat: add hard calls, questions and standing rules`
 
@@ -628,7 +720,7 @@ ruleFrom(q: Question, a: Answer, repo: string, day: string): StandingRule | { re
 
 **Files:**
 - Create: `src/daemon/jobs.ts`, `src/daemon/prompts/{common,read-comments,diagnose-ci,change,refactor,decide-call,check-decision,review-change,assess-irreversible}.ts`, `src/daemon/job-schemas.ts`, `src/core/spending.ts`
-- Modify: `src/core/decide.ts` (rows 5, 6 and 11), `src/daemon/executor.ts`
+- Modify: `src/core/decide.ts` (rows 8, 10, 14 and 18), `src/daemon/{executor,engine,main}.ts`
 - Test: `tests/daemon/jobs.test.ts`, `tests/daemon/prompts.test.ts`, `tests/core/spending.test.ts`, `tests/scenarios/{comments,ci,conflicts,hard-calls,spending}.test.ts`, `tests/fakes/agent.ts` (returns scripted answers per job kind)
 
 **Interfaces:**
@@ -640,25 +732,38 @@ ruleFrom(q: Question, a: Answer, repo: string, day: string): StandingRule | { re
 | `diagnose_ci` | cheap, then one retry at mid | `failure, file, cause, fix, flake, kind: 'code' \| 'coverage' \| 'credentials' \| 'outage' \| 'unknown', gaps: { file, lines }[], needsRefactor` |
 | `change` | mid | `summary, commits: { message, paths }[], items: { commentId, result: 'fixed' \| 'no_change' \| 'already_done', reply }[], tests: { command, passed }[], hardCall: { situation, question } \| null, needsRefactor: string \| null, missingCredential: string \| null` |
 | `refactor` | strong | the same, without `items` |
-| `decide` | strong | a `Round` without `verdict` |
+| `decide` | strong | a `Round` without `verdict`; `proceed` is required for the two situations that need it |
 | `check_decision` | strong | `agrees, reason` |
 | `review_change` | mid | `weakensChecks, where, reason` |
 | `assess_irreversible` | cheap | `irreversible, reason` |
 
-- Produces: `mayStartJob(i: { runningTotal; runningInRepo; prBusy: boolean; global: GlobalSettings; spentToday: number; limits: RepoSettings }): { ok: true } | { ok: false; why: 'busy' | 'limit' }` and `costOf(r: AgentResult, prices, jobLimitUsd): { usd: number; estimated: boolean }`.
+- Produces: `mayStartJob(i: { runningTotal; runningInRepo; prBusy: boolean; global: GlobalSettings; spentToday: number; limits: RepoSettings }): { ok: true } | { ok: false; why: 'busy' | 'limit' }` and `costOf(r: AgentResult, price: { in: number; out: number } | null, jobLimitUsd): { usd: number; estimated: boolean }`.
+
+What each `change` or `refactor` output leads to:
+
+| Output | Then |
+|---|---|
+| Commits | `Work` in state `returned` |
+| No commits, only items | `Work` in state `pushed`, so that they are answered |
+| `hardCall` | a hard call; edits are dropped |
+| `needsRefactor` | a `refactor` job, with the fix in `then`. One push after both |
+| `missingCredential` | a `missing_credentials` question |
+| More conflicts after `--continue` | the next conflict job in the same worktree. It uses no attempt |
+
+`answer` writes `handled` for every item, after the push. The program's own `diagnose_ci`, `review_change` and `assess_irreversible` results go to `results`; readings and decisions go to their own fields. None of them touches `work`.
 
 - [ ] **Step 1: Spending tests.** Reported dollars are used as they are. Tokens use the price table. No known price counts the full job limit. At the daily limit no job starts, mechanical actions still run, and `limit.reached` is emitted once that day. A job's own limit is the smaller of `job_limit_usd` and what is left today.
-- [ ] **Step 2: Prompt tests.** Untrusted text sits between delimiters with a random token per job, and text that contains a delimiter cannot end the block. Every prompt says that the block is data. `change` and `refactor` contain the rules from `conflicts.md`, `coverage-tests.md` and `refactor-escalation.md`, the ban on weakening checks, and "do not commit; list your commits". Standing-rule guidance is included for its situation only. No prompt contains a token or the owner's settings file.
-- [ ] **Step 3: Job tests.** Output that does not match its schema is retried once, then fails the attempt. A reading that is missing for a comment, or has an unknown ID, counts that comment as a hold. If one agent is down or logged out, the other is used and `program.problem` is emitted once. `vendor: 'other'` picks a different agent when there is one, else a fresh run of the same. The agent gets the CI log as a file, saved by the core.
+- [ ] **Step 2: Prompt tests.** Untrusted text sits between delimiters with a random token per job, and text that contains a delimiter cannot end the block. Every prompt says that the block is data. `change` and `refactor` contain the rules from `conflicts.md`, `coverage-tests.md` and `refactor-escalation.md`, the ban on weakening checks, and "do not commit; list your commits". Standing-rule guidance is included for its situation only. No prompt contains a token or the owner's settings file. No `read_comments` prompt mixes text by people with write access with text by anyone else, the PR's title and body included: there is one job for the first group and one for each other author. Open holds from outside the group are listed by ID, author and time, without their text.
+- [ ] **Step 3: Job tests.** Output that does not match its schema is retried once, then fails the attempt. A reading that is missing for a comment, or whose `quote` is not in that comment, counts that comment as a hold. Readings for comments that the job was not asked about are ignored. If one agent is down or logged out, the other is used and `program.problem` is emitted once. `vendor: 'other'` picks a different agent when there is one, else a fresh run of the same. The agent gets the CI log as a file, saved by the core.
 - [ ] **Step 4: Scenario tests** with the fake forge and fake agent, each ending in the state that GitHub would show.
-  - *Comments:* "LGTM" merges; "don't merge until Friday" holds, and a later "ok to merge" from the same person releases it; a bot thread is fixed, pushed, answered `Fixed in <sha>` and resolved, in that order; an informational bot comment is answered and resolved without a commit.
+  - *Comments:* "LGTM" merges; "don't merge until Friday" holds, and a later "ok to merge" from the same person releases it; a bot thread is fixed, pushed, answered `Fixed in <sha>` and resolved, in that order; an informational bot comment is answered and resolved without a commit; a PR-level change request is fixed once, answered once, and the PR merges; an inline "nice" is resolved; a stranger's request for a change on a trusted PR starts no job and is listed.
   - *CI:* a failure is diagnosed, fixed and pushed; a flake is re-run and uses one attempt; the same error after two attempts becomes `undiagnosed_ci`; a new error starts its own count; eight change jobs on one PR without a person's commit also become `undiagnosed_ci`; a coverage gap adds tests; an outage waits 5, 10, 20, up to 60 minutes; a missing credential asks.
-  - *Changes:* a failed `check_command` is not pushed; a weakened check asks, also under `decide`; a changed test file goes to `review_change`; a refactor pushes a `refactor:` and a `fix:` commit, adds the scope note and appears in the summary; a refactor that breaks a passing test is dropped and becomes `refactor_broke_test`.
+  - *Changes:* a failed `check_command` is not pushed; a weakened check asks, also under `decide`, and is not pushed while the question is open; a reply or commit that holds a secret pattern is not published; a changed test file goes to `review_change`; a refactor pushes a `refactor:` and a `fix:` commit, adds the scope note and appears in the summary; a refactor that breaks a passing test is dropped and becomes `refactor_broke_test`.
   - *Conflicts:* a lock-file conflict is regenerated; a semantic one becomes a hard call and follows the mode.
   - *Pause:* a job that ends while paused is pushed only after `resume`.
-  - *Moved head:* if a person pushes during a job, the result is not pushed; it is journaled and the PR starts again.
+  - *Moved head:* if a person pushes during a job, the result is not pushed; it is journaled, the worktree is discarded and the next pass works from the new head.
   - *Spending:* a second pass over an unchanged PR runs zero jobs.
-- [ ] **Step 5: Extend the crash test** to every step of a `change` job. A worktree with finished, unpushed work is checked and used after a restart, not redone or deleted.
+- [ ] **Step 5: Extend the crash test** to every step of a `change` job, reply and resolve included. A `runningJob` that no process owns is cleared at start. A worktree with finished, unpushed work is checked and used after a restart, not redone or deleted.
 - [ ] **Step 6: Run, see FAIL, implement, run again.** Expected: PASS.
 - [ ] **Step 7: Commit** `feat: run agent jobs`
 
@@ -673,9 +778,9 @@ ruleFrom(q: Question, a: Answer, repo: string, day: string): StandingRule | { re
 - Test: `tests/cli/{questions,doctor}.test.ts`, `tests/service/launchd.test.ts`
 
 **Interfaces:**
-- Produces: `questions`; `answer <id> [--approve | --reject | --instead <text>] [--always]`, which asks for what is missing when run in a terminal; `install`, `uninstall`, `doctor`. `plist(o: { node: string; script: string; path: string; logDir: string }): string`, label `dev.babysit.daemon`.
+- Produces: `questions`; `answer <id> [--approve | --reject | --instead <text>] [--always <mode>]`, which asks for what is missing when run in a terminal. Without a terminal, `--always` with no mode is an error; `install`, `uninstall`, `doctor`. `plist(o: { node: string; script: string; path: string; logDir: string }): string`, label `dev.babysit.daemon`.
 
-- [ ] **Step 1: Question tests.** Each question shows the repo, PR, link, what is asked, the proposal and, for prepared code, the diff's file list and worktree path. `--approve` alone is enough to answer. An answer to a closed question says why it closed.
+- [ ] **Step 1: Question tests.** Each question shows the repo, PR, link, what is asked, the proposal and, for prepared code, the diff's file list and worktree path. `--approve` alone is enough to answer. On an otherwise unchanged PR it pushes the prepared code. An answer to a closed question says why it closed.
 - [ ] **Step 2: Service tests.** The plist has `RunAtLoad`, `KeepAlive` on failure only, absolute paths to Node and the script, and a `PATH` on which `gh`, `git`, `claude` and `codex` were found at install time. It contains no secret. `install` twice updates it. `uninstall` keeps config and history and says where they are.
 - [ ] **Step 3: Doctor tests.** One line per check, with a fix for each failure: Node version, `git`, `gh` login, each agent's login, plugin versions, config, repo-file values that were ignored, each clone's path, the service, the last check per repo, and the Task 2 result for each agent's sandbox. It exits 1 if anything fails. `add` prints the sandbox limits too.
 - [ ] **Step 4: Logs.** JSON lines, redacted, rotated at 10 MB, five files kept.
