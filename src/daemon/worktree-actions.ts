@@ -8,6 +8,8 @@ import type { WorkspaceRequest, WorkspaceResult } from '../core/ports.js'
 import { blocked, type Attempt, type Next } from './attempts.js'
 import { asked, reasonOf, type RepoContext } from './context.js'
 import type { Look } from './look.js'
+import { logSafe } from './plugin-calls.js'
+import { removeIfTampered } from './worktree-guard.js'
 
 type RefreshStatus = NonNullable<PrHistory['refreshed']>['status']
 
@@ -18,8 +20,21 @@ interface Rebased {
   readonly pushed?: string
 }
 
-const workspace = (ctx: RepoContext, { facts }: Look, op: WorkspaceRequest['op'], expectSha = facts.headSha) =>
-  asked(ctx.forge.workspace({ ...ctx.clone, pr: facts.number, folder: ctx.folder, op, expectSha }))
+// The script runs git in the worktree, so a worktree that was tampered with is deleted first. Its record is left, and
+// the script can still clean that up.
+const checkTree = ({ journal, clone: { repo }, log }: RepoContext, { facts: { number: pr } }: Look, op: WorkspaceRequest['op']): void => {
+  const tree = journal.history(repo, pr).workspace
+  const wrong = tree === null ? null : removeIfTampered(tree.path, tree.gitFile)
+  if (wrong === null) return
+  const what = `the worktree was deleted, because it was tampered with: ${wrong}`
+  log(logSafe(`${repo}#${pr}: ${what}`))
+  if (op !== 'leave' && op !== 'discard') throw new Error(what)
+}
+
+const workspace = (ctx: RepoContext, look: Look, op: WorkspaceRequest['op'], expectSha = look.facts.headSha) => {
+  checkTree(ctx, look, op)
+  return asked(ctx.forge.workspace({ ...ctx.clone, pr: look.facts.number, folder: ctx.folder, op, expectSha }))
+}
 
 const update = (ctx: RepoContext, { facts }: Look, patch: Partial<PrHistory>): void =>
   ctx.journal.update(ctx.clone.repo, facts.number, patch)

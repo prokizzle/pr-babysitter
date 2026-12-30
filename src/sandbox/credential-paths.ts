@@ -15,7 +15,18 @@ const IN_HOME = [
   '.claude/.credentials.json',
   '.config/babysit',
   '.local/state/babysit',
+  // What a shell runs when it starts. People export tokens there.
+  '.zshenv',
+  '.zprofile',
+  '.zshrc',
+  '.zlogin',
+  '.bash_profile',
+  '.bashrc',
+  '.profile',
+  '.config/fish',
 ] as const
 
+export const credentialPathsIn = (home: string): readonly string[] => IN_HOME.map((path) => join(home, path))
+
 // Where logins and keys are kept. No command that runs PR code may read these.
-export const CREDENTIAL_PATHS: readonly string[] = IN_HOME.map((path) => join(homedir(), path))
+export const CREDENTIAL_PATHS: readonly string[] = credentialPathsIn(homedir())

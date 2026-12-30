@@ -1,5 +1,5 @@
 // The refresh of a PR's branch, and the worktrees that it leaves behind.
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { aWork } from '../fakes/decide.js'
@@ -100,6 +100,40 @@ describe('a refresh', () => {
     expect(events(w, 'refresh.failed')).toHaveLength(1)
     fails = false
     await w.time.pass(MINUTE)
+    expect(w.fake.effects()).toEqual(['push a/app#7'])
+  })
+})
+
+describe('a worktree that was tampered with', () => {
+  const tamper = (path: string) => { rmSync(join(path, '.git')); mkdirSync(join(path, '.git')) }
+  test('is deleted before the forge is asked to clean up', async () => {
+    const { w } = await conflicting()
+    const path = history(w).workspace?.path ?? ''
+    tamper(path)
+    let wasThere: readonly boolean[] = []
+    w.fake.beforeCall(({ method }) => { if (method === 'workspace') wasThere = [...wasThere, existsSync(path)] })
+    w.fake.change(APP, 7, { state: 'closed' })
+    await w.time.pass(MINUTE)
+    expect(wasThere).toEqual([false])
+    expect(events(w, 'clean_up.done')).toHaveLength(1)
+    expect(w.logged()).toEqual([expect.stringContaining('.git')])
+  })
+  test('is never pushed', async () => {
+    const w = aWorld()
+    w.fake.addPr(APP, { behindBase: true })
+    let isDone = false
+    w.fake.beforeCall(({ method }) => {
+      const path = method === 'workspace' ? history(w).workspace?.path : undefined
+      if (path === undefined || isDone) return
+      isDone = true
+      tamper(path)
+    })
+    await w.start()
+    expect(isDone).toBe(true)
+    expect(w.fake.effects()).toEqual([])
+    expect(events(w, 'refresh.failed')).toMatchObject([{ reason: expect.stringContaining('.git') }])
+    expect(w.worktrees()).toEqual([])
+    await w.time.pass(5 * MINUTE)
     expect(w.fake.effects()).toEqual(['push a/app#7'])
   })
 })

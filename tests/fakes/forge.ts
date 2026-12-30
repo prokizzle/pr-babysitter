@@ -188,7 +188,7 @@ export const fakeForge = (clock: Clock) => {
     if (refusesToLeave) return stopped('somebody else uses it', tree)
     const hasWork = tree.isMidRebase || tree.head !== tree.recorded
     if (p.op === 'leave' && hasWork) return stopped('it holds commits that were not pushed', tree)
-    rmSync(tree.path, { recursive: true })
+    rmSync(tree.path, { recursive: true, force: true })
     setTree(p, null)
     return { status: 'ok', path: null, headSha: null, detail: 'removed' }
   }

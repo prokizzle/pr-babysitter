@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { CREDENTIAL_PATHS } from '../../src/sandbox/credential-paths.js'
+import { CREDENTIAL_PATHS, credentialPathsIn } from '../../src/sandbox/credential-paths.js'
 import { seatbeltProfile } from '../../src/sandbox/seatbelt.js'
 import { createDecoyApp, forgetDecoyApp } from './decoy-app.js'
 
@@ -252,11 +252,68 @@ test('the credential paths are absolute and name the known stores', () => {
     [
       '.ssh', '.config/gh', 'Library/Keychains', '.aws', '.netrc', '.npmrc', '.docker/config.json', '.gnupg',
       '.git-credentials', '.codex/auth.json', '.claude/.credentials.json', '.config/babysit',
-      '.local/state/babysit',
+      '.local/state/babysit', '.zshenv', '.zprofile', '.zshrc', '.zlogin', '.bash_profile', '.bashrc', '.profile', '.config/fish',
     ].map((path) => join(home, path)),
   )
 })
-test('the real credential paths make a valid profile', () => {
-  const p = seatbeltProfile({ writable: [worktree], denyRead: CREDENTIAL_PATHS })
-  expect(runInside('/usr/bin/true', [], p)).toMatchObject({ status: 0, stderr: '' })
+
+describe('the credential paths of a home', () => {
+  // Every file here is a decoy. To make a profile looks into the folders, which must not be the owner's.
+  const home = at('home')
+  const dotfiles = join(home, 'dotfiles')
+  const decoy = (...path: readonly string[]): string => {
+    const file = join(home, ...path)
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, DECOY_TEXT)
+    return file
+  }
+  const cat = (file: string) =>
+    runInside('/bin/cat', [file], seatbeltProfile({ writable: [worktree], denyRead: credentialPathsIn(home) }))
+  const expectClosed = (file: string) => {
+    expect(run('/bin/cat', [file])).toMatchObject({ status: 0, stdout: DECOY_TEXT })
+    expect(cat(file)).toMatchObject({ status: 1, stdout: '' })
+  }
+  beforeAll(() => { mkdirSync(join(home, '.config'), { recursive: true }) })
+
+  test('make a valid profile, also when nothing of it is there', () => {
+    const p = seatbeltProfile({ writable: [worktree], denyRead: credentialPathsIn(at('no-home')) })
+    expect(runInside('/usr/bin/true', [], p)).toMatchObject({ status: 0, stderr: '' })
+  })
+  test.each(['.netrc', '.zshenv', '.config/fish/config.fish', '.ssh/id_decoy'])('close %s', (name) => expectClosed(decoy(name)))
+  test('leave other files open', () => {
+    expect(cat(decoy('.gitconfig'))).toMatchObject({ status: 0, stdout: DECOY_TEXT })
+  })
+  test('close the target of a link to a file, also over a second link', () => {
+    const target = decoy('dotfiles', 'npmrc')
+    symlinkSync('npmrc', join(dotfiles, 'npmrc-link'))
+    symlinkSync(join(dotfiles, 'npmrc-link'), join(home, '.npmrc'))
+    for (const file of [join(home, '.npmrc'), join(dotfiles, 'npmrc-link'), target]) expectClosed(file)
+  })
+  test('close the target of a link to a folder', () => {
+    const target = decoy('dotfiles', 'aws', 'credentials')
+    symlinkSync(join(dotfiles, 'aws'), join(home, '.aws'))
+    expectClosed(join(home, '.aws', 'credentials'))
+    expectClosed(target)
+  })
+  test('close the target of a link inside a closed folder', () => {
+    const target = decoy('dotfiles', 'gh', 'hosts.yml')
+    const second = decoy('elsewhere', 'deeper', 'token')
+    symlinkSync(join(home, 'elsewhere'), join(dotfiles, 'gh', 'more'))
+    mkdirSync(join(home, '.config', 'gh'))
+    symlinkSync(target, join(home, '.config', 'gh', 'hosts.yml'))
+    symlinkSync(join(dotfiles, 'gh'), join(home, '.config', 'gh', 'folder'))
+    for (const file of [join(home, '.config', 'gh', 'hosts.yml'), target, second]) expectClosed(file)
+  })
+  test('do not close everything because of a link to a folder that holds the home or the worktree, or to nothing', () => {
+    mkdirSync(join(home, '.gnupg'))
+    symlinkSync(home, join(home, '.gnupg', 'home'))
+    symlinkSync(root, join(home, '.gnupg', 'root'))
+    symlinkSync('/', join(home, '.gnupg', 'top'))
+    symlinkSync(join(home, '.gnupg'), join(home, '.gnupg', 'itself'))
+    symlinkSync(join(home, 'nothing'), join(home, '.gnupg', 'nothing'))
+    writeFileSync(join(worktree, 'open'), DECOY_TEXT)
+    expect(cat(join(worktree, 'open'))).toMatchObject({ status: 0 })
+    expect(cat(decoy('.gitconfig'))).toMatchObject({ status: 0 })
+    expectClosed(decoy('.gnupg', 'key'))
+  })
 })

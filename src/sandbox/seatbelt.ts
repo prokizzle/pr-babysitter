@@ -1,5 +1,5 @@
-import { realpathSync } from 'node:fs'
-import { basename, dirname, isAbsolute, join } from 'node:path'
+import { dirname } from 'node:path'
+import { realPath, withLinkTargets } from './links.js'
 
 export type SandboxLimits = {
   readonly writable: readonly string[]
@@ -31,27 +31,6 @@ const rule = (action: string, kind: string, values: readonly string[]): readonly
 const socketRule = (action: string, kind: string, paths: readonly string[]): readonly string[] =>
   paths.map((path) => `(${action} network-outbound (remote unix-socket ${filters(kind, [path])}))`)
 
-const isMissing = (error: unknown): boolean =>
-  error instanceof Error && 'code' in error && error.code === 'ENOENT'
-
-// The kernel compares real paths. A path that does not exist yet is resolved as
-// far as it does exist.
-const realPath = (path: string): string => {
-  if (!isAbsolute(path)) throw new Error(`A sandbox path must be absolute: ${path}`)
-  try {
-    return realpathSync.native(path)
-  } catch (error) {
-    if (!isMissing(error)) throw error
-    return join(realPath(dirname(path)), basename(path))
-  }
-}
-
-// A login file can be a link into, say, a dotfiles folder: protect both.
-const linkAndTarget = (path: string): readonly string[] => {
-  const target = realPath(path)
-  return [...new Set([join(realPath(dirname(path)), basename(path)), target])]
-}
-
 const ancestors = (path: string): readonly string[] =>
   dirname(path) === path ? [] : [dirname(path), ...ancestors(dirname(path))]
 
@@ -61,7 +40,7 @@ const ancestors = (path: string): readonly string[] =>
  */
 export const seatbeltProfile = ({ writable, denyRead }: SandboxLimits): string => {
   const open = writable.map(realPath)
-  const closed = denyRead.flatMap(linkAndTarget)
+  const closed = withLinkTargets(denyRead, open)
   return [
     '(version 1)',
     '(allow default)',
