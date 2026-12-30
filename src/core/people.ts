@@ -1,0 +1,200 @@
+// What people said on a PR, and what of it is still open.
+import type { Actor, Comment, PrFacts, Reading, Review, Thread } from './facts.js'
+
+export interface Known {
+  readonly readings: readonly Reading[]
+  // Marker IDs of the comments that the program wrote.
+  readonly ours: ReadonlySet<string>
+  // Comment ID to the version that was dealt with.
+  readonly handled: ReadonlyMap<string, string>
+  // IDs of the questions that the program's stored decision answered.
+  readonly settledByProgram: ReadonlySet<string>
+  // Values of resolutionKey, written when the program resolves a thread.
+  readonly resolvedOnce: ReadonlySet<string>
+  readonly mergedPrs: ReadonlySet<number>
+  readonly ourArmings: ReadonlySet<number>
+  readonly armingUnfinished: boolean
+  readonly ourPushes: ReadonlySet<string>
+}
+
+export interface OpenWords {
+  readonly by: string
+  readonly quote: string
+  readonly commentId: string
+}
+
+// The ID of the stand-in that a failed read yields, so that no list is empty by mistake.
+// It names nothing on the forge: never act on it.
+export const UNREADABLE = 'unreadable'
+
+const nobody = (kind: Actor['kind']): Actor => ({ login: 'unknown', kind, canWrite: false })
+
+const unreadableComment = (reason: string): Comment => ({
+  id: UNREADABLE,
+  author: nobody('person'),
+  body: `could not read the comments: ${reason}`,
+  at: 0,
+  version: '',
+  threadId: null,
+  markerId: null,
+})
+
+const isOurs = (c: Comment, k: Known): boolean => c.markerId !== null && k.ours.has(c.markerId)
+const isPersons = (c: Comment, k: Known): boolean => c.author.kind === 'person' && !isOurs(c, k)
+const isHandled = (c: Comment, k: Known): boolean => k.handled.get(c.id) === c.version
+const readingOf = (c: Comment, k: Known): Reading | undefined =>
+  k.readings.findLast((r) => r.commentId === c.id && r.version === c.version)
+
+interface Said {
+  readonly comment: Comment
+  readonly reading: Reading
+}
+
+const readWords = (comments: readonly Comment[], k: Known): readonly Said[] =>
+  comments
+    .filter((c) => isPersons(c, k))
+    .flatMap((comment) => {
+      const reading = readingOf(comment, k)
+      return reading === undefined ? [] : [{ comment, reading }]
+    })
+
+// An edit makes the words as new as the edit. A version that is a hash says nothing about time.
+const wordsAt = ({ at, version }: Comment): number =>
+  /^\d{4}-\d{2}-\d{2}T/.test(version) ? Math.max(at, Date.parse(version)) : at
+
+const isSettledByReply = ({ comment }: Said, all: readonly Said[]): boolean =>
+  all.some(
+    ({ comment: reply, reading }) =>
+      reading.settles.includes(comment.id) &&
+      reply.at > wordsAt(comment) &&
+      (reply.author.login === comment.author.login || reply.author.canWrite),
+  )
+
+const personArmedAfter = ({ comment }: Said, f: PrFacts, k: Known): boolean =>
+  f.autoMerge !== null &&
+  f.autoMerge.by.kind === 'person' &&
+  !k.armingUnfinished &&
+  !k.ourArmings.has(f.autoMerge.at) &&
+  f.autoMerge.at > wordsAt(comment)
+
+const open = (kind: Reading['kind'], comments: readonly Comment[], k: Known): readonly Said[] => {
+  const all = readWords(comments, k)
+  return all.filter((said) => said.reading.kind === kind && !isSettledByReply(said, all))
+}
+
+const words = ({ comment, reading }: Said): OpenWords => ({
+  by: comment.author.login,
+  quote: reading.quote,
+  commentId: comment.id,
+})
+
+const unreadableWords = (reason: string): readonly OpenWords[] => {
+  const { author, body, id } = unreadableComment(reason)
+  return [{ by: author.login, quote: body, commentId: id }]
+}
+
+export const unreadComments = (f: PrFacts, k: Known): readonly Comment[] =>
+  f.comments.ok
+    ? f.comments.value.filter((c) => isPersons(c, k) && readingOf(c, k) === undefined)
+    : [unreadableComment(f.comments.reason)]
+
+export const openHolds = (f: PrFacts, k: Known): readonly OpenWords[] => {
+  if (!f.comments.ok) return unreadableWords(f.comments.reason)
+  return open('hold', f.comments.value, k)
+    .filter(({ reading }) => reading.waitsForPr === null || !k.mergedPrs.has(reading.waitsForPr))
+    .filter((said) => !personArmedAfter(said, f, k))
+    .map(words)
+}
+
+export const openQuestions = (f: PrFacts, k: Known): readonly OpenWords[] => {
+  if (!f.comments.ok) return unreadableWords(f.comments.reason)
+  return open('question', f.comments.value, k)
+    .filter(({ comment }) => !k.settledByProgram.has(comment.id))
+    .map(words)
+}
+
+// listOnly: requests by people whose requests start no work.
+export const openChanges = (
+  f: PrFacts,
+  k: Known,
+): { readonly act: readonly Comment[]; readonly listOnly: readonly Comment[] } => {
+  if (!f.comments.ok) return { act: [], listOnly: [unreadableComment(f.comments.reason)] }
+  const threads = f.threads.ok ? f.threads.value : []
+  const resolved = new Set(threads.filter((t) => t.resolved).map((t) => t.id))
+  const changes = open('change', f.comments.value, k)
+    .map(({ comment }) => comment)
+    .filter((c) => !isHandled(c, k) && !(c.threadId !== null && resolved.has(c.threadId)))
+  const startsWork = (c: Comment) => c.author.canWrite || c.author.login === f.author.login
+  return { act: changes.filter(startsWork), listOnly: changes.filter((c) => !startsWork(c)) }
+}
+
+const commentsById = (f: PrFacts): ReadonlyMap<string, Comment> =>
+  new Map(f.comments.ok ? f.comments.value.map((c) => [c.id, c]) : [])
+
+// The thread as others left it. Our own replies are left out: posting one is no reason to resolve again.
+export const resolutionKey = (t: Thread, f: PrFacts, k: Known): string => {
+  const byId = commentsById(f)
+  const others = t.comments.flatMap((id) => {
+    const comment = byId.get(id)
+    if (comment === undefined) return [[id, null]]
+    return isOurs(comment, k) ? [] : [[id, comment.version]]
+  })
+  return JSON.stringify([t.id, others])
+}
+
+// Unresolved, with nothing left to do in them.
+export const finishedThreads = (f: PrFacts, k: Known): readonly Thread[] => {
+  if (!f.threads.ok || !f.comments.ok) return []
+  const byId = commentsById(f)
+  const { act, listOnly } = openChanges(f, k)
+  const stillOpen = new Set([
+    ...unreadComments(f, k).map((c) => c.id),
+    ...[...openHolds(f, k), ...openQuestions(f, k)].map((w) => w.commentId),
+    ...[...act, ...listOnly].map((c) => c.id),
+  ])
+  const isDone = (id: string): boolean => {
+    const comment = byId.get(id)
+    if (comment === undefined) return false
+    if (isOurs(comment, k) || isHandled(comment, k)) return true
+    return comment.author.kind === 'person' && !stillOpen.has(id)
+  }
+  return f.threads.value.filter(
+    (t) =>
+      !t.resolved &&
+      t.comments.length > 0 &&
+      t.comments.every(isDone) &&
+      !k.resolvedOnce.has(resolutionKey(t, f, k)),
+  )
+}
+
+// Each reviewer's latest approval or request for changes. A comment-only review is not a vote.
+export const latestVotes = (
+  reviews: readonly Review[],
+  kind: Actor['kind'],
+): readonly Review[] => {
+  const votes = reviews
+    .filter((r) => r.author.kind === kind && r.vote !== 'commented')
+    .toSorted((a, b) => a.at - b.at)
+  return [...new Map(votes.map((r) => [r.author.login, r])).values()]
+}
+
+export const blockingReviews = (f: PrFacts, kind: Actor['kind']): readonly Review[] =>
+  f.reviews.ok
+    ? latestVotes(f.reviews.value, kind).filter((r) => r.vote === 'changes_requested')
+    : [{ id: UNREADABLE, author: nobody(kind), vote: 'changes_requested', sha: f.headSha, at: 0 }]
+
+// People and teams with an unanswered review request. Any later review is an answer.
+export const waitingReviewers = (f: PrFacts): readonly string[] => {
+  if (!f.requested.ok) return [`could not read the review requests: ${f.requested.reason}`]
+  // Replies in a thread can count as reviews, so the author could otherwise answer for a team.
+  const reviews = (f.reviews.ok ? f.reviews.value : []).filter(
+    (r) => r.author.login !== f.author.login,
+  )
+  return f.requested.value
+    .filter((r) => r.kind !== 'bot')
+    .filter(({ kind, name, members, at }) => {
+      const who = kind === 'team' ? members : [name]
+      return !reviews.some((r) => who.includes(r.author.login) && r.at > at)
+    })
+    .map((r) => r.name)
+}
