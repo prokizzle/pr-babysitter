@@ -495,7 +495,7 @@ Order inside `decide`, first match wins:
 | 11 | A hard call is active | its next step (Task 16) |
 | 12 | Major update without permission, a person's question, or a superseded PR | first `block` if the owner rejected a question on this PR and no person has pushed since, whatever its situation, with the exceptions in Task 16; a refused major update or irreversible change stays blocked until it changes. Else a hard call (Task 16) |
 | 13 | Behind its base, a rebase reason from "Decisions made in this plan" holds, and no refresh was tried for this head and base, or a `stopped` one is past its `retryAt`. A `conflicts` result counts for every base while its worktree exists: row 14 finishes that rebase first | `refresh` |
-| 14 | Conflict, an open change to act on, an unhandled bot comment, or a failed check | `job` (Task 17) |
+| 14 | Conflict, an open change to act on, an unhandled bot comment in an unresolved review thread, or a failed check | `job` (Task 17). `block` if the PR's branch cannot be pushed to |
 | 15 | A finished thread that the program has not resolved before | `resolve` |
 | 16 | Bot changes-requested and no unresolved thread | `dismiss_bot_review` |
 | 17 | `irreversible` is the only gate failure, or a risky place was not yet assessed for this patch and nothing else fails | `job` assess_irreversible, or `ask` (Task 16) |
@@ -505,6 +505,8 @@ Order inside `decide`, first match wins:
 | 21 | `merge = "auto"`, `awake`, and `reviewDecision` is `required` | `none`, waits for an approval |
 | 22 | `auto`, `anytime`, and already armed | `none`, outcome `merge-ready` |
 | 23 | Otherwise | `merge`: `now` for `awake`, `when_allowed` for `anytime`, `admin` for `admin`; squash if allowed, else rebase, else merge |
+
+A bot's comment outside a review thread never starts work or stops a merge: many are status reports that change after every push. A bot that asks for changes in a review is still covered by the gate.
 
 Failed reads: people.ts answers a failed read with a stand-in whose ID is `UNREADABLE`, so that nothing looks clear. No row acts on a stand-in. Rows 3, 8, 12, 14, 15 and 16 pass over it, and the PR ends at row 19 with `unreadable`, which is tried again after a minute. In particular a failed read never turns auto-merge off. One test per row.
 
@@ -528,6 +530,28 @@ Outcomes: a `none` that waits is `blocked`, with a `retryAt` when it waits on ti
 - [ ] **Step 3: Schedule tests.** Moving: 60 s. Quiet: 1, 2, 4, 8, 15, 15 minutes. Rate limit under 20%: doubled. Under 5%: wait until `resetsAt`. A change in the last 10 minutes counts as moving.
 - [ ] **Step 4: Run, see FAIL, implement one small function per row, run again.** Until Stage B, rows 8, 10 to 12, 14 and 17 return `block` with "needs an agent". Expected: PASS.
 - [ ] **Step 5: Commit** `feat: decide the next action for a PR`
+
+### Task 9b: Points left by Tasks 8 and 9
+
+**Files:**
+- Modify: `src/plugins/github/{overview,profile,pull-request,superseded,queries}.ts`, `src/core/{actions,hash,rows-work,people}.ts`, and the rows files where needed
+- Test: the tests beside them
+
+**Interfaces:** none change, except that `PrSummary.armed` is also true for a PR that is in the merge queue.
+
+- [ ] **Step 1: Failing tests, GitHub plugin.**
+  - A PR in the merge queue without auto-merge has `armed: true` and `autoMerge: null`. `decide` then waits under `awake`, `anytime` and `admin`, does not repeat the merge, and a new hold takes the PR out of the queue.
+  - Branch rules on more than one page: every page counts for `methods`, or the read fails.
+  - `canPush` is true for a fork only if the viewer can also write to the base repo.
+  - An unexpected shape of a newer PR in `superseded.ts` is an error, not "no newer PR".
+  - A planted `core.fsmonitor` in the clone does not run during start, rebase, push and leave. The hook test also checks `start`.
+- [ ] **Step 2: Failing tests, core.**
+  - A bot's comment outside a review thread, also one edited after each push, neither starts work nor stops a merge. One in an unresolved thread still does.
+  - A PR that cannot be pushed to gives `block` in row 14 and never a job.
+  - The IDs of `reply`, `close` and `note_scope` name their target only: other wording gives the same ID.
+  - The hash of a job's `input` throws on a value that is not plain JSON, such as a `Map`.
+- [ ] **Step 3: Run, see FAIL, implement, run again.** Expected: PASS.
+- [ ] **Step 4: Commit** `fix: close the points left by the plugin and decision reviews`
 
 ### Task 10: Engine
 
@@ -566,6 +590,7 @@ interface WatchedRepo { repo: string; path: string; mode: 'act' | 'watch-only'; 
   - Disarm, armed again by a person, a new hold: a second disarm happens. In `anytime`, arm, hold, settled: it arms again. After arming, `armedAt` joins `ourArmings`, also when the local clock is two minutes off.
   - A merge that a harmless comment interrupted succeeds later on the same commit. A failed action is tried again after 1, 2, 4, up to 60 minutes. `done: false` is a failed action, such as a merge that GitHub does not allow yet; it is never tried again in the next pass before that time. A merge's failures count per head, so a `disarm` between two of them does not start the count again. An `armedAt` joins `ourArmings` also when `done` is false.
   - `clean_up` discards for a closed PR, watch-only, a moved head, or dropped work. What was discarded is journaled first. The same transaction clears `workspace`, `work` and `refreshed`, so a conflict is rebased again before its next job, one that applies a hard call included. If the script refuses, the path is reported once.
+  - A `refresh` that ends as `conflicts` or `stopped` is completed with `ok: false`, so that it can run again at the same head and base.
   - The SHA of a push is journaled in `ourPushes` before the push.
   - The engine passes its clock to `openJournal`. The journal's folder has mode 0700. The clock is the `Clock` of `src/daemon/clock.ts`. A plugin gets only the environment it is given, so pass `PATH` and `HOME`. A PR whose journal row is damaged, or whose update the journal refuses because an ID holds a secret pattern, is reported once and never merged; the other PRs go on.
   - A red default branch emits `default_branch.red` once per commit.
