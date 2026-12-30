@@ -1,5 +1,5 @@
 // `babysit doctor` against the whole program, with a fake forge, fake agents and a fake launchctl. No real login is read.
-import { readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 import type { Machine } from '../../src/cli/context.js'
@@ -173,6 +173,45 @@ describe('what is wrong is named with its fix, and the code is 1:', () => {
     const w = await setUp()
     writeFileSync(join(w.home, 'Library/LaunchAgents/dev.babysit.daemon.plist'), 'x')
     await fails(w, 'The file of the service cannot be read', 'babysit install')
+  })
+  // Each other check still has its line.
+  const failsAlone = async (w: Awaited<ReturnType<typeof setUp>>, what: string, fix: string) => {
+    const service = /The service is installed and loaded/
+    const others = (await w.doctor()).out.split('\n').filter((l) => l !== '' && !service.test(l))
+    return async (breakIt: () => void) => {
+      breakIt()
+      const out = await fails(w, what, fix)
+      expect(failures(out)).toHaveLength(1)
+      for (const line of others) expect(out).toContain(line)
+    }
+  }
+  test('a plist that its owner cannot read, which an install repairs', async () => {
+    const w = await setUp()
+    const file = join(w.home, 'Library/LaunchAgents/dev.babysit.daemon.plist')
+    await (await failsAlone(w, 'The file of the service cannot be read', 'babysit install'))(() => chmodSync(file, 0o000))
+    expect((await w.doctor()).out).toContain('sudo chown "$USER" ~/Library/LaunchAgents')
+    await w.on('install')
+    expect((await w.doctor()).code).toBe(0)
+  })
+  test('a launchctl that cannot be run', async () => {
+    const w = await setUp()
+    let isBroken = false
+    const launchctl: Machine['launchctl'] = async (args) => {
+      if (isBroken) throw new Error('/bin/launchctl could not be run: ENOENT')
+      return w.launchctl.run(args)
+    }
+    const doctor = () => runWith(w.home, ['doctor'], { machine: { ...w.own, launchctl }, now: w.clock.now })
+    await (await failsAlone({ ...w, doctor }, 'The service could not be checked: /bin/launchctl could not be run: ENOENT', 'Try again'))(() => { isBroken = true })
+  })
+  test('a clone in a folder that cannot be looked into', async () => {
+    const w = await setUp()
+    const parent = join(w.clone(APP), '..')
+    chmodSync(parent, 0o000)
+    try {
+      await fails(w, `a/app: its clone ${w.clone(APP)} cannot be looked at: EACCES`, 'access')
+    } finally {
+      chmodSync(parent, 0o755)
+    }
   })
   test('a program that the service cannot find', async () => {
     await fails(await setUp({ programs: ['gh', 'git', 'jq'] }), 'The service cannot find claude', 'babysit install')

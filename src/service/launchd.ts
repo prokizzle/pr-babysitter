@@ -154,11 +154,17 @@ export interface ServiceState {
   readonly isLoaded: boolean
 }
 
-export const serviceState = async (host: ServiceHost): Promise<ServiceState> => {
-  const file = fileOf(host)
-  const installed = existsSync(file) ? (readPlist(readFileSync(file, 'utf8')) ?? 'unreadable') : 'no'
-  return { installed, isLoaded: await isLoaded(host) }
+const installedIn = (file: string): ServiceState['installed'] => {
+  try {
+    return readPlist(readFileSync(file, 'utf8')) ?? 'unreadable'
+  } catch (error) {
+    return error instanceof Error && 'code' in error && error.code === 'ENOENT' ? 'no' : 'unreadable'
+  }
 }
+
+/** Rejects only if launchctl does. */
+export const serviceState = async (host: ServiceHost): Promise<ServiceState> =>
+  ({ installed: installedIn(fileOf(host)), isLoaded: await isLoaded(host) })
 
 const LAUNCHCTL_LIMIT_MS = 60_000
 

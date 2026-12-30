@@ -103,6 +103,19 @@ describe('the state', () => {
     writeFileSync(w.file, 'something else')
     expect(await serviceState(w.host)).toEqual({ installed: 'unreadable', isLoaded: true })
   })
+  test('of a file or a folder without the right to read it is unreadable, and not "no"', async () => {
+    const w = world()
+    await installService(w.host, PROGRAM)
+    chmodSync(w.file, 0o000)
+    expect(await serviceState(w.host)).toEqual({ installed: 'unreadable', isLoaded: true })
+    const folder = join(w.file, '..')
+    chmodSync(folder, 0o000)
+    try {
+      expect(await serviceState(w.host)).toEqual({ installed: 'unreadable', isLoaded: true })
+    } finally {
+      chmodSync(folder, 0o755)
+    }
+  })
 })
 
 test('launchctl is run with its arguments as they are, and its code and error text come back', async () => {

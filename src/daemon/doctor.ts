@@ -52,6 +52,8 @@ const MINUTE = 60_000
 // The longest gap between two checks is half of it.
 const OVERDUE_MS = 60 * MINUTE
 const INSTALL = 'Run: babysit install'
+// An install puts a new file in the place of the old one, whoever owns that. For this it needs only the folder.
+const REPLACE = `${INSTALL}. If it cannot write the file, first run: sudo chown "$USER" ~/Library/LaunchAgents && chmod u+rwx ~/Library/LaunchAgents`
 
 const ok = (what: string): Check => ({ status: 'ok', what, fix: null })
 const note = (what: string, fix: string | null = null): Check => ({ status: 'note', what, fix })
@@ -123,7 +125,11 @@ const configChecks = (config: Config): readonly Check[] => {
 const isFolder = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false
 
 const cloneCheck = async (forge: Forge, { repo, path }: Clone): Promise<Check> => {
-  if (!isFolder(path)) return failed(`${repo}: its clone ${path} is not there`, `Put it back. Or run: babysit remove ${path}, and then: babysit add <its new path>`)
+  try {
+    if (!isFolder(path)) return failed(`${repo}: its clone ${path} is not there`, `Put it back. Or run: babysit remove ${path}, and then: babysit add <its new path>`)
+  } catch (error) {
+    return failed(`${repo}: its clone ${path} cannot be looked at: ${reasonOf(error)}`, 'Give yourself access to the folder and to those above it')
+  }
   try {
     const found = (await forge.identify({ path })).repo
     if (found.toLowerCase() === repo.toLowerCase()) return ok(`${repo}: its clone is at ${path}`)
@@ -169,12 +175,20 @@ const repoChecks = async (forge: Forge, config: Config): Promise<readonly Check[
 
 const installedChecks = ({ installed, isLoaded }: ServiceState, programs: readonly string[]): readonly Check[] => {
   if (installed === 'no') return [failed('The service is not installed, so babysit does not start at login', INSTALL)]
-  if (installed === 'unreadable') return [failed('The file of the service cannot be read', INSTALL)]
+  if (installed === 'unreadable') return [failed('The file of the service cannot be read', REPLACE)]
   const gone = [installed.node, installed.script].filter((file) => !existsSync(file))
     .map((file) => failed(`The service starts ${file}, which is not there`, INSTALL))
   const missing = programs.filter((program) => !isOnPath(program, installed.path))
     .map((program) => failed(`The service cannot find ${program} in its PATH`, `Install ${program}. Then run: babysit install`))
   return [isLoaded ? ok('The service is installed and loaded') : failed('The service is installed, but not loaded', INSTALL), ...gone, ...missing]
+}
+
+const serviceChecks = async ({ service }: DoctorDeps, programs: readonly string[]): Promise<readonly Check[]> => {
+  try {
+    return installedChecks(await service(), programs)
+  } catch (error) {
+    return [failed(`The service could not be checked: ${reasonOf(error)}`, 'Try again. If that does not help, restart the Mac')]
+  }
 }
 
 const lastCheck = ({ repo, paused, problem, checkedAt }: RepoStatus, now: number): Check => {
@@ -210,6 +224,8 @@ const REAL: Starters = { startForge: startGitHub, startAgent, startNotifier }
 export const examine = async (deps: DoctorDeps): Promise<readonly Check[]> => {
   const starters = deps.starters ?? REAL
   const { config, checks } = readConfig(deps.paths.config)
+  const used = config === null ? [] : agentsInUse(config.owner.global).map(({ name }) => name)
+  const programs = [...NEEDED_PROGRAMS, ...AGENT_PROGRAMS.filter((name) => used.includes(name))]
   const handle = starters.startForge(unheard)
   const forge = forgeClient(handle)
   const [[github, repos], others, running, service] = await Promise.all([
@@ -221,15 +237,13 @@ export const examine = async (deps: DoctorDeps): Promise<readonly Check[]> => {
     }),
     Promise.all(config === null ? [] : [...agentChecks(starters, config), ...notifierChecks(starters, config)]),
     runningChecks(deps),
-    deps.service(),
+    serviceChecks(deps, programs),
   ])
   const plugins = [github, ...others]
   const versions = plugins.flatMap(({ version }) => (version === null ? [] : [version]))
-  const used = config === null ? [] : agentsInUse(config.owner.global).map(({ name }) => name)
-  const programs = [...NEEDED_PROGRAMS, ...AGENT_PROGRAMS.filter((name) => used.includes(name))]
   return [
     nodeCheck(deps.nodeVersion), ...plugins.flatMap((p) => p.checks), ...(versions.length === 0 ? [] : [ok(`Plugins: ${versions.join(', ')}`)]),
-    ...checks, ...repos, ...installedChecks(service, programs), ...running,
+    ...checks, ...repos, ...service, ...running,
     ...(config === null ? [] : agentLimits(config.owner.global).map((limit) => note(limit))),
   ].map(safe)
 }
