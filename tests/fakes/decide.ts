@@ -41,7 +41,7 @@ export const aWork = (over: Partial<Work> = {}): Work => ({
   ...over,
 })
 export const aWorkspace = (over: Partial<NonNullable<PrHistory['workspace']>> = {}): NonNullable<PrHistory['workspace']> => ({
-  path: '/worktrees/pr-7', headSha: HEAD, baseBranch: 'main', gitFile: 'gitdir: /x', isSpent: false, ...over,
+  path: '/worktrees/pr-7', headSha: HEAD, baseBranch: 'main', gitFile: 'gitdir: /x', gitLinks: new Map(), gitState: null, isSpent: false, ...over,
 })
 export const aRefresh = (over: Partial<NonNullable<PrHistory['refreshed']>> = {}): NonNullable<PrHistory['refreshed']> => ({
   headSha: HEAD, baseSha: aPr().baseSha, status: 'ok', detail: 'what the script said', retryAt: null, stopped: null, ...over,

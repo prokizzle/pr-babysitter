@@ -96,6 +96,8 @@ export interface AgentRun {
   readonly sandbox: boolean
   readonly extraWritable: readonly string[]
   readonly denyRead: readonly string[]
+  // Folders that nothing of the job may change, also if a folder above is open.
+  readonly denyWrite: readonly string[]
   readonly limitUsd: number
   readonly limitMs: number
 }

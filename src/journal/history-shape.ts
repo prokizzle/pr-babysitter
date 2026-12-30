@@ -130,7 +130,9 @@ const refreshed = ({ id, text }: Leaves) =>
   })
 
 const workspace = ({ id }: Leaves) =>
-  z.strictObject({ path: id, headSha: id, baseBranch: id, gitFile: id, isSpent: flag })
+  z.strictObject({
+    path: id, headSha: id, baseBranch: id, gitFile: id, gitLinks: mapOf(id, id), gitState: mapOf(id, id).nullable(), isSpent: flag,
+  })
 
 export const historyShape = (leaves: Leaves): z.ZodType<PrHistory> => {
   const { id, data } = leaves

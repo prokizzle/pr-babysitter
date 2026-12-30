@@ -26,6 +26,7 @@ export const AGENT_METHODS: MethodsOf<Agent> = {
       sandbox: z.boolean(),
       extraWritable: z.array(path),
       denyRead: z.array(path),
+      denyWrite: z.array(path),
       limitUsd: z.number().nonnegative(),
       limitMs: z.int().positive(),
     }),

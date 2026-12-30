@@ -12,7 +12,7 @@ const CLONE = { repo: 'a/app', path: '/clones/app' }
 const PR = { ...CLONE, pr: 7 }
 const RUN: AgentRun = {
   cwd: '/w', prompt: 'p', schema: { type: 'object' }, tier: 'mid', model: null, writable: false, sandbox: true,
-  extraWritable: [], denyRead: ['/secret'], limitUsd: 1, limitMs: 60_000,
+  extraWritable: [], denyWrite: [], denyRead: ['/secret'], limitUsd: 1, limitMs: 60_000,
 }
 const NOTICE = { event: 'pr.merged', title: 't', body: 'b', data: { a: 1 } }
 

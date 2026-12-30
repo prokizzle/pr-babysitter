@@ -53,7 +53,7 @@ export const jobsWorld = (config = '', start?: (t: AgentTarget) => PluginHandle)
   })
   const job = (kind: JobKind, over: Partial<JobToRun> = {}): JobToRun => ({
     id: `job-${++count}`, clone: { repo: REPO, path: w.clone }, facts: aPr({ comments: read([aComment()]) }), known: aKnown(),
-    request: aRequest(kind), reason: 'because of a test', settings: someSettings(), workspace: { path: w.tree, gitFile: w.gitFile }, diff: [], before: [],
+    request: aRequest(kind), reason: 'because of a test', settings: someSettings(), workspace: w.own, diff: [], before: [],
     signal: new AbortController().signal, store: (outcome) => { stored = [...stored, outcome] }, ...over,
   })
   return {

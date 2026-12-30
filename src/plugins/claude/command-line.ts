@@ -8,22 +8,27 @@ const WRITE_TOOLS = ['Bash', 'Edit', 'Write'] as const
 // They have a meaning in a rule. One that means another path would leave this one open without a word.
 const PATTERN_CHARACTERS = /[*?[\](){}!\\\p{Cc}]/u
 
-const readRulesFor = (path: string): readonly string[] => {
+const rulesFor = (tool: 'Read' | 'Edit', path: string): readonly string[] => {
   if (!isAbsolute(path) || PATTERN_CHARACTERS.test(path))
     throw new Error(`the path ${JSON.stringify(path)} cannot be closed to an agent: it is not absolute, or has a character with a special meaning`)
   // With one slash, the path would be relative to the settings.
-  return [`Read(/${path})`, `Read(/${path}/**)`]
+  return [`${tool}(/${path})`, `${tool}(/${path}/**)`]
 }
 
-const settingsFor = ({ writable, sandbox, denyRead, extraWritable }: AgentRun) => ({
+const settingsFor = ({ writable, sandbox, denyRead, denyWrite, extraWritable }: AgentRun) => ({
   disableAllHooks: true,
-  permissions: { allow: writable ? ['Bash'] : [], deny: denyRead.flatMap(readRulesFor) },
+  permissions: {
+    allow: writable ? ['Bash'] : [],
+    // For the tools that are no shell. A rule for Edit counts for Write too.
+    deny: [...denyRead.flatMap((path) => rulesFor('Read', path)), ...denyWrite.flatMap((path) => rulesFor('Edit', path))],
+  },
   sandbox: {
     // A job that only reads never needs to be without it.
     enabled: sandbox || !writable,
     failIfUnavailable: true,
     allowUnsandboxedCommands: false,
-    filesystem: { denyRead, allowWrite: extraWritable },
+    // Without `denyWrite`, commands in a linked worktree can write in the git folder of the clone.
+    filesystem: { denyRead, allowWrite: extraWritable, denyWrite },
     network: { allowedDomains: ['*'], allowLocalBinding: true },
   },
 })

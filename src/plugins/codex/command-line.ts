@@ -30,15 +30,18 @@ const checkPath = (path: string): void => {
 
 const isInside = (path: string, folder: string): boolean => !/^\.\.(?:\/|$)/.test(relative(folder, path))
 
-const filesystemFor = ({ cwd, writable, denyRead, extraWritable }: AgentRun, temporary: string): string => {
+const filesystemFor = ({ cwd, writable, denyRead, denyWrite, extraWritable }: AgentRun, temporary: string): string => {
   const closed = [...new Set(denyRead)]
   const open = writable ? [...new Set([temporary, ...extraWritable])] : []
-  for (const path of [...closed, temporary, ...extraWritable]) checkPath(path)
+  for (const path of [...closed, ...denyWrite, temporary, ...extraWritable]) checkPath(path)
   // Then a rule of the owner that allows a command would also take it out of the sandbox.
   if (closed.length === 0) throw new Error('a job in the sandbox needs at least one path that it may not read')
   // The more exact path wins.
   const reopened = [cwd, ...open].find((path) => closed.some((folder) => isInside(path, folder)))
   if (reopened !== undefined) throw new Error(`the folder ${reopened} cannot be opened to an agent: it is inside a closed one`)
+  // Nothing can be written but what is opened here.
+  const changeable = writable ? [cwd, ...open].find((path) => denyWrite.some((kept) => isInside(path, kept) || isInside(kept, path))) : undefined
+  if (changeable !== undefined) throw new Error(`the folder ${changeable} cannot be opened to an agent: it has, or is in, one that must not be changed: ${denyWrite.join(', ')}`)
   // A JSON string is also a TOML string.
   const entries = [...closed.map((path) => `${JSON.stringify(path)}="deny"`), ...open.map((path) => `${JSON.stringify(path)}="write"`)]
   return `{":root"="read",":workspace_roots"={"."="${writable ? 'write' : 'read'}"},${entries.join(',')}}`

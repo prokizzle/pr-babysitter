@@ -1,6 +1,7 @@
 // Makes the commits of a job. The agent only edits files, and says which of them belong to which commit.
 import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, normalize } from 'node:path'
+import type { OwnGit } from './git-data.js'
 import { git, tryGit } from './git.js'
 import { guardWorktree } from './worktree-guard.js'
 
@@ -133,10 +134,11 @@ const unfinished = async (tree: string): Promise<'rebase' | 'merge' | null> => {
 /**
  * Commits the work, or goes on with the rebase or merge that stopped at conflicts. Rejects with WorkRejected if the
  * returned paths or messages are wrong, and with WorktreeTampered if git could be led to run something. All processes of
- * the job must have ended. `expectedGitFile` is the content of `.git` from when the worktree was made.
+ * the job must have ended.
  */
-export const commitWork = async (worktree: string, expectedGitFile: string, commits: readonly CommitPlan[]): Promise<Committed> => {
-  await guardWorktree(worktree, expectedGitFile, commits.flatMap((c) => c.paths))
+export const commitWork = async (own: OwnGit, commits: readonly CommitPlan[]): Promise<Committed> => {
+  const { path: worktree } = own
+  await guardWorktree(own, commits.flatMap((c) => c.paths))
   const how = await unfinished(worktree)
   return how === null ? makeCommits(worktree, commits) : goOn(worktree, how, commits)
 }

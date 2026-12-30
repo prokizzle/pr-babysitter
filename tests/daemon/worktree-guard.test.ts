@@ -7,7 +7,7 @@ import { guardWorktree, removeIfTampered, WorktreeTampered } from '../../src/dae
 import { aWorktree } from '../fakes/worktree.js'
 
 type Tree = ReturnType<typeof aWorktree>
-const guard = (w: Tree, ...returned: readonly string[]) => guardWorktree(w.tree, w.gitFile, returned)
+const guard = (w: Tree, ...returned: readonly string[]) => guardWorktree(w.own, returned)
 const expectTampered = async (w: Tree, ...returned: readonly string[]) => {
   await expect(guard(w, ...returned)).rejects.toThrow(WorktreeTampered)
   expect(existsSync(w.mark)).toBe(false)
@@ -118,15 +118,15 @@ describe('a folder', () => {
     const w = aWorktree()
     symlinkSync(w.clone, join(w.tree, 'way-out'))
     w.plant('new/lib')
-    expect(await removeIfTampered(w.tree, w.gitFile)).toContain('new/lib/.git')
+    expect(await removeIfTampered(w.own)).toContain('new/lib/.git')
     expect(existsSync(w.tree)).toBe(false)
     expect(existsSync(join(w.clone, 'app.txt'))).toBe(true)
   })
   test('that is as it should be, or is gone, is left alone', async () => {
     const w = aWorktree()
-    expect(await removeIfTampered(w.tree, w.gitFile)).toBeNull()
+    expect(await removeIfTampered(w.own)).toBeNull()
     expect(existsSync(w.tree)).toBe(true)
-    expect(await removeIfTampered(join(w.root, 'gone'), w.gitFile)).toBeNull()
+    expect(await removeIfTampered({ ...w.own, path: join(w.root, 'gone') })).toBeNull()
   })
   test.each(['000', '300', '500'])('with a repository and a folder with the permissions %s is deleted too', async (mode) => {
     const w = aWorktree()
@@ -135,7 +135,7 @@ describe('a folder', () => {
     w.plant('new/lib')
     chmodSync(locked, Number.parseInt(mode, 8))
     try {
-      expect(await removeIfTampered(w.tree, w.gitFile)).toMatch(/new\/lib\/\.git|locked cannot be read/)
+      expect(await removeIfTampered(w.own)).toMatch(/new\/lib\/\.git|locked cannot be read/)
       expect(existsSync(w.tree)).toBe(false)
     } finally {
       if (existsSync(locked)) chmodSync(locked, 0o700)

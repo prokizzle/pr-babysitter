@@ -105,6 +105,7 @@ Every kind has the method `check`. Its `params` are empty. It says whether the p
 | `sandbox` | Whether commands must run in a sandbox |
 | `extraWritable` | More folders that the job may write to: the package caches |
 | `denyRead` | Files and folders that the job must not read: logins and keys |
+| `denyWrite` | Folders in which the job must not change anything, also if a folder above is open: the `.git` folder of the clone. A worktree has its git data there, and git runs what it says |
 | `limitUsd`, `limitMs` | What the job may cost, and how long it may take |
 
 The answer has the output, and what it cost. `usd` and `tokens` can be `null` if you do not know them:
@@ -116,7 +117,7 @@ The answer has the output, and what it cost. `usd` and `tokens` can be `null` if
 
 `why` is `budget`, `time`, `login`, `crash` or `bad_output`. A run whose cost nobody knows counts with the full limit of the job.
 
-It is the plugin that has to keep to `writable`, `sandbox`, `denyRead` and the limits. babysit cannot see whether it does. Nobody
+It is the plugin that has to keep to `writable`, `sandbox`, `denyRead`, `denyWrite` and the limits. babysit cannot see whether it does. Nobody
 has tested the sandbox of an agent that you add. `doctor` says so.
 
 ## In TypeScript

@@ -4,6 +4,8 @@ import { jobLimit, nextLocalDay } from '../core/spending.js'
 import { localDay } from '../core/summary.js'
 import type { AgentChoice } from './agent-choice.js'
 import { startAgent } from './agents.js'
+import { sharedGitOf } from './git-data.js'
+import { watchGit } from './git-watch.js'
 import { logIn, markIn } from './job-folder.js'
 import { beginJob, finishJob, type JobId } from './job-record.js'
 import { notEndedKey } from './job-recovery.js'
@@ -52,10 +54,10 @@ const outcomeOf = ({ deps: { clock, zone }, choice }: AttemptDeps, job: JobToRun
   return { is: 'failed', why: ran.why, detail: ran.detail, isWorktreeGone }
 }
 
-const workOf = ({ deps }: AttemptDeps, job: JobToRun, { cwd, candidates, limitUsd, folder }: Place): Work => ({
+const workOf = ({ deps }: AttemptDeps, job: JobToRun, { cwd, candidates, limitUsd, folder, worktree }: Place): Work => ({
   cwd, candidates, limitUsd, request: job.request, facts: job.facts, known: job.known, diff: job.diff, before: job.before, mark: markIn(folder),
   log: job.request.kind === 'diagnose_ci' ? logIn(folder) : null, isSandboxed: job.settings.sandbox,
-  extraWritable: deps.extraWritable, signal: job.signal,
+  extraWritable: deps.extraWritable, denyWrite: worktree === null ? [] : [sharedGitOf(worktree)], signal: job.signal,
 })
 
 const idOf = (job: JobToRun): JobId => ({ id: job.id, repo: job.clone.repo, pr: job.facts.number })
@@ -81,14 +83,15 @@ const createRecord = ({ deps, choice }: AttemptDeps, job: JobToRun, at: Place) =
       journal.addSpend(job.clone.repo, localDay(clock.now(), zone), usd, estimated)
     },
     look: async (paths) => {
-      if (worktree !== null) await guardWorktree(worktree.path, worktree.gitFile, paths)
+      if (worktree !== null) await guardWorktree(worktree, paths)
     },
   }
   return { runDeps, soFar: () => ({ isBegun, total }) }
 }
 
-export const attemptJob = async (d: AttemptDeps, job: JobToRun, at: Place): Promise<JobOutcome> => {
+export const attemptJob = async (d: AttemptDeps, job: JobToRun, place: Place): Promise<JobOutcome> => {
   const { deps: { journal, log }, problems, choice } = d
+  const at: Place = { ...place, worktree: place.worktree === null ? null : watchGit(journal, job.clone.repo, job.facts.number, place.worktree) }
   const { kind, problem } = job.request
   const record = createRecord(d, job, at)
   const ran = await runJob(workOf(d, job, at), record.runDeps)

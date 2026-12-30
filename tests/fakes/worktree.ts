@@ -5,6 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, vi } from 'vitest'
+import { linksOf, stateOf, type OwnGit } from '../../src/daemon/git-data.js'
 
 let folders: readonly string[] = []
 afterEach(() => {
@@ -51,11 +52,15 @@ export const aWorktree = () => {
   const program = join(root, 'program.sh')
   writeFileSync(program, `#!/bin/sh\ntouch '${mark}'\n`)
   chmodSync(program, 0o755)
+  const gitFile = readFileSync(join(tree, '.git'), 'utf8')
+  const own: OwnGit = { path: tree, gitFile, gitLinks: linksOf(tree, gitFile), gitState: null }
   return {
     root, home, clone, tree, start, mark, program, write, commitIn,
     git: (...args: readonly string[]) => git(tree, ...args),
     inClone: (...args: readonly string[]) => git(clone, ...args),
-    gitFile: readFileSync(join(tree, '.git'), 'utf8'),
+    gitFile, own,
+    // As it is recorded before code of others runs.
+    ownNow: (): OwnGit => ({ ...own, gitState: stateOf(tree, gitFile) }),
     // A repository whose own settings make git run the program.
     plant: (path: string): void => {
       git(root, 'init', '-q', '--template=', join(tree, path))

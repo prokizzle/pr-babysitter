@@ -74,7 +74,7 @@ export const FULL: PrHistory = {
   attempts: new Map([['ci:test', 2]]),
   results: new Map([['r1', { kind: 'diagnose_ci', output: { fix: ['a', null, 1.5] } }]]),
   runningJob: { kind: 'change', jobId: 'j1' },
-  workspace: { path: '/w', headSha: 'h', baseBranch: 'main', gitFile: 'gitdir: /x', isSpent: false },
+  workspace: { path: '/w', headSha: 'h', baseBranch: 'main', gitFile: 'gitdir: /x', gitLinks: new Map([['commondir', 'd1']]), gitState: new Map([['HEAD', 'd2']]), isSpent: false },
   refreshed: { headSha: 'h', baseSha: 'b', status: 'conflicts', detail: 'a.ts', retryAt: null, stopped: { at: 'c5', onto: 'b', files: ['a.ts'] } },
   work: {
     id: 'w1', problem: 'p', job: 'refactor', headSha: 'h', state: 'returned', needsAnswer: true, output: { commits: [] },

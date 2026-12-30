@@ -8,6 +8,7 @@ import type { Journal } from '../journal/journal.js'
 import type { AgentTarget } from './agents.js'
 import type { Clock } from './clock.js'
 import type { JobOutput } from './job-answers.js'
+import type { OwnGit } from './git-data.js'
 import type { FailedWhy } from './job-run.js'
 import type { OutgoingProblem } from './outgoing.js'
 import type { Log, PluginHandle } from './plugin-host.js'
@@ -34,8 +35,8 @@ export interface JobToRun {
   readonly facts: PrFacts
   readonly known: Known
   readonly settings: RepoSettings
-  // `gitFile`: what its .git was when it was made. null: there is none, and the job does not need one.
-  readonly workspace: { readonly path: string; readonly gitFile: string } | null
+  // null: there is none, and the job does not need one.
+  readonly workspace: OwnGit | null
   // The agent's own commits, for the review of a change.
   readonly diff: readonly ChangedFile[]
   // What the PR changed in tests and other checks before that agent resolved its conflicts.

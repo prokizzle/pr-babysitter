@@ -225,6 +225,8 @@ describe('an ID that holds a secret is refused, not changed:', () => {
     ['workspace.headSha', { workspace: { ...FULL.workspace, headSha: id } }],
     ['workspace.baseBranch', { workspace: { ...FULL.workspace, baseBranch: id } }],
     ['workspace.gitFile', { workspace: { ...FULL.workspace, gitFile: id } }],
+    ['a name in workspace.gitLinks', { workspace: { ...FULL.workspace, gitLinks: new Map([[id, 'd']]) } }],
+    ['a digest in workspace.gitState', { workspace: { ...FULL.workspace, gitState: new Map([['HEAD', id]]) } }],
     ['refreshed.stopped.at', { refreshed: { ...FULL.refreshed, stopped: { at: id, onto: 'b', files: [] } } }],
     ['refreshed.headSha', { refreshed: { ...FULL.refreshed, headSha: id } }],
     ['refreshed.baseSha', { refreshed: { ...FULL.refreshed, baseSha: id } }],

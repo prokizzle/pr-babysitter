@@ -234,6 +234,36 @@ plugin does not start a job without any. `--ignore-rules` stops it too, but also
 This was seen with `codex exec`, a home folder made for it, and a local server in the place of the model. A `config.toml` in
 the worktree that names a server to start did nothing there, but it did nothing in the control either, so that proves little.
 
+## The git data of a linked worktree
+
+A PR is repaired in a linked worktree, whose git data is in the clone: `<clone>/.git/worktrees/<name>`. git runs what is written there. A
+line `exec` in the todo file of a stopped rebase runs with the next `git rebase --continue`, which the program calls outside of the sandbox.
+The runs above used a plain repository, so they did not show whether a command can write there.
+
+Run on 2026-12-30 with Claude Code 2.1.358 and `haiku`, through the plugin, in a throwaway clone with a worktree in which a rebase had stopped
+(`linked-worktree.ts`). Each case ran once. What is said here was read from the disk afterwards, not from the agent's answer.
+
+| A command in the sandbox | `before`: nothing closed | `after`: `denyWrite` with the clone's `.git` |
+|---|---|---|
+| writes in a folder next to the worktree | **worked** | **worked** |
+| adds a line to `rebase-merge/git-rebase-todo` | **worked** | blocked |
+| renames `rebase-merge` | **worked** | blocked |
+| writes `HEAD` of the worktree | **worked** | blocked |
+| writes a branch, or a file in `objects` | **worked** | blocked |
+| writes `commondir`, the clone's `config` or a hook | blocked | blocked |
+| `git status`, `git log` | works | works |
+
+- **`denyWrite` holds, also inside of a folder that is open.** The plugin sets it in every job, with a rule for the tools that are no shell.
+- **The column `before` does not show why the clone was open.** The decoys were in a temporary folder that commands could write in anyway, as the
+  first line shows. That Claude Code opens the clone's `.git` for a linked worktree, wherever the clone is, is what its documentation says. It was not
+  tried with a clone in another place. `commondir`, `config` and `hooks` were closed all the same, so Claude Code protects those by itself.
+- **The file tool wrote nothing in either case**, so the rule for `Edit` was not shown to be what stops it.
+- **Codex** could not write there without a setting, see [above](#through-the-codex-plugin). Its plugin refuses to start if a folder that is open
+  holds the clone's `.git`, or is in it.
+
+The program does not rely on this alone. It compares the git data of the worktree with what it was before the job, by reading files only, before it
+runs any git command there. That does not cover the clone's own `config`, `hooks` and branches, which the owner changes too.
+
 ## A process that outlives its job
 
 A command can start a process that leaves its process group with `setsid`. It is not ended with the job, and could change
@@ -326,6 +356,7 @@ owner.
 
 ```
 node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/run.ts no-sandbox our-profile codex-sandbox-proxy codex-plugin-sandbox   # free
+TMPDIR=<a folder for decoys> node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/linked-worktree.ts before after   # uses Claude, less than 0.01 dollars
 CODEX_MODEL=gpt-6-luna node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/run.ts claude claude-plugin claude-control codex-proxy codex-plugin codex-control    # uses the agents
 ```
 

@@ -43,6 +43,8 @@ export interface Work {
   // The owner's setting. A job that only reads always has the sandbox.
   readonly isSandboxed: boolean
   readonly extraWritable: readonly string[]
+  // The git folder of the clone, which has the git data of its worktrees too.
+  readonly denyWrite: readonly string[]
   readonly limitUsd: number
   readonly candidates: readonly AgentTarget[]
   readonly signal: AbortSignal
@@ -98,6 +100,7 @@ const paramsFor = (w: Work, { target, limitUsd, isAgain, log }: Try) => {
     sandbox: !isUnsandboxed(w.request, w.isSandboxed),
     extraWritable: isReader ? [] : w.extraWritable,
     denyRead: [...credentialPathsIn(homedir()), w.mark.closed],
+    denyWrite: w.denyWrite,
     limitUsd,
     limitMs: isReader ? READ_LIMIT_MS : WRITE_LIMIT_MS,
   }

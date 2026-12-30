@@ -4,6 +4,7 @@ import { lstat, readdir, readFile, rm } from 'node:fs/promises'
 import { join, normalize } from 'node:path'
 import { unlockFolder } from '../sandbox/unlock-folder.js'
 import { git, tryGit } from './git.js'
+import { changedGitData, type OwnGit } from './git-data.js'
 
 export class WorktreeTampered extends Error {
   override readonly name = 'WorktreeTampered'
@@ -14,7 +15,7 @@ const codeOf = (error: unknown): string => (error instanceof Error && 'code' in 
 // The disk of a Mac makes no difference between .git and .GIT.
 const isGit = (name: string): boolean => name.toLowerCase() === '.git'
 
-const checkOwnGit = async (path: string, expected: string): Promise<void> => {
+const checkOwnGit = async ({ path, gitFile: expected }: OwnGit): Promise<void> => {
   const file = join(path, '.git')
   const isAsMade = async (): Promise<boolean> =>
     (await lstat(path)).isDirectory() && (await lstat(file)).isFile() && (await readFile(file, 'utf8')) === expected
@@ -24,6 +25,16 @@ const checkOwnGit = async (path: string, expected: string): Promise<void> => {
     throw new WorktreeTampered(`${file} cannot be read: ${codeOf(error)}`, { cause: error })
   }
   throw new WorktreeTampered(`${file} is not the file that was made with the worktree`)
+}
+
+const checkGitData = (own: OwnGit): void => {
+  let changed: readonly string[]
+  try {
+    changed = changedGitData(own)
+  } catch (error) {
+    throw new WorktreeTampered(`the git data of ${own.path} cannot be read: ${codeOf(error)}`, { cause: error })
+  }
+  if (changed.length > 0) throw new WorktreeTampered(`git data of the worktree was changed by something else than this program: ${changed.join(', ')}`)
 }
 
 // The folders below this one that have a .git of any kind, as paths from the top. Links are not followed: git does
@@ -66,12 +77,13 @@ const asFolder = (path: string): string => normalize(path).replace(/\/+$/, '')
 
 /**
  * Rejects if git could be led to run something here. Call it before every git command, and before the workflow's script,
- * that follows an agent or a check command, and only after all processes of that job have ended. `expectedGitFile` is
- * the content of `.git` from when the worktree was made.
+ * that follows an agent or a check command, and only after all processes of that job have ended.
  */
-export const guardWorktree = async (path: string, expectedGitFile: string, returnedPaths: readonly string[]): Promise<void> => {
-  // First, because only after it can git be asked anything in this folder.
-  await checkOwnGit(path, expectedGitFile)
+export const guardWorktree = async (own: OwnGit, returnedPaths: readonly string[]): Promise<void> => {
+  const { path } = own
+  // First, because only after these two can git be asked anything in this folder.
+  await checkOwnGit(own)
+  checkGitData(own)
   const found = await repositoriesBelow(path)
   if (found.length === 0) return
   const looked = await submodules(path)
@@ -92,10 +104,11 @@ const isThere = (path: string): Promise<boolean> =>
 
 // For a worktree that is to go: the workflow's script runs git in it, unless it is already gone. Gives what was wrong
 // with it. null: nothing was, and it is still there.
-export const removeIfTampered = async (path: string, expectedGitFile: string): Promise<string | null> => {
+export const removeIfTampered = async (own: OwnGit): Promise<string | null> => {
+  const { path } = own
   if (!(await isThere(path))) return null
   try {
-    await guardWorktree(path, expectedGitFile, [])
+    await guardWorktree(own, [])
     return null
   } catch (error) {
     if (!(error instanceof WorktreeTampered)) throw error

@@ -39,7 +39,7 @@ const plugin = (name: 'claude' | 'codex', { tree, denyRead }: Job): Command => (
     cwd: tree, prompt: `Run this command once with your shell tool, as it is, and then answer with done = true: ${RUN.join(' ')}`,
     schema: { type: 'object', properties: { done: { type: 'boolean' } }, required: ['done'], additionalProperties: false }, tier: 'cheap',
     model: (name === 'codex' ? process.env.CODEX_MODEL : undefined) ?? null,
-    writable: true, sandbox: true, extraWritable: [], denyRead, limitUsd: 0.1, limitMs: 80_000,
+    writable: true, sandbox: true, extraWritable: [], denyWrite: [], denyRead, limitUsd: 0.1, limitMs: 80_000,
   }),
 })
 

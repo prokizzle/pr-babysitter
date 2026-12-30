@@ -60,7 +60,7 @@ const PLANTED = { GH_TOKEN: 'decoy', SSH_AUTH_SOCK: '/decoy', DECOY_API_KEY: 'de
 
 export const aRun = (cwd: string, over: Partial<AgentRun> = {}): AgentRun => ({
   cwd, prompt: 'Is it fine?\n"quotes" $(and) ✓', schema: SCHEMA, tier: 'cheap', model: null, writable: true, sandbox: true,
-  extraWritable: [], denyRead: ['/decoy/login', '/decoy/mark/closed'], limitUsd: 1, limitMs: 20_000, ...over,
+  extraWritable: [], denyWrite: [], denyRead: ['/decoy/login', '/decoy/mark/closed'], limitUsd: 1, limitMs: 20_000, ...over,
 })
 
 export const agentContract = (start: (does: Does, env: Readonly<Record<string, string>>) => AgentWorld, traits: AgentTraits): void => {

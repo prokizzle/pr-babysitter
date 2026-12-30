@@ -21,7 +21,7 @@ afterEach(() => {
 
 test('it is ended before the job gives its result, so that what is committed is what the agent left', async () => {
   const w = jobsWorld()
-  const { tree, gitFile } = w.w
+  const { tree, own } = w.w
   mkdirSync(join(tree, 'build'))
   w.agents.answerNext(async ({ cwd, denyRead, extraWritable }) => {
     writeFileSync(join(cwd, 'src/a.ts'), 'by the agent\n')
@@ -36,7 +36,7 @@ test('it is ended before the job gives its result, so that what is committed is 
   expect(isAlive(pid)).toBe(false)
   writeFileSync(join(tree, 'build/go'), '')
   await wait(300)
-  expect(await commitWork(tree, gitFile, [{ message: 'fix: a', paths: ['src/a.ts'] }])).toMatchObject({ status: 'done' })
+  expect(await commitWork(own, [{ message: 'fix: a', paths: ['src/a.ts'] }])).toMatchObject({ status: 'done' })
   expect(w.w.git('show', 'HEAD:src/a.ts')).toBe('by the agent')
   expect(existsSync(w.w.mark)).toBe(false)
 }, 30_000)

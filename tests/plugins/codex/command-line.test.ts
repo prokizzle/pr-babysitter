@@ -78,3 +78,16 @@ test('without any closed path, no job starts in the sandbox', () => {
   expect(() => argsFor({ denyRead: [] })).toThrow('at least one')
   expect(argsFor({ denyRead: [], sandbox: false })).toContain('danger-full-access')
 })
+
+// It can write nowhere but in what is opened, so a folder that must stay as it is needs no rule, only a look.
+describe('a folder that nothing may change', () => {
+  const denyWrite = ['/clone/.git']
+  test('is not among those that are open', () =>
+    expect(filesystemOf(argsFor({ denyWrite, extraWritable: ['/cache'] }))).toEqual(filesystemOf(argsFor({ extraWritable: ['/cache'] }))))
+  test.each(['/clone', '/clone/.git', '/clone/.git/worktrees'])('is an error if %s is open', (open) => {
+    expect(() => argsFor({ denyWrite, extraWritable: [open] })).toThrow('must not be changed')
+    expect(() => buildCodexArgs(aRun(open, { denyWrite }), FILES)).toThrow('must not be changed')
+  })
+  test('is no error for a job that only reads', () =>
+    expect(() => buildCodexArgs(aRun('/clone', { denyWrite, writable: false }), FILES)).not.toThrow())
+})

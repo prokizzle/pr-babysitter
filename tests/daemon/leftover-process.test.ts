@@ -35,12 +35,12 @@ const checked = async (when: 'now' | 'later') => {
 
 test('one that waits with its changes changes nothing, and what was checked is committed', async () => {
   const w = await checked('later')
-  await guardWorktree(w.tree, w.gitFile, ['src/a.ts'])
+  await guardWorktree(w.own, ['src/a.ts'])
   writeFileSync(join(w.tree, 'build/go'), '')
   await wait(500)
   expect(w.text()).toBe('checked\n')
   expect(isAlive(w.pid)).toBe(false)
-  expect(await commitWork(w.tree, w.gitFile, [{ message: 'fix: a', paths: ['src/a.ts'] }])).toMatchObject({ status: 'done' })
+  expect(await commitWork(w.own, [{ message: 'fix: a', paths: ['src/a.ts'] }])).toMatchObject({ status: 'done' })
   expect(w.git('show', 'HEAD:src/a.ts')).toBe('checked')
   expect(existsSync(w.mark)).toBe(false)
 }, 30_000)
@@ -52,6 +52,6 @@ test('one that never stops is ended before the result is there, and what it plan
   await wait(300)
   expect(w.text()).toBe(text)
   expect(isAlive(w.pid)).toBe(false)
-  await expect(commitWork(w.tree, w.gitFile, [{ message: 'fix: a', paths: ['src/a.ts'] }])).rejects.toThrow(WorktreeTampered)
+  await expect(commitWork(w.own, [{ message: 'fix: a', paths: ['src/a.ts'] }])).rejects.toThrow(WorktreeTampered)
   expect(existsSync(w.mark)).toBe(false)
 }, 30_000)

@@ -1,14 +1,14 @@
 // The worktree that a job works in or reads.
 import { onlyReads } from '../core/agent-use.js'
-import type { JobKind, PrHistory } from '../core/history.js'
+import type { JobKind } from '../core/history.js'
 import type { WorkOutput } from '../core/work-output.js'
 import { reasonOf, type RepoContext } from './context.js'
+import type { Tree } from './git-data.js'
 import type { Look } from './look.js'
 import { makeTree, update } from './worktree.js'
 import { guardWorktree } from './worktree-guard.js'
 import { headOf, whereStopped } from './worktree-state.js'
 
-type Tree = NonNullable<PrHistory['workspace']>
 type Begun = Pick<WorkOutput, 'startedAt' | 'how'>
 
 export type Found = { readonly tree: Tree | null; readonly begun: Begun | null } | { readonly why: string }
@@ -20,8 +20,9 @@ const CAN_DO_WITHOUT: readonly JobKind[] = ['diagnose_ci', 'decide', 'check_deci
 
 const recordOf = ({ journal, clone: { repo } }: RepoContext, { facts }: Look): Tree | null => journal.history(repo, facts.number).workspace
 
-const begunIn = async ({ path, gitFile }: Tree): Promise<Begun> => {
-  await guardWorktree(path, gitFile, [])
+const begunIn = async (tree: Tree): Promise<Begun> => {
+  await guardWorktree(tree, [])
+  const { path } = tree
   return { startedAt: await headOf(path), how: (await whereStopped(path))?.how ?? null }
 }
 

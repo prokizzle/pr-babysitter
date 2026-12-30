@@ -38,7 +38,7 @@ const saveLog = async ({ forge }: JobDeps, { request, clone }: JobToRun, folder:
 const lookAt = async (worktree: Worktree, log: Log): Promise<EndedJob | null> => {
   if (worktree === null) return null
   try {
-    await guardWorktree(worktree.path, worktree.gitFile, [])
+    await guardWorktree(worktree, [])
     return null
   } catch (error) {
     await discardWorktree(worktree.path, log)

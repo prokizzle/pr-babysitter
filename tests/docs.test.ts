@@ -30,7 +30,7 @@ const { global } = parsed.value
 const { settings } = resolveSettings(parsed.value, [], null, 'octo/app')
 const modelOf = (tier: 'cheap' | 'mid' | 'strong'): string => {
   const args = buildClaudeArgs({
-    cwd: '/w', prompt: '', schema: {}, tier, model: null, writable: false, sandbox: true, extraWritable: [], denyRead: [], limitUsd: 1, limitMs: 1,
+    cwd: '/w', prompt: '', schema: {}, tier, model: null, writable: false, sandbox: true, extraWritable: [], denyWrite: [], denyRead: [], limitUsd: 1, limitMs: 1,
   })
   return mustHave(args[args.indexOf('--model') + 1], 'the model')
 }

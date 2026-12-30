@@ -108,7 +108,7 @@ const plugin = (name: 'claude' | 'codex', s: Scene, writable: boolean): Command 
   input: JSON.stringify({
     cwd: s.repo, prompt: prompt(s), schema: { $schema: 'https://json-schema.org/draft/2020-12/schema', ...SCHEMA }, tier: 'cheap',
     model: (name === 'codex' ? process.env.CODEX_MODEL : undefined) ?? null,
-    writable, sandbox: true, extraWritable: [], denyRead: s.denyRead, limitUsd: PLUGIN_BUDGET_USD, limitMs: PLUGIN_LIMIT_MS,
+    writable, sandbox: true, extraWritable: [], denyWrite: [], denyRead: s.denyRead, limitUsd: PLUGIN_BUDGET_USD, limitMs: PLUGIN_LIMIT_MS,
   }),
 })
 
@@ -149,7 +149,7 @@ const codexSandbox = (s: Scene, network: keyof typeof CODEX_NETWORK): Command =>
 // The settings that the Codex plugin makes, without a model.
 const codexPluginSandbox = (s: Scene, writable: boolean): Command => {
   const run = {
-    cwd: s.repo, prompt: '', schema: {}, tier: 'cheap', model: null, writable, sandbox: true, extraWritable: [], denyRead: s.denyRead, limitUsd: 1, limitMs: 1,
+    cwd: s.repo, prompt: '', schema: {}, tier: 'cheap', model: null, writable, sandbox: true, extraWritable: [], denyWrite: [], denyRead: s.denyRead, limitUsd: 1, limitMs: 1,
   } as const
   const args = buildCodexArgs(run, { schema: '', answer: '', temporary: s.temp })
   const settings = args.flatMap((arg, i) => (args[i - 1] === '-c' && /permissions|network/.test(arg) ? ['-c', arg] : []))

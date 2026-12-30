@@ -8,18 +8,18 @@ const valueOf = (args: readonly string[], name: string) => args[args.indexOf(nam
 const settingsFor = (over: Partial<AgentRun> = {}) => JSON.parse(valueOf(argsFor(over), '--settings') ?? '')
 
 test('the whole command line of a job that writes', () => {
-  expect(argsFor({ limitUsd: 0.4, denyRead: ['/home/.ssh'], extraWritable: ['/cache'] })).toEqual([
+  expect(argsFor({ limitUsd: 0.4, denyRead: ['/home/.ssh'], extraWritable: ['/cache'], denyWrite: ['/clone/.git'] })).toEqual([
     '-p', '--output-format', 'json', '--json-schema', JSON.stringify(SCHEMA), '--model', 'haiku', '--max-budget-usd', '0.4',
     '--no-session-persistence', '--strict-mcp-config', '--setting-sources', '', '--settings', expect.any(String),
     '--tools', 'Read,Grep,Glob,Bash,Edit,Write', '--permission-mode', 'acceptEdits',
   ])
-  expect(settingsFor({ denyRead: ['/home/.ssh'], extraWritable: ['/cache'] })).toEqual({
+  expect(settingsFor({ denyRead: ['/home/.ssh'], extraWritable: ['/cache'], denyWrite: ['/clone/.git'] })).toEqual({
     disableAllHooks: true,
     // One slash alone would mean "relative to the settings".
-    permissions: { allow: ['Bash'], deny: ['Read(//home/.ssh)', 'Read(//home/.ssh/**)'] },
+    permissions: { allow: ['Bash'], deny: ['Read(//home/.ssh)', 'Read(//home/.ssh/**)', 'Edit(//clone/.git)', 'Edit(//clone/.git/**)'] },
     sandbox: {
       enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
-      filesystem: { denyRead: ['/home/.ssh'], allowWrite: ['/cache'] },
+      filesystem: { denyRead: ['/home/.ssh'], allowWrite: ['/cache'], denyWrite: ['/clone/.git'] },
       network: { allowedDomains: ['*'], allowLocalBinding: true },
     },
   })
@@ -52,5 +52,14 @@ describe('the model', () => {
 })
 
 // In a rule these have a meaning, so the rule would close another path. A path that stays open must not go unnoticed.
-test.each(['relative/path', '~/.ssh', '/a/*', '/a/[b]', '/a/b?', '/a/(b)', '/a/{b}', '/a/b\\c', '/a/!b', '/a/b\nc'])('a path that no rule can close is an error: %j', (path) =>
-  expect(() => argsFor({ denyRead: ['/fine', path] })).toThrow('cannot be closed'))
+test.each(['relative/path', '~/.ssh', '/a/*', '/a/[b]', '/a/b?', '/a/(b)', '/a/{b}', '/a/b\\c', '/a/!b', '/a/b\nc'])('a path that no rule can close is an error: %j', (path) => {
+  expect(() => argsFor({ denyRead: ['/fine', path] })).toThrow('cannot be closed')
+  expect(() => argsFor({ denyWrite: ['/fine', path] })).toThrow('cannot be closed')
+})
+test('the git folder of the clone stays closed for writing in every job, also in one without a sandbox', () => {
+  for (const over of [{ writable: false }, { writable: true }, { writable: true, sandbox: false }]) {
+    const { permissions, sandbox } = settingsFor({ ...over, denyWrite: ['/clone/.git'] })
+    expect(permissions.deny).toContain('Edit(//clone/.git/**)')
+    expect(sandbox.filesystem.denyWrite).toEqual(['/clone/.git'])
+  }
+})

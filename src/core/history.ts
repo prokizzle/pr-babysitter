@@ -124,7 +124,12 @@ export interface PrHistory {
     readonly path: string
     readonly headSha: string
     readonly baseBranch: string
+    // What its .git says, and digests of the files that it leads to, by name. They lead git to its configuration.
     readonly gitFile: string
+    readonly gitLinks: ReadonlyMap<string, string>
+    // The same for what git was in the middle of, from before code of others could run. null: since then, only the
+    // program itself had git change it.
+    readonly gitState: ReadonlyMap<string, string> | null
     // It may not be used any more, and is discarded before anything else.
     readonly isSpent: boolean
   } | null

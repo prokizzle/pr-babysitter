@@ -9,6 +9,8 @@ import { checkFolderOf } from '../core/work-output.js'
 import { unlockFolder } from '../sandbox/unlock-folder.js'
 import { endLostCheck } from './check-command.js'
 import { asked, reasonOf, type RepoContext } from './context.js'
+import { linksOf } from './git-data.js'
+import { trustGit } from './git-watch.js'
 import type { Look } from './look.js'
 import { logSafe } from './plugin-calls.js'
 import { removeIfTampered } from './worktree-guard.js'
@@ -40,8 +42,12 @@ const checkTree = async (ctx: RepoContext, { facts: { number: pr } }: Look, op: 
   const tree = journal.history(repo, pr).workspace
   if (tree === null) return
   const isToGo = op === 'leave' || op === 'discard'
-  const wrong = await removeIfTampered(tree.path, tree.gitFile)
-  if (wrong === null) return isToGo ? unlockFolder(tree.path) : undefined
+  const wrong = await removeIfTampered(tree)
+  if (wrong === null) {
+    if (isToGo) return unlockFolder(tree.path)
+    trustGit(journal, repo, pr, tree)
+    return
+  }
   const what = `the worktree was deleted, because it was tampered with: ${wrong}`
   log(logSafe(`${repo}#${pr}: ${what}`))
   if (!isToGo) throw new Error(what)
@@ -61,16 +67,11 @@ export const cannotRemove = (ctx: RepoContext, look: Look, { path, detail }: Wor
   return reason
 }
 
-const keepRecord = (ctx: RepoContext, look: Look, path: string, isSpent: boolean): void =>
-  update(ctx, look, {
-    workspace: {
-      path,
-      headSha: look.facts.headSha,
-      baseBranch: look.facts.baseBranch,
-      gitFile: readFileSync(join(path, '.git'), 'utf8'),
-      isSpent,
-    },
-  })
+const keepRecord = (ctx: RepoContext, look: Look, path: string, isSpent: boolean): void => {
+  const gitFile = readFileSync(join(path, '.git'), 'utf8')
+  const { headSha, baseBranch } = look.facts
+  update(ctx, look, { workspace: { path, headSha, baseBranch, gitFile, gitLinks: linksOf(path, gitFile), gitState: null, isSpent } })
+}
 
 export const leaveTree = async (ctx: RepoContext, look: Look, headSha: string): Promise<void> => {
   const left = await workspace(ctx, look, 'leave', headSha)

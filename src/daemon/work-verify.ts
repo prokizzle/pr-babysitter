@@ -12,6 +12,8 @@ import { commitWork, WorkRejected } from './commit.js'
 import type { RepoContext } from './context.js'
 import { pathsOf } from './diff.js'
 import { git } from './git.js'
+import type { Tree } from './git-data.js'
+import { trustGit, watchGit } from './git-watch.js'
 import { brokeTest, inWords } from './job-results.js'
 import { outgoingProblems } from './outgoing.js'
 import { ownDiff, type OwnDiff } from './work-diff.js'
@@ -34,13 +36,15 @@ interface Bench {
   readonly work: Work
   readonly output: WorkOutput
   readonly path: string
-  readonly gitFile: string
+  readonly tree: Tree
   readonly signal: AbortSignal
 }
 
 const historyOf = ({ ctx: { journal, clone: { repo } }, facts }: Bench): PrHistory => journal.history(repo, facts.number)
 const keep = ({ ctx: { journal, clone: { repo } }, facts }: Bench, work: Work): void => journal.update(repo, facts.number, { work })
-const guard = ({ path, gitFile }: Bench): Promise<void> => guardWorktree(path, gitFile, [])
+// The program has git change something from here on.
+const trusted = (b: Bench): Bench => ({ ...b, tree: trustGit(b.ctx.journal, b.ctx.clone.repo, b.facts.number, b.tree) })
+const guard = ({ tree }: Bench): Promise<void> => guardWorktree(tree, [])
 const withOutput = (b: Bench, patch: Partial<WorkOutput>): Bench => {
   const output = { ...b.output, ...patch }
   return { ...b, output, work: { ...b.work, output } }
@@ -89,19 +93,20 @@ const goOn = async (b: Bench): Promise<Committed> => {
   // The program ended right after an earlier try had gone on.
   if (stop !== null && stop.at !== historyOf(b).refreshed?.stopped?.at) return nextConflict(b)
   if (stop === null) return { bench: b }
-  const { status } = await commitWork(b.path, b.gitFile, b.output.commits)
+  const { status } = await commitWork(b.tree, b.output.commits)
   return status === 'conflicts' ? nextConflict(b) : { bench: b }
 }
 
 const makeCommits = async (b: Bench): Promise<Committed> => {
   // Takes back the commits of a try that nobody noted. The files stay as the agent left them.
   await git(b.path, ['reset', '-q', '--mixed', b.output.startedAt])
-  if (b.output.commits.length > 0) await commitWork(b.path, b.gitFile, b.output.commits)
+  if (b.output.commits.length > 0) await commitWork(b.tree, b.output.commits)
   return { bench: b }
 }
 
-const commit = async (b: Bench): Promise<Committed> => {
-  await guard(b)
+const commit = async (found: Bench): Promise<Committed> => {
+  await guard(found)
+  const b = trusted(found)
   if (b.output.head !== null) {
     // A check command that did not come to its end can have changed files.
     await cleanTo(b.path, b.output.head)
@@ -122,12 +127,14 @@ const commit = async (b: Bench): Promise<Committed> => {
 const checkAt = async (b: Bench, command: string, at: string): Promise<CheckResult> => {
   const { ctx, path, output: { head } } = b
   await cleanTo(path, at)
+  const tree = watchGit(ctx.journal, ctx.clone.repo, b.facts.number, b.tree)
   const result = await runCheck({
     command, cwd: path, sandbox: ctx.current().settings.sandbox, extraWritable: ctx.crew?.extraWritable ?? [], limitMs: CHECK_LIMIT_MS,
     signal: b.signal, onFolder: (folder) => keep(b, withOutput(b, { checkFolder: folder }).work),
   })
   keep(b, b.work)
-  await guard(b)
+  await guard({ ...b, tree })
+  trusted(b)
   await cleanTo(path, head ?? at)
   return result
 }
@@ -167,7 +174,7 @@ export const verify = async (ctx: RepoContext, facts: PrFacts, { work, workspace
   const output = outputOf(work)
   if (work === null) return null
   if (output === null || workspace === null) return { detail: 'its worktree is gone', patch: { work: { ...work, state: 'dropped' } } }
-  const first: Bench = { ctx, facts, work, output, path: workspace.path, gitFile: workspace.gitFile, signal }
+  const first: Bench = { ctx, facts, work, output, path: workspace.path, tree: workspace, signal }
   if (output.checkFolder !== null) await endLostCheck(output.checkFolder)
   const made = await commit(withOutput(first, { checkFolder: null }))
   if ('end' in made) return made.end
