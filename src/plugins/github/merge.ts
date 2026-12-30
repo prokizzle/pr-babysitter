@@ -66,6 +66,30 @@ const complaintOf = async (command: Promise<unknown>): Promise<string | null> =>
   }
 }
 
+const target = ({ repo, pr }: PrRef): readonly string[] => ['pr', 'merge', String(pr), '--repo', repo]
+const disableAuto = (gh: Gh, ref: PrRef): Promise<string | null> =>
+  complaintOf(gh.command([...target(ref), '--disable-auto']))
+
+// Nobody asked for auto-merge here, so it must not stay on until the next pass: the Mac can sleep by then. If it may
+// still be on, its time goes back, so that the program knows it as its own and can turn it off later.
+const turnOffAgain = async (gh: Gh, ref: PrRef, how: Merge['how'], armedAt: number): Promise<ActResult> => {
+  const mayBeOn = (why: string): ActResult => ({
+    done: false,
+    detail: `GitHub does not allow the merge yet, and auto-merge may still be on: ${why}`,
+    armedAt,
+  })
+  const complaint = await disableAuto(gh, ref)
+  try {
+    const now = await readMergeState(gh, ref)
+    const isStillOn = now.state === 'OPEN' && now.autoMergeRequest?.enabledAt === armedAt
+    if (isStillOn && !now.isInMergeQueue) return mayBeOn(complaint ?? 'GitHub did not turn it off')
+    const result = outcome(now, how) ?? notDone('GitHub does not allow the merge yet')
+    return isStillOn ? { ...result, armedAt } : result
+  } catch (error) {
+    return mayBeOn(reasonOf(error))
+  }
+}
+
 export const merge = async (gh: Gh, ref: PrRef, { how, method, sha }: Merge): Promise<ActResult> => {
   const before = await readMergeState(gh, ref)
   if (before.state === 'CLOSED') return notDone('the PR is closed')
@@ -74,13 +98,15 @@ export const merge = async (gh: Gh, ref: PrRef, { how, method, sha }: Merge): Pr
     return notDone(`the PR is at ${before.headRefOid}, not at ${sha}`)
   const already = outcome(before, how)
   if (already !== null) return already
-  const target = ['pr', 'merge', String(ref.pr), '--repo', ref.repo]
   const complaint = await complaintOf(
-    gh.command([...target, `--${method}`, '--match-head-commit', sha, ...HOW[how]]),
+    gh.command([...target(ref), `--${method}`, '--match-head-commit', sha, ...HOW[how]]),
   )
   const after = await readMergeState(gh, ref)
   const armedAt = armedSince(before, after)
-  if (armedAt !== null) return done('auto-merge is on', armedAt)
+  if (armedAt !== null)
+    return how === 'when_allowed' || after.isInMergeQueue
+      ? done('auto-merge is on', armedAt)
+      : turnOffAgain(gh, ref, how, armedAt)
   return outcome(after, how) ?? notDone(complaint ?? 'GitHub did not merge the PR')
 }
 
@@ -90,11 +116,9 @@ const isArmed = (s: MergeState): boolean =>
 export const disarm = async (gh: Gh, ref: PrRef): Promise<ActResult> => {
   const before = await readMergeState(gh, ref)
   if (!isArmed(before)) return done('auto-merge is off')
-  const complaint = await complaintOf(
-    before.isInMergeQueue
-      ? gh.graphql(DEQUEUE, { id: before.id }, z.unknown())
-      : gh.command(['pr', 'merge', String(ref.pr), '--repo', ref.repo, '--disable-auto']),
-  )
+  const complaint = await (before.isInMergeQueue
+    ? complaintOf(gh.graphql(DEQUEUE, { id: before.id }, z.unknown()))
+    : disableAuto(gh, ref))
   return isArmed(await readMergeState(gh, ref))
     ? notDone(complaint ?? 'GitHub did not turn auto-merge off')
     : done('auto-merge is off')

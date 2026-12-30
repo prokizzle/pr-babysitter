@@ -58,8 +58,38 @@ describe('merge', () => {
   test('when allowed, and it was allowed at once', async () =>
     expect(await merge(withStates(state(), MERGED), 'when_allowed')).toMatchObject({ done: true, armedAt: null }))
   // With a merge queue, `gh pr merge` may turn auto-merge on although nobody asked for it.
-  test.each(['now', 'admin'] as const)('%s, but gh turned auto-merge on: its time is kept', async (how) =>
-    expect(await merge(withStates(state(), armed()), how)).toMatchObject({ done: true, armedAt: Date.parse(ARMED_AT) }))
+  describe.each(['now', 'admin'] as const)('%s, but gh turned auto-merge on', (how) => {
+    const DISABLE = ['pr', 'merge', '7', '--repo', REPO, '--disable-auto']
+    const TIME = Date.parse(ARMED_AT)
+    test('it is turned off again, and the merge is not done', async () => {
+      const gh = withStates(state(), armed(), state())
+      expect(await merge(gh, how)).toEqual({ done: false, detail: 'GitHub does not allow the merge yet', armedAt: null })
+      expect(gh.writes()).toHaveLength(2)
+      expect(gh.writes()[1]?.args).toEqual(DISABLE)
+    })
+    test('it cannot be turned off: its time is kept', async () => {
+      const gh = withStates(state(), armed(), armed())
+      gh.answer('pr merge', [{ text: '' }, { error: 'no permission' }])
+      expect(await merge(gh, how)).toEqual({ done: false, detail: expect.stringContaining('no permission'), armedAt: TIME })
+    })
+    test('nobody can see whether it is off: its time is kept', async () => {
+      const gh = fakeGitHub()
+      gh.answer('graphql MergeState', [state(), armed(), { error: 'HTTP 502' }])
+      gh.answer('pr merge', { text: '' })
+      expect(await merge(gh, how)).toEqual({ done: false, detail: expect.stringContaining('502'), armedAt: TIME })
+    })
+    test('GitHub merged the PR in the meantime', async () =>
+      expect(await merge(withStates(state(), armed(), MERGED), how)).toMatchObject({ done: true, armedAt: null }))
+    test('the PR entered the queue with auto-merge on: its time is kept', async () => {
+      const queued = state({ ...armed().json.data.repository.pullRequest, isInMergeQueue: true })
+      expect(await merge(withStates(state(), armed(), queued), how)).toMatchObject({ done: true, armedAt: TIME })
+    })
+    test('the PR entered the queue in the meantime: it stays there', async () => {
+      const gh = withStates(state(), armed(), state({ isInMergeQueue: true }))
+      expect(await merge(gh, how)).toMatchObject({ done: true, armedAt: null })
+      expect(gh.writes()).toHaveLength(2)
+    })
+  })
   test('now, and auto-merge is on when the PR enters the queue: its time is kept', async () => {
     const queued = state({ ...armed().json.data.repository.pullRequest, isInMergeQueue: true })
     expect(await merge(withStates(state(), queued), 'now')).toMatchObject({ done: true, armedAt: Date.parse(ARMED_AT) })

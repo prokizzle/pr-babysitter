@@ -52,7 +52,7 @@ export type ForgeAction =
 export interface ActResult {
   readonly done: boolean
   readonly detail: string
-  // The forge's own time.
+  // The forge's own time. Also set if the action is not done but may have left auto-merge on.
   readonly armedAt: number | null
 }
 
