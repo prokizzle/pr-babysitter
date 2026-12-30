@@ -1,0 +1,168 @@
+// The owner's commands about questions: which ones are open, and what an answer changes. What an answer means is
+// decided in the core. Here it is stored, together with everything that follows from it.
+import { z } from 'zod'
+import type { Answer, JournalEvent, PrHistory, Question } from '../core/history.js'
+import { ruleFrom, withAnswer } from '../core/questions.js'
+import type { StandingRule } from '../core/settings-schema.js'
+import { localDay } from '../core/summary.js'
+import { filesOf } from '../core/work-output.js'
+import type { AnswerRequest, Commands, OpenQuestion } from '../protocol/commands.js'
+import type { CommandDeps } from './commands.js'
+import type { WatchedRepo } from './config-store.js'
+import { reasonOf } from './context.js'
+import { outgoingProblems } from './outgoing.js'
+
+type Deps = Pick<CommandDeps, 'engine' | 'config' | 'journal' | 'clock' | 'zone'>
+
+// Where a question was asked, and what is known of its PR from then.
+interface Asked {
+  readonly id: string
+  readonly repo: string
+  readonly pr: number
+  readonly title: string | null
+  readonly link: string | null
+}
+interface Found extends Asked {
+  readonly question: Question
+  readonly history: PrHistory
+}
+
+const askedData = z.object({ id: z.string(), title: z.string().nullable().default(null), url: z.string().nullable().default(null) })
+const closedData = z.object({ id: z.string() })
+
+const isSameRepo = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
+
+const askedIn = ({ repo, pr, data }: JournalEvent): readonly Asked[] => {
+  const known = askedData.safeParse(data).data
+  return pr === null || known === undefined ? [] : [{ id: known.id, repo, pr, title: known.title, link: known.url }]
+}
+const allAsked = ({ journal }: Deps): readonly Asked[] => journal.since(0, ['question.asked']).flatMap(askedIn)
+
+const isAbout = ({ work, workspace }: PrHistory, { problem }: Question): boolean =>
+  work !== null && workspace !== null && work.needsAnswer && work.state !== 'dropped' && work.problem === problem
+
+const shown = ({ history, question, ...asked }: Found): OpenQuestion => {
+  const { id, situation, text, proposal, canBeAlways } = question
+  const { work, workspace } = history
+  const prepared = work !== null && workspace !== null && isAbout(history, question) ? { path: workspace.path, files: filesOf(work) } : null
+  return { ...asked, id, situation, text, proposal, canBeAlways, prepared }
+}
+
+const questionsOf = ({ journal }: Deps, asked: readonly Asked[]): readonly Found[] => {
+  const [first] = asked
+  if (first === undefined) return []
+  const history = journal.history(first.repo, first.pr)
+  return history.questions.flatMap((question) => {
+    const about = asked.findLast(({ id }) => id === question.id)
+    return about === undefined ? [] : [{ ...about, question, history }]
+  })
+}
+
+// A repo that is only watched asks nothing, so what it asked before that is left alone.
+export const questions = (deps: Deps): Commands['questions'] => async () => {
+  const active = deps.config.current().repos.filter((r) => r.mode === 'act')
+  const asked = allAsked(deps).filter(({ repo }) => active.some((r) => isSameRepo(r.repo, repo)))
+  let [open, problems]: readonly [readonly OpenQuestion[], readonly string[]] = [[], []]
+  for (const ofPr of Map.groupBy(asked, (a) => `${a.repo}#${a.pr}`).values()) {
+    // One damaged history must not hide the questions of the other PRs.
+    try {
+      open = [...open, ...questionsOf(deps, ofPr).filter(({ question }) => question.state === 'open').map(shown)]
+    } catch (error) {
+      problems = [...problems, reasonOf(error)]
+    }
+  }
+  return { questions: open, problems }
+}
+
+const find = (deps: Deps, id: string): Found => {
+  const places = Map.groupBy(allAsked(deps).filter((a) => a.id === id), (a) => `${a.repo}#${a.pr}`)
+  const all = [...places.values()].flatMap((asked) => questionsOf(deps, asked)).filter(({ question }) => question.id === id)
+  // The IDs are short, so two PRs can share one.
+  const found = all.find(({ question }) => question.state === 'open') ?? all.at(-1)
+  if (found === undefined) throw new Error(`there is no question ${id}`)
+  return found
+}
+
+const mustAct = ({ config }: Deps, { repo }: Asked): WatchedRepo => {
+  const watched = config.current().repos.find((r) => isSameRepo(r.repo, repo))
+  if (watched === undefined) throw new Error(`${repo} is not watched, so nothing would follow from an answer`)
+  if (watched.mode !== 'act') throw new Error(`${repo} is only watched, so nothing would follow from an answer`)
+  return watched
+}
+
+const answerFrom = ({ choice, text, always }: AnswerRequest): Answer => ({
+  choice, text: text?.trim() ?? null, scope: always === null ? 'once' : 'always', mode: always,
+})
+const isSameAnswer = (a: Answer, b: Answer | null): boolean =>
+  b !== null && a.choice === b.choice && a.text === b.text && a.scope === b.scope && a.mode === b.mode
+
+const inWords = ({ choice, text, mode }: Answer): string =>
+  [choice, ...(text === null ? [] : [JSON.stringify(text)]), ...(mode === null ? [] : [`always ${mode}`])].join(', ')
+
+const whyClosed = ({ journal }: Deps, { repo, pr, question: { id, answer } }: Found): string => {
+  const event = journal.timeline(repo, pr).findLast((e) => e.type === 'question.closed' && closedData.safeParse(e.data).data?.id === id)
+  if (event !== undefined) return event.reason
+  return answer === null ? 'it is no longer asked' : `it was answered with ${answer.choice}, and the PR has changed since`
+}
+
+const mustBeOpen = (deps: Deps, found: Found): void => {
+  const { id, state, answer } = found.question
+  if (state === 'closed') throw new Error(`question ${id} is closed: ${whyClosed(deps, found)}`)
+  if (state === 'answered' && answer !== null) throw new Error(`question ${id} is answered already: ${inWords(answer)}`)
+}
+
+const mustHoldNoSecret = (text: string | null): void => {
+  const problems = outgoingProblems({ texts: text === null ? [] : [text], addedLines: [] })
+  if (problems.length > 0)
+    throw new Error(`The text holds a secret (${problems.map((p) => p.pattern).join(', ')}), and nothing was stored. Say it without.`)
+}
+
+const isSameRule = (a: StandingRule, b: StandingRule): boolean =>
+  isSameRepo(a.repo, b.repo) && a.situation === b.situation && a.mode === b.mode && a.guidance === b.guidance
+
+// The rule is stored before the answer. If the program ends between the two, the same answer finds the rule there.
+const storeRule = ({ config, clock, zone }: Deps, { repo, question }: Found, a: Answer): StandingRule | null => {
+  if (a.scope === 'once') return null
+  const rule = ruleFrom(question, a, repo, localDay(clock.now(), zone))
+  if ('refused' in rule) throw new Error(rule.refused)
+  const there = config.current().rules.find((r) => r.id === rule.id)
+  if (there === undefined) config.addRule(rule)
+  else if (!isSameRule(there, rule)) throw new Error(`${rule.id} is in rules.toml already, and says something else. Change it there.`)
+  return rule
+}
+
+const store = ({ journal, clock }: Deps, { repo, pr, question: { id }, history }: Found, a: Answer): boolean => {
+  const result = withAnswer(history, id, a)
+  if ('refused' in result) throw new Error(result.refused)
+  const { work } = result.patch
+  const dropped = work?.state === 'dropped' ? work.id : null
+  const { choice, text, scope, mode } = a
+  journal.transaction(() => {
+    journal.append({
+      at: clock.now(), repo, pr, type: 'question.answered', actionId: null,
+      reason: `${id}: ${inWords(a)}${dropped === null ? '' : '. The prepared change is thrown away'}`,
+      data: { id, choice, text, scope, mode, dropped },
+    })
+    journal.update(repo, pr, result.patch)
+  })
+  return dropped !== null
+}
+
+export const answer = (deps: Deps): Commands['answer'] => async (request) => {
+  const a = answerFrom(request)
+  mustHoldNoSecret(a.text)
+  const found = find(deps, request.id)
+  const { repo, pr, question } = found
+  mustAct(deps, found)
+  const isNew = !isSameAnswer(a, question.answer)
+  if (isNew) {
+    mustBeOpen(deps, found)
+    // What the core refuses must not leave a rule behind.
+    const checked = withAnswer(found.history, question.id, a)
+    if ('refused' in checked) throw new Error(checked.refused)
+  }
+  const rule = storeRule(deps, found, a)
+  const dropped = isNew && store(deps, found, a)
+  if (isNew) deps.engine.wake(repo, [pr])
+  return { id: question.id, repo, pr, choice: a.choice, isNew, dropped, rule: rule === null ? null : { id: rule.id, situation: rule.situation, mode: rule.mode } }
+}

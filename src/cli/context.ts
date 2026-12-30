@@ -10,6 +10,8 @@ export interface Io {
   readonly now: () => number
   readonly out: (text: string) => void
   readonly err: (text: string) => void
+  // Asks the person at the terminal, and gives the line that was typed. null: there is no terminal.
+  readonly prompt: ((words: string) => Promise<string>) | null
 }
 
 export interface JsonOption {

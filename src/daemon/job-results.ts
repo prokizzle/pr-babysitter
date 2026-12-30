@@ -93,6 +93,7 @@ const newWork = (h: PrHistory, a: JobAsked & { readonly begun: NonNullable<JobAs
   const output: WorkOutput = {
     facts, comments, summary: o.summary, commits: o.commits, items, ...begun, head: null, checkFolder: null,
     weakened: outputOf(before)?.weakened ?? [],
+    files: outputOf(before)?.files ?? [],
     refactored: job === 'refactor' ? o.summary : (outputOf(before)?.refactored ?? null),
   }
   return {

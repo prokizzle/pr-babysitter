@@ -61,7 +61,7 @@ const serveUntilStopped = async (o: DaemonOptions, paths: Paths, handle: PluginH
     const notices = startNotices({ journal, config, clock, log, zone, startNotifier: start }, began)
     let summaries: Summaries | null = null
     try {
-      const commands = createCommands({ engine, config, journal, forge })
+      const commands = createCommands({ engine, config, journal, forge, clock, zone })
       const socket = await openSocket({ path: paths.socket, commands, onEvent: journal.onEvent, log })
       try {
         engine.start()

@@ -22,7 +22,7 @@ const askOwner = (ctx: RepoContext, { facts, history, id }: Look, asked: NewQues
   journal.transaction(() => {
     done(question.id, patch)
     const { situation, problem } = question
-    const data = { id: question.id, situation, problem }
+    const data = { id: question.id, situation, problem, title: facts.title, url: facts.url }
     journal.append({ at: clock.now(), repo, pr: facts.number, type: 'question.asked', actionId: id, reason: question.text, data })
   })
   return 'again'

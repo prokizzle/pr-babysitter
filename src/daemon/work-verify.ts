@@ -155,9 +155,11 @@ const judged = (b: Bench, diff: OwnDiff): NonNullable<Verified> => {
   const { own, gone, before, lost } = diff
   const weakened = [...weakenedIn(findWeakening(own), findWeakening(before)), ...weakenedIn(lost, [])]
   const all = [...new Set([...b.output.weakened, ...weakened])]
-  const isForReview = [...own, ...gone].flatMap(pathsOf).some(isTestOrCiFile)
+  const changed = [...own, ...gone].flatMap(pathsOf)
+  const isForReview = changed.some(isTestOrCiFile)
+  const files = [...new Set([...b.output.files, ...changed])].toSorted()
   const work: Work = {
-    ...b.work, state: isForReview ? 'verified' : 'reviewed', needsAnswer: b.work.needsAnswer || all.length > 0, output: { ...b.output, weakened: all },
+    ...b.work, state: isForReview ? 'verified' : 'reviewed', needsAnswer: b.work.needsAnswer || all.length > 0, output: { ...b.output, weakened: all, files },
   }
   return { detail: isForReview ? 'it passed, and another agent looks at it' : 'it passed', patch: { work } }
 }

@@ -5,6 +5,8 @@ import { promisify } from 'node:util'
 import type { Forge } from '../core/ports.js'
 import type { Journal } from '../journal/journal.js'
 import type { Added, Commands, Timeline } from '../protocol/commands.js'
+import { answer, questions } from './answers.js'
+import type { Clock } from './clock.js'
 import type { ConfigStore, WatchedRepo } from './config-store.js'
 import { reasonOf } from './context.js'
 import type { Engine } from './engine.js'
@@ -14,10 +16,12 @@ const OTHER_LOOPS =
   'Do not run it on a repo that another babysitting loop also covers. babysit cannot detect that reliably.'
 
 export interface CommandDeps {
-  readonly engine: Pick<Engine, 'status'>
+  readonly engine: Pick<Engine, 'status' | 'wake'>
   readonly config: ConfigStore
   readonly journal: Journal
   readonly forge: Pick<Forge, 'identify'>
+  readonly clock: Clock
+  readonly zone: string
 }
 
 const isSame = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
@@ -117,4 +121,6 @@ export const createCommands = (deps: CommandDeps): Commands => ({
   why: why(deps),
   pause: setPaused(deps, true),
   resume: setPaused(deps, false),
+  questions: questions(deps),
+  answer: answer(deps),
 })

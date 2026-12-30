@@ -31,9 +31,10 @@ describe('a change', () => {
   const ITEMS = { commits: [], items: [{ commentId: 'c', result: 'no_change', reply: 'No.' }] }
   test('without commits only has comments to answer', () => expect(changed(ITEMS).work?.state).toBe('pushed'))
   test('without commits is still pushed if a refactor before it is not', () => {
-    const refactor = aWork({ job: 'refactor', needsAnswer: true, output: outputOf(after(start, asked('refactor'), done({ ...CHANGE, summary: 'One file.' })).work) })
+    const before = outputOf(after(start, asked('refactor'), done({ ...CHANGE, summary: 'One file.' })).work)
+    const refactor = aWork({ job: 'refactor', needsAnswer: true, output: { ...before, files: ['src/one.ts'] } })
     const { work } = changed(ITEMS, { begun: { startedAt: OLD_HEAD, how: null } }, { ...start, work: refactor })
-    expect(work).toMatchObject({ state: 'returned', needsAnswer: true, output: { refactored: 'One file.' } })
+    expect(work).toMatchObject({ state: 'returned', needsAnswer: true, output: { refactored: 'One file.', files: ['src/one.ts'] } })
   })
   test('that needs a refactor asks for one once, and uses no attempt for it', () => {
     const h = changed({ commits: [], needsRefactor: 'two files' })

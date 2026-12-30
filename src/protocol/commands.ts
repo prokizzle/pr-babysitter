@@ -4,8 +4,9 @@
 //   event     { "event": { ... } }
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
-import type { JournalEvent } from '../core/history.js'
+import type { Answer, JournalEvent, Question } from '../core/history.js'
 import type { Nothing } from '../core/ports.js'
+import { MODES, SITUATIONS, STOP_ITEMS, type Mode } from '../core/settings-schema.js'
 import type { RepoStatus, StatusView } from '../core/status.js'
 import type { MethodsOf } from './messages.js'
 
@@ -37,6 +38,39 @@ export interface WhyReply {
 export interface ReposReply {
   readonly repos: readonly Watched[]
 }
+export interface OpenQuestion extends Pick<Question, 'id' | 'situation' | 'text' | 'proposal' | 'canBeAlways'> {
+  readonly repo: string
+  readonly pr: number
+  // null: it was asked by a version that did not note it.
+  readonly title: string | null
+  readonly link: string | null
+  // Finished code that is pushed if the answer is yes.
+  readonly prepared: { readonly path: string; readonly files: readonly string[] } | null
+}
+export interface QuestionsReply {
+  readonly questions: readonly OpenQuestion[]
+  // What could not be read. There can be more questions behind it.
+  readonly problems: readonly string[]
+}
+export interface AnswerRequest {
+  readonly id: string
+  readonly choice: Answer['choice']
+  // Only for `instead`.
+  readonly text: string | null
+  // The mode of a standing rule for such cases. null: the answer counts once.
+  readonly always: Mode | null
+}
+export interface Answered {
+  readonly id: string
+  readonly repo: string
+  readonly pr: number
+  readonly choice: Answer['choice']
+  // false: the same answer was there already.
+  readonly isNew: boolean
+  // Whether finished code was thrown away for it.
+  readonly dropped: boolean
+  readonly rule: { readonly id: string; readonly situation: string; readonly mode: Mode } | null
+}
 
 export interface Commands {
   add(p: { readonly path: string; readonly watchOnly: boolean }): Promise<Added>
@@ -47,6 +81,8 @@ export interface Commands {
   // Without a repo, all of them.
   pause(p: { readonly repo: string | null }): Promise<ReposReply>
   resume(p: { readonly repo: string | null }): Promise<ReposReply>
+  questions(p: Nothing): Promise<QuestionsReply>
+  answer(p: AnswerRequest): Promise<Answered>
 }
 
 const mode = z.enum(['act', 'watch-only'])
@@ -66,6 +102,14 @@ const event: z.ZodType<JournalEvent> = z.object({
   actionId: z.string().nullable(), reason: z.string(), data: z.unknown(),
 })
 const somePause = { params: z.strictObject({ repo: z.string().nullable() }), result: z.object({ repos: z.array(watched) }) }
+const situation = z.enum([...SITUATIONS, ...STOP_ITEMS, 'weakened_check'])
+const openQuestion: z.ZodType<OpenQuestion> = z.object({
+  id: z.string(), repo: z.string(), pr: z.int(), title: z.string().nullable(), link: z.string().nullable(), situation,
+  text: z.string(), proposal: z.string().nullable(), canBeAlways: z.boolean(),
+  prepared: z.object({ path: z.string(), files: z.array(z.string()) }).nullable(),
+})
+const choice = z.enum(['approve', 'reject', 'instead'])
+const ruleMode = z.enum(MODES)
 
 export const COMMANDS: MethodsOf<Commands> = {
   add: {
@@ -86,6 +130,15 @@ export const COMMANDS: MethodsOf<Commands> = {
   },
   pause: somePause,
   resume: somePause,
+  questions: { params: nothing, result: z.object({ questions: z.array(openQuestion), problems: z.array(z.string()) }) },
+  answer: {
+    params: z.strictObject({ id: z.string(), choice, text: z.string().nullable(), always: ruleMode.nullable() })
+      .refine((p) => p.choice === 'instead' || p.text === null, 'only instead has a text'),
+    result: z.object({
+      id: z.string(), repo: z.string(), pr: z.int(), choice, isNew: z.boolean(), dropped: z.boolean(),
+      rule: z.object({ id: z.string(), situation: z.string(), mode: ruleMode }).nullable(),
+    }),
+  },
 }
 
 export const SUBSCRIBE = { params: nothing }

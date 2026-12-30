@@ -7,13 +7,14 @@ import { vi } from 'vitest'
 import type { Actor, PrFacts } from '../../src/core/facts.js'
 import type { Answer as OwnersAnswer, JobKind, Question } from '../../src/core/history.js'
 import type { AgentRun, Forge, ForgeAction } from '../../src/core/ports.js'
-import { withAnswer } from '../../src/core/questions.js'
+import { answer as answerCommand, questions as questionsCommand } from '../../src/daemon/answers.js'
 import type { Engine } from '../../src/daemon/engine.js'
 import { createJobs } from '../../src/daemon/jobs.js'
 import type { Journal } from '../../src/journal/journal.js'
 import { answered, fakeAgents, kindOf, type Answer } from './agent.js'
 import { aWorld, APP, type World } from './engine.js'
 import { aComment, aThread, MINUTE, read, writer } from './facts.js'
+import { mustHave } from './must-have.js'
 import { gitForge, type Ci, type Files } from './git-forge.js'
 import { aTemporaryHome } from './worktree.js'
 
@@ -217,8 +218,13 @@ export const aStory = async (o: StoryOptions = {}) => {
   }
   const history = (pr = 7) => journal.history(APP, pr)
   const question = (pr = 7): Question | undefined => history(pr).questions.find((q) => q.state === 'open')
+  // As the owner's commands do it.
+  const commands = () => {
+    const deps = { engine: mustHave(engine, 'the engine'), config: w.config, journal, clock: time.clock, zone: 'UTC' }
+    return { answer: answerCommand(deps), questions: questionsCommand(deps) }
+  }
   return {
-    w, fake, git, agents, journal, history, says, start, forge, idle, passes, passesMeanwhile, working, question,
+    commands, w, fake, git, agents, journal, history, says, start, forge, idle, passes, passesMeanwhile, working, question,
     engine: () => engine,
     stop: async () => { stopping = engine?.stop() ?? null; await stopping },
     ci: (next: Ci) => { ci = next },
@@ -229,10 +235,8 @@ export const aStory = async (o: StoryOptions = {}) => {
     jobs: () => agents.asked().map(({ run }) => kindOf(run.schema)) as readonly JobKind[],
     line: (pr = 7) => engine?.status().repos[0]?.prs.find((p) => p.pr === pr)?.line ?? '',
     answers: async (answer: Partial<OwnersAnswer>, pr = 7) => {
-      const result = withAnswer(history(pr), question(pr)?.id ?? '', { choice: 'approve', text: null, scope: 'once', mode: null, ...answer })
-      if ('refused' in result) throw new Error(result.refused)
-      journal.update(APP, pr, result.patch)
-      engine?.wake(APP, [pr])
+      const { choice = 'approve', text = null, mode = null } = answer
+      await commands().answer({ id: mustHave(question(pr)?.id, 'the question'), choice, text, always: mode })
       await passes(1)
     },
     pushes: (by: string, files: Files, message = 'feat: more') => git.pushes(7, writer(by), files, message),

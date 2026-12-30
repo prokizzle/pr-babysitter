@@ -40,15 +40,27 @@ export const makeClone = (path: string): void => {
 
 export interface Ran { readonly code: number; readonly out: string; readonly err: string }
 
-export const command = async (home: string, ...args: readonly string[]): Promise<Ran> => {
+// `typed` is what a person answers in a terminal, line by line. Without it, there is no terminal.
+const runWith = async (home: string, args: readonly string[], typed: readonly string[] | null): Promise<Ran> => {
   let [out, err] = ['', '']
+  let left = typed ?? []
+  const prompt = async (words: string): Promise<string> => {
+    const [line, ...more] = left
+    if (line === undefined) throw new Error('nothing was typed')
+    left = more
+    out += `${words}${line}\n`
+    return line
+  }
   const code = await runCommand(args, {
     home, cwd: home, now: Date.now,
     out: (text) => { out += text },
     err: (text) => { err += text },
+    prompt: typed === null ? null : prompt,
   })
   return { code, out, err }
 }
+export const command = (home: string, ...args: readonly string[]): Promise<Ran> => runWith(home, args, null)
+export const inTerminal = (home: string, typed: readonly string[], ...args: readonly string[]): Promise<Ran> => runWith(home, args, typed)
 
 export const aBabysit = async (repos: readonly string[] = [], settings = '') => {
   const home = aHome()

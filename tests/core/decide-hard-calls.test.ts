@@ -1,63 +1,29 @@
 // Rows 3, 9 to 12 and 17: what the program does when a PR needs judgment, one look after the other.
 import { describe, expect, test } from 'vitest'
 import type { PrFacts, Reading } from '../../src/core/facts.js'
-import { afterAttempts, decisionsFor, majorSubject, questionSubject, withRound, withVerdict, type NewCall } from '../../src/core/hard-calls.js'
-import type { Answer, HardCall, PrHistory, Question, Round } from '../../src/core/history.js'
+import { afterAttempts, decisionsFor, majorSubject, questionSubject } from '../../src/core/hard-calls.js'
+import type { HardCall, PrHistory } from '../../src/core/history.js'
 import { CHANGES, ciProblem, commentsProblem } from '../../src/core/problem.js'
-import { questionFrom, withAnswer } from '../../src/core/questions.js'
+import { withAnswer } from '../../src/core/questions.js'
 import type { Mode, RepoSettings, Situation as Kind } from '../../src/core/settings-schema.js'
-import { actionOn, aHardCall, aHistory, aQuestion, aRound, aWork, look, on, type Situation } from '../fakes/decide.js'
+import { actionOn, aHardCall, aQuestion, aRound, aWork, look, on, type Situation } from '../fakes/decide.js'
 import {
   aComment, aPr, aReading, bot, HEAD, MINUTE, NOW, OLD_HEAD, read, someSettings, stranger, unreadable, writer,
 } from '../fakes/facts.js'
+import { APPROVE, CREATE, DROP, instead, MERGE, NO_JOBS, play, REJECT } from '../fakes/owner.js'
 
-const MERGE = { type: 'forge', action: { type: 'merge' } }
 const DISARM = { type: 'forge', action: { type: 'disarm' } }
-const NO_JOBS: Situation['rest'] = { jobs: { allowed: false, retryAt: NOW + 60 * MINUTE } }
-const APPROVE: Answer = { choice: 'approve', text: null, scope: 'once', mode: null }
-const REJECT: Answer = { ...APPROVE, choice: 'reject' }
-const instead = (text: string): Answer => ({ ...APPROVE, choice: 'instead', text })
 
 const mode = (situation: Kind, as: Mode): Partial<RepoSettings> => {
   const { modes } = someSettings()
   return { modes: { ...modes, [situation]: { ...modes[situation], mode: as } } }
 }
-const migration = (sql: string): Partial<PrFacts> =>
-  ({ files: read([{ path: 'db/migrations/1.sql', status: 'added', patch: `@@ -0,0 +1 @@\n+${sql}` }]) })
-const DROP = migration('DROP TABLE users;')
-const CREATE = migration('CREATE TABLE users (id int);')
 const update = (to: string): Partial<PrFacts> => ({
   author: bot('updates'), pushes: read([{ by: bot('updates'), sha: HEAD }]), dependencyUpdate: read({ changes: [{ name: 'left', from: '4.1.0', to }] }),
 })
 const MAJOR = update('5.0.0')
 const asks = (by = writer('rita'), version = 'v1'): { facts: Partial<PrFacts>; history: Partial<PrHistory> } =>
   ({ facts: { comments: read([aComment({ author: by, version })]) }, history: { readings: [aReading({ kind: 'question' as Reading['kind'], version })] } })
-
-// Plays the program and its owner until it is at rest: an agent gives `round`, and the owner gives `answer`.
-const play = (s: Situation, round: Partial<Round>, answer: Answer | null, agrees = true) => {
-  let history = aHistory(s.history)
-  let actions: readonly string[] = []
-  for (let n = 0; n < 20; n++) {
-    const seen = look({ ...s, history })
-    const { action } = seen
-    history = seen.history
-    actions = [...actions, action.type === 'forge' ? action.action.type : action.type === 'job' ? action.job.kind : action.type]
-    if (action.type === 'job' && action.job.kind === 'decide') {
-      const { verdict: _, ...output } = aRound(round)
-      history = { ...history, ...withRound(history, (action.job.input as { call: NewCall }).call, output) }
-    } else if (action.type === 'job' && action.job.kind === 'check_decision') {
-      history = { ...history, ...withVerdict(history, (action.job.input as { call: NewCall }).call.id, { agrees, reason: 'no' }) }
-    } else if (action.type === 'ask') {
-      const question = questionFrom(`ask-${n}${history.questions.length}`, action.question)
-      history = { ...history, questions: [...history.questions, question] }
-      if (answer === null) return { action: look({ ...s, history }).action, actions, history }
-      const result = withAnswer(history, question.id, answer)
-      if ('refused' in result) throw new Error(result.refused)
-      history = { ...history, ...result.patch }
-    } else return { ...seen, actions, history }
-  }
-  throw new Error(`never at rest: ${actions.join()}`)
-}
 
 describe('auto-merge that the program turned on is taken back', () => {
   const at = NOW - 30 * MINUTE
@@ -350,67 +316,6 @@ describe('a superseded PR', () => {
     const closed = look({ facts: { supersededBy: 9, state: 'closed' }, history })
     expect(closed).toMatchObject({ row: 1, history: { hardCalls: [{ state: 'applied' }] } })
     expect(look({ ...s, history: closed.history }).action).toMatchObject(MERGE)
-  })
-})
-
-describe('a change that cannot be undone', () => {
-  const assessed = (irreversible: boolean, reason?: string) =>
-    ({ results: new Map([['patch-1', { kind: 'assess_irreversible' as const, output: { irreversible, reason } }]]) })
-  test('is asked about without an agent, and names the line', () =>
-    expect(on({ facts: DROP, rest: NO_JOBS }).action).toMatchObject({ type: 'ask', question: { situation: 'irreversible_change', canBeAlways: false, text: expect.stringContaining('DROP TABLE users') } }))
-  test('or what the agent found', () =>
-    expect(actionOn({ facts: CREATE, history: assessed(true, 'It fills the only backup') })).toMatchObject({ question: { text: expect.stringContaining('only backup') } }))
-  test('is not asked about while a job was passed over', () => {
-    const change = asks()
-    const facts = { ...change.facts, ...DROP }
-    expect(on({ facts, history: { readings: [aReading({ kind: 'change' })] }, rest: NO_JOBS })).toMatchObject({ row: 18, action: { type: 'none' } })
-    expect(on({ facts: { ...DROP, supersededBy: 9 }, rest: NO_JOBS })).toMatchObject({ row: 18, action: { type: 'none' } })
-  })
-  test('is asked about once, after two rounds of fixes', () => {
-    const failing = (patchId: string) => look({ facts: { ...DROP, patchId, failed: 1 } }).action.type
-    expect([failing('patch-1'), failing('patch-2')]).not.toContain('ask')
-    expect(play({ facts: { ...DROP, patchId: 'patch-3' } }, {}, APPROVE).actions).toEqual(['ask', 'merge'])
-  })
-  test('is allowed for this patch only', () => {
-    const { history } = play({ facts: DROP }, {}, APPROVE)
-    expect(look({ facts: { ...DROP, headSha: OLD_HEAD }, history }).action).toMatchObject(MERGE)
-    expect(look({ facts: { ...DROP, patchId: 'patch-2' }, history }).action).toMatchObject({ type: 'ask' })
-  })
-  test('never merges when refused, and is not asked about again', () => {
-    const { action, history } = play({ facts: DROP }, {}, REJECT)
-    expect(action).toMatchObject({ type: 'block' })
-    expect(look({ facts: { ...DROP, headSha: OLD_HEAD }, history })).toMatchObject({ row: 12, action: { type: 'block' } })
-    const closed = history.questions.map((q): Question => ({ ...q, state: 'closed' }))
-    expect(look({ facts: DROP, history: { ...history, questions: closed } })).toMatchObject({ row: 17, action: { type: 'block' } })
-    expect(look({ facts: { patchId: 'patch-2' }, history }).action).toMatchObject(MERGE)
-  })
-  test("is changed as the owner says, in two attempts", () => {
-    const { action, history } = play({ facts: DROP }, {}, instead('rename it'))
-    expect(action).toMatchObject({ type: 'job', job: { kind: 'change', input: { decisions: ['rename it'] } } })
-    expect(look({ facts: DROP, history: { ...history, attempts: new Map([['irreversible_change', 2]]) } }).action).toMatchObject({ type: 'block' })
-    const silent = history.questions.map((q): Question => ({ ...q, answer: { ...APPROVE, choice: 'instead' } }))
-    expect(look({ facts: DROP, history: { ...history, questions: silent } }).action).toMatchObject({ job: { input: { decisions: [''] } } })
-  })
-  test('is asked about again once eight changes were made, and gets two more only after that answer', () => {
-    const { history } = play({ facts: DROP }, {}, instead('rename it'))
-    const at = (h: PrHistory, changes: number) => ({ facts: DROP, history: { ...h, attempts: new Map([...h.attempts, [CHANGES, changes]]) } })
-    expect(look(at(history, 7)).action).toMatchObject({ type: 'job' })
-    expect(look(at(history, 8)).action).toMatchObject({ type: 'ask', question: { text: expect.stringContaining('8 changes by agents') } })
-    const again = play(at(history, 8), {}, instead('leave it out'))
-    expect(again.actions).toEqual(['ask', 'change'])
-    expect(look(at(again.history, 9)).action).toMatchObject({ job: { kind: 'change', input: { decisions: ['leave it out'] } } })
-    expect(look(at(again.history, 10)).action).toMatchObject({ type: 'block' })
-  })
-  test('is no question if the owner merges it, or turned the stop off', () => {
-    expect(on({ facts: DROP, settings: { merge: 'never' } }).action).toMatchObject({ type: 'none', outcome: 'merge-ready' })
-    const { history } = play({ facts: DROP }, {}, null)
-    const settings = { alwaysStop: { ...someSettings().alwaysStop, irreversible_change: false } }
-    expect(look({ facts: DROP, history, settings })).toMatchObject({ action: MERGE, history: { questions: [{ state: 'closed' }] } })
-  })
-  test('in a risky place is looked at once for each patch, and nothing merges before that', () => {
-    expect(actionOn({ facts: CREATE })).toMatchObject({ type: 'job', job: { kind: 'assess_irreversible' } })
-    expect(on({ facts: CREATE, rest: NO_JOBS })).toMatchObject({ row: 18 })
-    expect(actionOn({ facts: CREATE, history: assessed(false) })).toMatchObject(MERGE)
   })
 })
 

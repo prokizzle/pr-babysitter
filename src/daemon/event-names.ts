@@ -12,7 +12,7 @@ const WOULD: readonly string[] = [...FORGE_ACTIONS, 'refresh', 'push', 'answer',
 const NAMES: ReadonlySet<string> = new Set([
   'config.invalid', 'config.unknown_event', 'config.unknown_repo',
   'default_branch.green', 'default_branch.red',
-  'hard_call.decided', 'limit.reached', 'question.asked', 'question.closed',
+  'hard_call.decided', 'limit.reached', 'question.answered', 'question.asked', 'question.closed',
   'pr.blocked', 'pr.closed', 'pr.decided', 'pr.merged', 'pr.seen', 'pr.updated',
   'problem.over', 'request.noted', 'program.problem', 'repo.config', 'repo.problem',
   'summary.empty', 'summary.ready',
