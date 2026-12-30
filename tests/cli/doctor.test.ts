@@ -70,6 +70,15 @@ describe('when all is well', () => {
     const { checks } = JSON.parse((await w.doctor('--json')).out)
     expect(checks).toContainEqual({ status: 'ok', what: 'The config is valid', fix: null })
   })
+  test('another Node of the service is named if it is a good one, and its own is not asked twice', async () => {
+    const w = await setUp()
+    const versionOf = async () => '24.14.0'
+    const { code, out } = await runWith(w.home, ['doctor'], { machine: { ...w.own, node: '/opt/other/bin/node', versionOf }, now: w.clock.now })
+    expect(code).toBe(0)
+    expect(out).toContain(`ok    The service starts Node 24.14.0`)
+    const never = async () => { throw new Error('asked') }
+    expect((await runWith(w.home, ['doctor'], { machine: { ...w.own, versionOf: never }, now: w.clock.now })).code).toBe(0)
+  })
   test('nothing is changed, and every plugin that it started is stopped', async () => {
     const w = await setUp()
     const before = w.launchctl.changes()
@@ -169,6 +178,21 @@ describe('what is wrong is named with its fix, and the code is 1:', () => {
     const w = await setUp()
     rmSync(join(w.bin, 'node'))
     await fails(w, `The service starts ${join(w.bin, 'node')}, which is not there`, 'babysit install')
+  })
+  // The one that runs doctor can be another one, such as after an update or in another terminal.
+  test('a service that starts another version of Node', async () => {
+    const w = await setUp()
+    let asked: readonly string[] = []
+    const versionOf = async (node: string) => { asked = [...asked, node]; return '22.1.0' }
+    const doctor = () => runWith(w.home, ['doctor'], { machine: { ...w.own, node: '/opt/other/bin/node', versionOf }, now: w.clock.now })
+    await fails({ ...w, doctor }, `The service starts ${join(w.bin, 'node')}, which is Node 22.1.0`, 'Install Node 24. Then run with it: babysit install')
+    expect(asked).toEqual([join(w.bin, 'node')])
+  })
+  test('a service whose Node cannot say its version', async () => {
+    const w = await setUp()
+    const versionOf = async () => { throw new Error('it ended with code 1') }
+    const doctor = () => runWith(w.home, ['doctor'], { machine: { ...w.own, node: '/opt/other/bin/node', versionOf }, now: w.clock.now })
+    await fails({ ...w, doctor }, `The service starts ${join(w.bin, 'node')}, which does not say its version: it ended with code 1`, 'babysit install')
   })
   test('a plist of somebody else', async () => {
     const w = await setUp()

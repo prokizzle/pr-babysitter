@@ -11,6 +11,8 @@ export interface Machine {
   // Absolute paths of the Node that runs now, and of this program.
   readonly node: string
   readonly nodeVersion: string
+  // The version of another Node. Rejects if it cannot say it.
+  readonly versionOf: (node: string) => Promise<string>
   readonly script: string
   readonly path: string
   readonly uid: number

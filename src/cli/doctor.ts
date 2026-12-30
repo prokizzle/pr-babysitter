@@ -22,9 +22,9 @@ export const doctorCommand = (program: Command, io: Io): void => {
       // Only here, because the other commands need none of it.
       const { examine } = await import('../daemon/doctor.js')
       const paths = pathsFor(io.home)
-      const { nodeVersion, starters } = io.machine
+      const { node, nodeVersion, versionOf, starters } = io.machine
       const checks = await examine({
-        paths, nodeVersion, starters, now: io.now(),
+        paths, node, nodeVersion, versionOf, starters, now: io.now(),
         service: () => serviceState({ home: io.home, ...io.machine }),
         status: () => ask(paths.socket, 'status', {}),
       })

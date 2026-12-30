@@ -38,7 +38,11 @@ export interface Starters {
 
 export interface DoctorDeps {
   readonly paths: Paths
+  // The Node that runs doctor.
+  readonly node: string
   readonly nodeVersion: string
+  // The version of another Node. Rejects if it cannot say it.
+  readonly versionOf: (node: string) => Promise<string>
   readonly now: number
   // null: the real plugins.
   readonly starters: Starters | null
@@ -59,8 +63,23 @@ const ok = (what: string): Check => ({ status: 'ok', what, fix: null })
 const note = (what: string, fix: string | null = null): Check => ({ status: 'note', what, fix })
 const failed = (what: string, fix: string): Check => ({ status: 'failed', what, fix })
 
+const isGoodNode = (version: string): boolean => version.split('.')[0] === NODE_MAJOR
+const OTHER_NODE = `Install Node ${NODE_MAJOR}. Then run with it: babysit install`
+
 const nodeCheck = (version: string): Check =>
-  version.split('.')[0] === NODE_MAJOR ? ok(`Node ${version}`) : failed(`Node ${version} is not the version that babysit needs`, `Install Node ${NODE_MAJOR}. Then run with it: babysit install`)
+  isGoodNode(version) ? ok(`Node ${version}`) : failed(`Node ${version} is not the version that babysit needs`, OTHER_NODE)
+
+// Nothing if it is the one that runs doctor, or if it is gone. Both have a line of their own.
+const nodeOfService = async ({ node, versionOf }: DoctorDeps, { installed }: ServiceState): Promise<readonly Check[]> => {
+  if (typeof installed === 'string' || installed.node === node || !existsSync(installed.node)) return []
+  try {
+    const version = await versionOf(installed.node)
+    if (isGoodNode(version)) return [ok(`The service starts Node ${version}`)]
+    return [failed(`The service starts ${installed.node}, which is Node ${version}, and not the version that babysit needs`, OTHER_NODE)]
+  } catch (error) {
+    return [failed(`The service starts ${installed.node}, which does not say its version: ${reasonOf(error)}`, OTHER_NODE)]
+  }
+}
 
 // What a plugin prints goes nowhere, because it can be what a login command said.
 const unheard: Log = () => {}
@@ -183,9 +202,10 @@ const installedChecks = ({ installed, isLoaded }: ServiceState, programs: readon
   return [isLoaded ? ok('The service is installed and loaded') : failed('The service is installed, but not loaded', INSTALL), ...gone, ...missing]
 }
 
-const serviceChecks = async ({ service }: DoctorDeps, programs: readonly string[]): Promise<readonly Check[]> => {
+const serviceChecks = async (deps: DoctorDeps, programs: readonly string[]): Promise<readonly Check[]> => {
   try {
-    return installedChecks(await service(), programs)
+    const state = await deps.service()
+    return [...installedChecks(state, programs), ...(await nodeOfService(deps, state))]
   } catch (error) {
     return [failed(`The service could not be checked: ${reasonOf(error)}`, 'Try again. If that does not help, restart the Mac')]
   }

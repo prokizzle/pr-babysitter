@@ -48,7 +48,7 @@ export const fakeLaunchctl = () => {
 
 export const aMachine = (over: Partial<Machine> = {}): Machine => ({
   node: '/opt/node/bin/node', nodeVersion: '24.13.0', script: '/opt/babysit/dist/cli/main.js', path: '/usr/bin:/bin', uid: 501,
-  launchctl: fakeLaunchctl().run, wait: async () => {},
+  versionOf: async () => '24.13.0', launchctl: fakeLaunchctl().run, wait: async () => {},
   starters: { startForge: () => asPlugin(fakeForge(testClock(0).clock).forge), startAgent: fakeAgents().start, startNotifier: fakeNotifier().start },
   ...over,
 })
