@@ -5,6 +5,7 @@
 //   cancel    { "cancel": 1 }                                       program to plugin; needs no answer
 //   response  { "id": 1, "result": ... }                            plugin to program
 //             { "id": 1, "error": { "code": "...", "message": "..." } }
+//             `resetsAt` in an error: a limit is used up until this time, in milliseconds since 1970
 //
 // `id` comes first in a response, so that one that is too long can still be matched with its request.
 // The first request is `hello`. A plugin always answers it with the version that it speaks itself.
@@ -48,7 +49,7 @@ export const request = z.object({ id: callId, method: z.string(), params: z.unkn
 export const cancellation = z.object({ cancel: callId })
 
 export const response = z.object({ id: callId })
-export const failure = z.object({ error: z.object({ code: z.string(), message: z.string() }) })
+export const failure = z.object({ error: z.object({ code: z.string(), message: z.string(), resetsAt: z.number().optional() }) })
 export const success = z.object({ result: z.unknown() })
 
 // Another version can have another hello, so this is read first.

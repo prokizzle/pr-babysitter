@@ -68,6 +68,12 @@ describe('a call', () => {
     await expect(call).rejects.toThrow('fake: error: log in first (no_login)')
     expect(await failure(call)).toBe('failed')
   })
+  test('gives the time at which it can be asked again, and only a real one', async () => {
+    const asked = (error: object) => raw().call('error', error, SOON).catch((thrown: unknown) => thrown)
+    expect(await asked({ code: 'rate_limit', message: 'wait', resetsAt: 9 })).toMatchObject({ code: 'failed', resetsAt: 9 })
+    expect(await asked({ code: 'x', message: 'no' })).toMatchObject({ code: 'failed', resetsAt: null })
+    expect(await asked({ code: 'x', message: 'no', resetsAt: 'soon' })).toMatchObject({ code: 'bad_answer', resetsAt: null })
+  })
   test('gives only the start of a very long error', async () => {
     const params = { code: 'x', message: 'm'.repeat(100_000) }
     const error = await raw().call('error', params, SOON).catch(String)

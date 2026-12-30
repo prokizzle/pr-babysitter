@@ -22,9 +22,12 @@ export type PluginErrorCode =
 
 export class PluginError extends Error {
   readonly code: PluginErrorCode
-  constructor(code: PluginErrorCode, message: string) {
+  // When it can be asked again, if a limit is used up.
+  readonly resetsAt: number | null
+  constructor(code: PluginErrorCode, message: string, resetsAt: number | null = null) {
     super(message)
     this.code = code
+    this.resetsAt = resetsAt
   }
 }
 
@@ -149,9 +152,9 @@ export class PluginCalls {
   #outcome(message: unknown): Outcome {
     const failed = failure.safeParse(message)
     if (failed.success) {
-      const { code, message: text } = failed.data.error
+      const { code, message: text, resetsAt } = failed.data.error
       const why = `${redactedStart(text, LONGEST_ERROR)} (${redactedStart(code, LONGEST_CODE)})`
-      return { error: this.#error('failed', `error: ${why}`) }
+      return { error: this.#error('failed', `error: ${why}`, resetsAt) }
     }
     const succeeded = success.safeParse(message)
     const hasError = typeof message === 'object' && message !== null && 'error' in message
@@ -168,7 +171,7 @@ export class PluginCalls {
     }
   }
 
-  #error(code: PluginErrorCode, text: string): PluginError {
-    return new PluginError(code, `${this.#name}: ${text}`)
+  #error(code: PluginErrorCode, text: string, resetsAt?: number): PluginError {
+    return new PluginError(code, `${this.#name}: ${text}`, resetsAt)
   }
 }

@@ -4,6 +4,7 @@ import type { Clone, Overview, PrSummary } from '../../protocol/forge.js'
 import { graphqlActor } from './actors.js'
 import { countChecks, rollup } from './checks.js'
 import { allPages, GhError, pageOf, reasonOf, splitRepo, type Gh } from './gh.js'
+import { RateLimited, usedUpLimit } from './limits.js'
 import { OVERVIEW } from './queries.js'
 
 type Rate = Overview['rate']
@@ -155,15 +156,18 @@ const scarcer = (a: Rate, b: Rate | null): Rate =>
 export const createOverview = () => {
   const sizes = new Map<string, number>()
   return async (gh: Gh, { repo }: Clone): Promise<Overview> => {
-    const { prs, last } = await readPrs(gh, repo, sizes)
+    const { prs, last } = await readPrs(gh, repo, sizes).catch(async (error: unknown) => {
+      const limit = await usedUpLimit(gh)
+      throw limit === null ? error : new RateLimited(limit.resetsAt)
+    })
     if (last === null) throw new GhError('GitHub gave no answer')
     const { limit, remaining, resetAt } = last.rateLimit
     const rate = { limit, remaining, resetsAt: resetAt }
     const branch = last.repository.defaultBranchRef
     if (branch === null) return { prs, health: null, rate }
-    const push = await readHealth(gh, repo, branch.name, branch.target.oid).catch((error: unknown) => {
+    const push = await readHealth(gh, repo, branch.name, branch.target.oid).catch(async (error: unknown) => {
       console.error(`could not read the runs on ${branch.name} of ${repo}: ${reasonOf(error)}`)
-      return { health: null, rate: null }
+      return { health: null, rate: await usedUpLimit(gh) }
     })
     return { prs, health: push.health, rate: scarcer(rate, push.rate) }
   }

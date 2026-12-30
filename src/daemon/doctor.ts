@@ -234,7 +234,7 @@ const repairOf = (kind: RepoProblem['kind'] | null, repo: string, { logs, state 
 const lastCheck = ({ repo, paused, problem, problemKind, checkedAt }: RepoStatus, now: number, paths: Paths): Check => {
   if (paused) return note(`${repo} is paused, so it is not checked`, `Run: babysit resume ${repo}`)
   if (problem !== null) return failed(`${repo}: ${problem}`, repairOf(problemKind, repo, paths))
-  if (checkedAt === null) return note(`${repo}: its first check since the start has not ended yet`, 'Try again in a few minutes')
+  if (checkedAt === null) return note(`${repo}: its check has not ended yet`, 'Try again in a few minutes')
   const what = `${repo}: last checked ${Math.max(0, Math.floor((now - checkedAt) / MINUTE))} min ago`
   return now - checkedAt > OVERDUE_MS ? failed(what, 'If the Mac did not sleep until now, run: babysit install') : ok(what)
 }

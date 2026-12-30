@@ -8,7 +8,7 @@ import { createForgeTrouble, type ForgeTrouble } from './forge-trouble.js'
 import { logSafe } from './plugin-calls.js'
 import { createProblems } from './problems.js'
 import { RepoWatch } from './repo-watch.js'
-import { startLoop, watchForJumps, type Loop } from './scheduler.js'
+import { createWakefulness, startLoop, type Loop, type Wakefulness } from './scheduler.js'
 import type { WatchedRepo } from './config-store.js'
 
 export type { EngineDeps } from './context.js'
@@ -54,6 +54,7 @@ const todayOf = ({ journal, config, clock, zone = systemZone() }: EngineDeps): S
 class RunningEngine implements Engine {
   readonly #deps: EngineDeps
   readonly #trouble: ForgeTrouble
+  readonly #awake: Wakefulness
   #watching: ReadonlyMap<string, Watching> = new Map()
   // By repo: resolves when the last check of its former loop has ended.
   #ending: ReadonlyMap<string, Promise<void>> = new Map()
@@ -65,6 +66,7 @@ class RunningEngine implements Engine {
     this.#deps = deps
     const { forge, journal, clock, log } = deps
     this.#trouble = createForgeTrouble(forge, createProblems('', journal, clock, log, 'program.problem'))
+    this.#awake = createWakefulness(clock)
   }
 
   start(): void {
@@ -74,7 +76,7 @@ class RunningEngine implements Engine {
     this.#running = {
       stopping,
       unsubscribe: this.#deps.config.onChange(() => this.#followSafely()),
-      jumps: watchForJumps(this.#deps.clock, stopping.signal, () => this.#checkAll()),
+      jumps: this.#awake.watch(stopping.signal, () => this.#checkAll()),
     }
     this.#follow()
   }
@@ -172,7 +174,7 @@ class RunningEngine implements Engine {
     const { repo, path } = watched
     const found = this.#watching.get(repo)
     if (found === undefined) {
-      const watch = new RepoWatch(this.#deps, watched, this.#trouble, this.#crew)
+      const watch = new RepoWatch({ ...this.#deps, trouble: this.#trouble, awakeSince: this.#awake.since }, watched, this.#crew)
       const loop = this.#startLoop(watch)
       this.#watching = new Map([...this.#watching, [repo, { watch, loop, path }]])
       return

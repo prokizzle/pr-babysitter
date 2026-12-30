@@ -51,6 +51,8 @@ describe('a plugin server', () => {
     [new Error('no bell'), { code: 'failed', message: 'no bell' }],
     [Object.assign(new Error('gone'), { code: 'ENOENT' }), { code: 'ENOENT', message: 'gone' }],
     ['text', { code: 'failed', message: 'text' }],
+    [Object.assign(new Error('wait'), { code: 'rate_limit', resetsAt: 9 }), { code: 'rate_limit', message: 'wait', resetsAt: 9 }],
+    [Object.assign(new Error('wait'), { resetsAt: 'soon' }), { code: 'failed', message: 'wait' }],
   ])('turns what a handler throws into an error: %s', async (thrown, error) => {
     const { sent, say } = server({ notify: () => { throw thrown } })
     say({ id: 1, method: 'notify', params: NOTICE }, { id: 2, method: 'check', params: {} })

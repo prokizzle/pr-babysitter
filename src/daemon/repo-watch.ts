@@ -11,6 +11,7 @@ import { noteHealth } from './branch-health.js'
 import type { WatchedRepo } from './config-store.js'
 import { asked, ForgeError, reasonOf, type Ended, type EngineDeps, type RepoContext } from './context.js'
 import type { Crew } from './crew.js'
+import { createFailures, resetIn, untilReset, type Failures } from './failures.js'
 import type { ForgeTrouble } from './forge-trouble.js'
 import { isNotedOpen, noteOpen, passOver } from './pass.js'
 import { logSafe } from './plugin-calls.js'
@@ -22,8 +23,6 @@ const MINUTE = 60_000
 // So that nothing that is already due makes the checks follow each other without a pause.
 const SHORTEST_WAIT = 1000
 const PROFILE_LASTS = 60 * MINUTE
-// A Mac that wakes up without a network is no problem to tell of. This many failures in a row are.
-const FAILURES_TO_REPORT = 5
 
 type View = Pick<Ended, 'line' | 'retryAt' | 'needsOwner' | 'stuck' | 'waitsForAgent'>
 
@@ -35,12 +34,20 @@ const NOT_YET = lineOnly('was not looked at yet')
 const notChecked = (error: unknown): RepoProblem =>
   ({ kind: error instanceof ForgeError ? 'forge' : 'program', what: `The repo could not be checked: ${reasonOf(error)}` })
 
+const waitsForReset = (howMuch: string): RepoProblem =>
+  ({ kind: 'rate_limit', what: `The rate limit of the forge is ${howMuch}. The repo waits until it is reset.` })
+
+export interface WatchDeps extends EngineDeps {
+  readonly trouble: ForgeTrouble
+  readonly awakeSince: () => number
+}
+
 export class RepoWatch {
   readonly repo: string
   readonly #deps: EngineDeps
   readonly #path: string
   readonly #problems: Problems
-  readonly #trouble: ForgeTrouble
+  readonly #failures: Failures
   readonly #crew: Crew | null
   readonly #file: RepoFile
   #prs: readonly PrSummary[] = []
@@ -54,19 +61,19 @@ export class RepoWatch {
   #rules = ''
   #problem: RepoProblem | null = null
   #neverRead = true
+  // null: also after a check that ended early, because nothing was wrong and the next one can be long after it.
   #checkedAt: number | null = null
-  #failures = 0
   #lastChangeAt: number
   #quietSince: number | null = null
   #quietChecks = 0
 
-  constructor(deps: EngineDeps, { repo, path }: WatchedRepo, trouble: ForgeTrouble, crew: Crew | null) {
+  constructor(deps: WatchDeps, { repo, path }: WatchedRepo, crew: Crew | null) {
     this.#deps = deps
     this.#crew = crew
-    this.#trouble = trouble
     this.repo = repo
     this.#path = path
     this.#problems = createProblems(repo, deps.journal, deps.clock, deps.log)
+    this.#failures = createFailures({ ...deps, problems: this.#problems })
     this.#file = new RepoFile(deps, { repo, path }, this.#problems)
     this.#lastChangeAt = deps.clock.now()
   }
@@ -113,12 +120,10 @@ export class RepoWatch {
   async check(signal: AbortSignal): Promise<number> {
     try {
       const wait = await this.#check(signal)
-      this.#failures = 0
-      this.#problems.isOver('forge')
-      await this.#trouble.mayBeOver()
+      await this.#failures.areOver()
       return wait
     } catch (error) {
-      return this.#failed(notChecked(error))
+      return this.#failed(error)
     }
   }
 
@@ -169,14 +174,15 @@ export class RepoWatch {
     return valid === null ? { ...settings, merge: 'never' } : settings
   }
 
-  async #failed(problem: RepoProblem): Promise<number> {
-    this.#failures += 1
-    this.#problem = problem
-    if (this.#failures >= FAILURES_TO_REPORT && !(await this.#trouble.explains()))
-      this.#problems.report('forge', null, problem.what)
-    // Growing gaps, as for a quiet repo.
-    const rate = { remaining: 1, limit: 1, resetsAt: 0 }
-    return nextCheck({ moving: false, quietChecks: this.#failures - 1, rate, now: this.#deps.clock.now() })
+  #failed(error: unknown): number | Promise<number> {
+    const resetsAt = error instanceof ForgeError ? resetIn(error) : null
+    if (resetsAt !== null) {
+      this.#problem = waitsForReset('used up')
+      this.#checkedAt = null
+      return untilReset(resetsAt, this.#deps.clock.now())
+    }
+    this.#problem = notChecked(error)
+    return this.#failures.add(this.#problem)
   }
 
   async #check(signal: AbortSignal): Promise<number> {
@@ -191,11 +197,13 @@ export class RepoWatch {
     this.#noteChanges(overview.prs)
     if (this.#watched().paused) {
       this.#problem = null
+      this.#checkedAt = null
       this.#views = new Map(this.#prs.map((p) => [p.number, PAUSED]))
       return this.#wait(overview)
     }
     if (isExhausted(overview.rate, clock.now())) {
-      this.#problem = { kind: 'rate_limit', what: 'The rate limit of the forge is nearly used up. The repo waits until it is reset.' }
+      this.#problem = waitsForReset('nearly used up')
+      this.#checkedAt = null
       return this.#wait(overview)
     }
     noteHealth(journal, clock, this.repo, overview.health)
@@ -204,8 +212,8 @@ export class RepoWatch {
     this.#problem = problem === null ? null : { kind: 'repo_file', what: problem }
     await this.#passAll(overview, signal)
     this.#neverRead = false
-    // Otherwise it left out some of the PRs.
-    if (!signal.aborted && !this.#watched().paused) this.#checkedAt = clock.now()
+    // null: it left out some of the PRs.
+    this.#checkedAt = signal.aborted || this.#watched().paused ? null : clock.now()
     return this.#wait(overview)
   }
 

@@ -43,13 +43,29 @@ export const startLoop = (clock: Clock, check: (signal: AbortSignal) => Promise<
   }
 }
 
+export interface Wakefulness {
+  watch(signal: AbortSignal, onJump: () => void): Promise<void>
+  // Since when the Mac did not sleep. Also right after it woke up, before `onJump`.
+  since(): number
+}
+
 // While the Mac sleeps no timer runs, so afterwards the clock is ahead of them.
-export const watchForJumps = async (clock: Clock, signal: AbortSignal, onJump: () => void): Promise<void> => {
+export const createWakefulness = (clock: Clock): Wakefulness => {
   let before = clock.now()
-  while (!signal.aborted) {
-    await clock.sleep(TICK, signal).catch(() => {})
-    const now = clock.now()
-    if (!signal.aborted && Math.abs(now - before - TICK) > JUMP) onJump()
-    before = now
+  let start = before
+  const hasJumped = (now: number): boolean => Math.abs(now - before - TICK) > JUMP
+  return {
+    since: () => (hasJumped(clock.now()) ? clock.now() : start),
+    watch: async (signal, onJump) => {
+      start = before = clock.now()
+      while (!signal.aborted) {
+        await clock.sleep(TICK, signal).catch(() => {})
+        const now = clock.now()
+        const isJump = hasJumped(now)
+        if (isJump) start = now
+        before = now
+        if (isJump && !signal.aborted) onJump()
+      }
+    },
   }
 }

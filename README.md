@@ -24,6 +24,10 @@ PR needs reading, thinking or a change. By default they may cost 25 US dollars p
 While something moves, it looks at a repo every minute. When a repo is quiet, the gaps grow to at most 15 minutes. While
 the Mac sleeps, nothing happens. It goes on when the Mac wakes up.
 
+GitHub limits how much a login may ask in an hour, and all programs with the same login share that. When less than a fifth
+is left, the gaps double. When it is nearly used up, also by another program, no repo is checked until GitHub resets it,
+which takes at most an hour. `babysit status` shows it. You get no notification, because it goes on by itself.
+
 ## What you need
 
 - macOS, and Node 24

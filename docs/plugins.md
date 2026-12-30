@@ -76,6 +76,8 @@ Rules:
 - A cancelled request needs no answer. End what you started for it.
 - Other lines on standard output are ignored. They and standard error go to the log, where
   known kinds of secrets are taken out. Do not rely on that: print no secrets.
+- An error can have `resetsAt`, in milliseconds since 1970, if a limit of the service is used up until then. For the answer to
+  `overview`, babysit then waits until that time and does not count a failure.
 - If the plugin crashes, babysit starts it again, after 1 second at first, and with gaps that grow to 5 minutes.
 
 ## What each kind has to do

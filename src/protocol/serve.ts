@@ -43,10 +43,17 @@ class CallError extends Error {
   }
 }
 
-export const errorOf = (thrown: unknown): { readonly code: string; readonly message: string } => {
+export interface CallFailure {
+  readonly code: string
+  readonly message: string
+  readonly resetsAt?: number
+}
+
+export const errorOf = (thrown: unknown): CallFailure => {
   if (!(thrown instanceof Error)) return { code: 'failed', message: String(thrown) }
   const code = 'code' in thrown && typeof thrown.code === 'string' ? thrown.code : 'failed'
-  return { code, message: thrown.message }
+  const { message } = thrown
+  return 'resetsAt' in thrown && typeof thrown.resetsAt === 'number' ? { code, message, resetsAt: thrown.resetsAt } : { code, message }
 }
 
 export type AnyHandler = (params: unknown, signal: AbortSignal) => Promise<unknown>

@@ -79,7 +79,8 @@ describe('open PRs', () => {
     const gh = fakeGitHub()
     gh.answer('graphql Overview', { error: 'HTTP 502' })
     await expect(gh.overview()).rejects.toThrow('502')
-    expect(gh.keys()).toHaveLength(3)
+    // The last one is free, and tells whether a rate limit is the reason.
+    expect(gh.keys()).toEqual([...Array(3).fill('graphql Overview'), 'GET rate_limit'])
   })
   test('every call turns colors off', async () => {
     const gh = fakeGitHub()
@@ -186,4 +187,37 @@ describe('the rate limit', () => {
   })
   test('without headers it is the one of the query', async () =>
     expect((await fakeGitHub().overview()).rate).toMatchObject({ limit: 5000 }))
+})
+
+describe('a rate limit that is used up', () => {
+  const RESET = 1_800_000_000
+  const limits = (graphql: number, core: number) =>
+    ({ json: { resources: { graphql: { limit: 5000, remaining: graphql, reset: RESET }, core: { limit: 5000, remaining: core, reset: RESET + 60 } } } })
+  const failedWith = (gh: FakeGitHub) => gh.overview().then(() => null, (error: unknown) => error)
+  const refused = { error: 'API rate limit already exceeded for user ID 1' }
+
+  test.each([
+    ['of GraphQL', limits(0, 4000), RESET],
+    ['of REST', limits(4000, 0), RESET + 60],
+    ['of both, so the later reset counts', limits(0, 0), RESET + 60],
+  ])('%s is an error of its own, with the time of the reset', async (_, answer, reset) => {
+    const gh = fakeGitHub()
+    gh.answer('graphql Overview', refused)
+    gh.answer('GET rate_limit', answer)
+    expect(await failedWith(gh)).toMatchObject({ code: 'rate_limit', resetsAt: reset * 1000 })
+  })
+  test.each([['another failure', limits(1, 1)], ['a GitHub that does not say its limits', { error: 'no network' }]])('%s stays what it is', async (_, answer) => {
+    const gh = fakeGitHub()
+    gh.answer('graphql Overview', { error: 'something went wrong' })
+    gh.answer('GET rate_limit', answer)
+    const error = await failedWith(gh)
+    expect(error).toMatchObject({ message: 'gh: something went wrong' })
+    expect(error).not.toHaveProperty('resetsAt')
+  })
+  test('of REST alone is in the answer, although the PRs could be read', async () => {
+    const gh = fakeGitHub()
+    gh.answer(RUNS, { error: 'API rate limit exceeded', status: 403 })
+    gh.answer('GET rate_limit', limits(4000, 0))
+    expect(await gh.overview()).toMatchObject({ health: null, rate: { limit: 5000, remaining: 0, resetsAt: (RESET + 60) * 1000 } })
+  })
 })
