@@ -10,7 +10,8 @@ interface Sleep {
 // Work of the disk or of a program that was started. A plugin's process goes on and on, so it does not count.
 const isWorking = (programs: number): boolean => {
   const working = process.getActiveResourcesInfo()
-  return working.some((r) => r.startsWith('FSReq')) || working.filter((r) => r === 'ProcessWrap').length > programs
+  // `CloseReq`: a file that was read is being closed, and only then does `readFile` give its text.
+  return working.some((r) => r.startsWith('FSReq') || r === 'CloseReq') || working.filter((r) => r === 'ProcessWrap').length > programs
 }
 const MOST_WORK_MS = 10_000
 
