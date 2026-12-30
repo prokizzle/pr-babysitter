@@ -125,10 +125,16 @@ const rateIn = (headers: ReadonlyMap<string, string>): Rate | null => {
 
 // The latest push run of each workflow on the head of the default branch. Workflows are told apart by
 // their ID, because two of them can have the same name.
-const redRuns = (runs: readonly Run[]): readonly Run[] => {
+const latestRuns = (runs: readonly Run[]): readonly Run[] => {
   const byAge = runs.toSorted((a, b) => a.created_at - b.created_at || a.id - b.id)
-  const latest = new Map(byAge.map((r) => [r.workflow_id ?? r.name, r]))
-  return [...latest.values()].filter((r) => r.status === 'completed' && !FINE.has(r.conclusion))
+  return [...new Map(byAge.map((r) => [r.workflow_id ?? r.name, r])).values()]
+}
+
+const healthOf = (branch: string, sha: string, runs: readonly Run[]): Health => {
+  const latest = latestRuns(runs)
+  const done = latest.filter((r) => r.status === 'completed')
+  const red = done.filter((r) => !FINE.has(r.conclusion)).map((r) => ({ workflow: r.name ?? 'a workflow', url: r.html_url }))
+  return { branch, sha, red, pending: done.length < latest.length, completed: done.length > 0 }
 }
 
 const readHealth = async (
@@ -142,10 +148,8 @@ const readHealth = async (
   for (let page = 1; ; page += 1) {
     const { value, headers } = await gh.get(`repos/${repo}/actions/runs?${query}&page=${page}`, runsShape)
     runs = [...runs, ...value.workflow_runs]
-    if (value.workflow_runs.length < RUNS_PER_PAGE || runs.length >= value.total_count) {
-      const red = redRuns(runs).map((r) => ({ workflow: r.name ?? 'a workflow', url: r.html_url }))
-      return { health: { branch, sha, red }, rate: rateIn(headers) }
-    }
+    if (value.workflow_runs.length < RUNS_PER_PAGE || runs.length >= value.total_count)
+      return { health: healthOf(branch, sha, runs), rate: rateIn(headers) }
   }
 }
 

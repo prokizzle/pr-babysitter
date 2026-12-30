@@ -292,7 +292,7 @@ export const fakeForge = (clock: Clock) => {
     effects: () => effects,
     factsOf: (repo: string, pr: number) => prOf(repo, pr).facts,
     addRepo: (repo: string) => {
-      const health = { branch: 'main', sha: newSha(), red: [] }
+      const health = { branch: 'main', sha: newSha(), red: [], pending: false, completed: true }
       repos = new Map([...repos, [repo, { prs: new Map(), profile: aProfile({ viewer: VIEWER }), health, file: null, lasting: ['main'] }]])
     },
     addPr: (repo: string, over: Partial<PrFacts> = {}, rest: Partial<Omit<FakePr, 'facts'>> = {}) => {
@@ -309,7 +309,7 @@ export const fakeForge = (clock: Clock) => {
     profile: (repo: string, over: Partial<RepoProfile>) => setRepo(repo, { profile: { ...repoOf(repo).profile, ...over } }),
     setLasting: (repo: string, lasting: readonly string[]) => setRepo(repo, { lasting }),
     // On the default branch, so its head moves.
-    putFile: (repo: string, file: string | null) => setRepo(repo, { file, health: { branch: 'main', sha: newSha(), red: [] } }),
+    putFile: (repo: string, file: string | null) => setRepo(repo, { file, health: { branch: 'main', sha: newSha(), red: [], pending: false, completed: true } }),
     setHealth: (repo: string, health: Overview['health']) => setRepo(repo, { health }),
     setRate: (next: Overview['rate']) => { rate = next },
     setSkew: (ms: number) => { skew = ms },

@@ -134,13 +134,23 @@ describe('the default branch', () => {
   }
   const red = (over: Json = {}) => ({ ...RUN, conclusion: 'failure', ...over })
   test('is healthy', async () =>
-    expect((await fakeGitHub().overview()).health).toEqual({ branch: 'main', sha: MAIN, red: [] }))
+    expect((await fakeGitHub().overview()).health).toEqual({ branch: 'main', sha: MAIN, red: [], pending: false, completed: true }))
   test('a failed push run is red', async () =>
     expect((await health([red()]))?.red).toEqual([{ workflow: RUN.name, url: RUN.html_url }]))
   test('only the latest run of a workflow counts', async () => {
     const old = red({ created_at: '2026-12-30T04:00:00Z' })
     expect((await health([RUN, old]))?.red).toEqual([])
     expect((await health([{ ...RUN, created_at: '2026-12-30T04:00:00Z' }, red()]))?.red).toHaveLength(1)
+  })
+  test('whether something still runs, and whether anything has completed, is told', async () => {
+    const running = { ...RUN, workflow_id: 2, status: 'in_progress', conclusion: null }
+    const later = { ...running, workflow_id: RUN.workflow_id, created_at: '2099-12-30T04:00:00Z' }
+    expect(await health([])).toMatchObject({ red: [], pending: false, completed: false })
+    expect(await health([RUN, running])).toMatchObject({ red: [], pending: true, completed: true })
+    expect(await health([running])).toMatchObject({ red: [], pending: true, completed: false })
+    // The first one says nothing about how the second one ends.
+    expect(await health([red(), later])).toMatchObject({ red: [], pending: true, completed: false })
+    expect(await health([red(), running])).toMatchObject({ red: [{ workflow: RUN.name }], pending: true })
   })
   test('two workflows with one name are two workflows', async () =>
     expect((await health([{ ...RUN, created_at: '2026-12-30T09:00:00Z' }, red({ workflow_id: 77 })]))?.red).toHaveLength(1))

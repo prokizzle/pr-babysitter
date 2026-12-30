@@ -302,13 +302,13 @@ describe('the default branch', () => {
   test('is reported once for each commit on which it is red', async () => {
     const w = aWorld()
     const red = [{ workflow: 'ci', url: 'https://forge.example/runs/1' }]
-    w.fake.setHealth(APP, { branch: 'main', sha: HEAD, red })
+    w.fake.setHealth(APP, { branch: 'main', sha: HEAD, red, pending: false, completed: true })
     const e = await w.start()
     await w.time.pass(5 * MINUTE)
     await e.stop()
     await w.start()
     expect(events(w, 'default_branch.red')).toMatchObject([{ repo: APP, data: { sha: HEAD } }])
-    w.fake.setHealth(APP, { branch: 'main', sha: 'd'.repeat(40), red })
+    w.fake.setHealth(APP, { branch: 'main', sha: 'd'.repeat(40), red, pending: false, completed: true })
     await w.time.pass(15 * MINUTE)
     expect(events(w, 'default_branch.red')).toHaveLength(2)
   })

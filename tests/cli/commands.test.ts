@@ -168,7 +168,7 @@ describe('text from the forge', () => {
     b.fake.addPr(APP, { title: NASTY })
     b.fake.addPr(APP, { number: 8 })
     b.fake.beforeCall(({ method, pr }) => { if (method === 'facts' && pr === 8) throw new Error(NASTY) })
-    b.fake.setHealth(APP, { branch: 'main', sha: 'c'.repeat(40), red: [] })
+    b.fake.setHealth(APP, { branch: 'main', sha: 'c'.repeat(40), red: [], pending: false, completed: true })
     await b.run('add', b.clone(APP))
     await until(b, SAFE, 'status')
     const { out } = await b.run('status')

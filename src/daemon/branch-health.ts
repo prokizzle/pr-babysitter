@@ -11,7 +11,8 @@ export const noteHealth = (journal: Journal, clock: Clock, repo: string, health:
     void journal.append({ at: clock.now(), repo, pr: null, type, actionId: null, reason, data: health })
   const last = journal.since(0, [RED, GREEN]).filter((e) => e.repo === repo).at(-1)
   if (health.red.length === 0) {
-    if (last?.type === RED) tell(GREEN, `${health.branch} no longer fails`)
+    // Without a run that is done, or while one still runs, nobody knows. Then it stays as it was.
+    if (last?.type === RED && health.completed && !health.pending) tell(GREEN, `${health.branch} no longer fails`)
     return
   }
   if (last?.type === RED && JSON.stringify(last.data).includes(health.sha)) return

@@ -143,7 +143,7 @@ const overview = z.object({
     .array(prSummary)
     .refine((prs) => new Set(prs.map((p) => p.number)).size === prs.length, 'a PR is listed twice'),
   health: z
-    .object({ branch: id, sha, red: z.array(z.object({ workflow: text, url })) })
+    .object({ branch: id, sha, red: z.array(z.object({ workflow: text, url })), pending: flag, completed: flag })
     .nullable(),
   rate: z.object({ remaining: count, limit: count, resetsAt: time }),
 })

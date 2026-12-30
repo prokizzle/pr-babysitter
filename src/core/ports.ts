@@ -30,6 +30,9 @@ export interface Overview {
     readonly branch: string
     readonly sha: string
     readonly red: readonly { readonly workflow: string; readonly url: string }[]
+    // Of the latest run of each workflow on this commit: whether one still runs, and whether one is done.
+    readonly pending: boolean
+    readonly completed: boolean
   } | null
   readonly rate: { readonly remaining: number; readonly limit: number; readonly resetsAt: number }
 }

@@ -42,7 +42,7 @@ const GOOD: { readonly [M in keyof Forge]: unknown } = {
   profile: aProfile({ methods: ['squash', 'rebase', 'merge'], reviewBots: ['checker'] }),
   overview: {
     prs: [SUMMARY],
-    health: { branch: 'main', sha: HEAD, red: [{ workflow: 'ci', url: 'https://ci.example/2' }] },
+    health: { branch: 'main', sha: HEAD, red: [{ workflow: 'ci', url: 'https://ci.example/2' }], pending: false, completed: true },
     rate: { remaining: 4999, limit: 5000, resetsAt: NOW },
   },
   facts: FULL_PR,
