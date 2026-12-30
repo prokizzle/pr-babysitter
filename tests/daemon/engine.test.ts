@@ -152,6 +152,43 @@ describe('auto-merge', () => {
     await minutes(w, 1)
     expect(w.fake.effects()).toEqual(['arm a/app#7', 'disarm a/app#7', 'arm a/app#7'])
   })
+  test.each([
+    ['auto-merge', false, 'arm a/app#7'],
+    ['the merge queue', true, 'queue a/app#7'],
+  ])('that was turned off without an answer can be on again: %s', async (_, mergeQueue, on) => {
+    const w = aWorld(ANYTIME)
+    w.fake.profile(APP, { mergeQueue })
+    w.fake.addPr(APP, {}, { missing: mergeQueue ? null : 'checks' })
+    await w.start()
+    w.fake.afterEffect(() => {
+      w.fake.afterEffect(() => {})
+      throw new Error('timed out')
+    })
+    w.fake.change(APP, 7, hold)
+    readAs(w, 'hold')
+    await minutes(w, 3)
+    expect(w.types()).toContain('disarm.failed')
+    expect(history(w)).toMatchObject({ lastDisarmId: expect.stringMatching(/^disarm-/), queuedHead: null })
+    const settles = aComment({ id: 'issue-2', at: NOW + 4 * MINUTE })
+    w.fake.change(APP, 7, { comments: read([aComment({ at: NOW }), settles]) })
+    w.journal.update(APP, 7, { readings: [aReading({ kind: 'hold' }), aReading({ commentId: 'issue-2', settles: ['issue-1'] })] })
+    await minutes(w, 30)
+    expect(w.fake.effects()).toEqual([on, 'disarm a/app#7', on])
+  })
+  test('that could not be turned off is tried again with the same action', async () => {
+    const w = aWorld()
+    w.fake.profile(APP, { mergeQueue: true })
+    w.fake.addPr(APP)
+    await w.start()
+    w.fake.answerNext(new Error('timed out'))
+    w.fake.change(APP, 7, hold)
+    readAs(w, 'hold')
+    await minutes(w, 5)
+    expect(w.fake.effects()).toEqual(['queue a/app#7', 'disarm a/app#7'])
+    const tries = w.journal.timeline(APP, 7).filter((e) => e.type === 'disarm')
+    expect(tries).toHaveLength(2)
+    expect(new Set(tries.map((e) => e.actionId)).size).toBe(1)
+  })
   test('whose answer got lost is known as our own afterwards', async () => {
     const w = aWorld(ANYTIME)
     w.fake.addPr(APP)

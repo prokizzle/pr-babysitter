@@ -47,8 +47,8 @@ const todayOf = ({ journal, config, clock }: EngineDeps): StatusView['today'] =>
 class RunningEngine implements Engine {
   readonly #deps: EngineDeps
   #watching: ReadonlyMap<string, Watching> = new Map()
-  // Loops of repos that were removed, until their last check ends.
-  #ending: readonly Promise<void>[] = []
+  // By repo: resolves when the last check of its former loop has ended.
+  #ending: ReadonlyMap<string, Promise<void>> = new Map()
   #running: { readonly stopping: AbortController; readonly unsubscribe: () => void; readonly jumps: Promise<void> } | null = null
 
   constructor(deps: EngineDeps) {
@@ -72,9 +72,8 @@ class RunningEngine implements Engine {
     this.#running = null
     running.unsubscribe()
     running.stopping.abort()
-    const loops = [...this.#watching.values()].map(({ loop }) => loop.stop())
-    this.#watching = new Map()
-    await Promise.all([...loops, ...this.#ending, running.jumps])
+    for (const repo of this.#watching.keys()) this.#unwatch(repo)
+    await Promise.all([...this.#ending.values(), running.jumps])
   }
 
   async checkNow(repo?: string): Promise<void> {
@@ -115,12 +114,32 @@ class RunningEngine implements Engine {
   // Brings what is watched in line with the config.
   #follow(): void {
     const { repos } = this.#deps.config.current()
-    for (const [repo, { loop, path }] of this.#watching)
-      if (!repos.some((r) => r.repo === repo && r.path === path)) {
-        this.#ending = [...this.#ending, loop.stop()]
-        this.#watching = new Map([...this.#watching].filter(([name]) => name !== repo))
-      }
+    for (const [repo, { path }] of this.#watching)
+      if (!repos.some((r) => r.repo === repo && r.path === path)) this.#unwatch(repo)
     for (const watched of repos) this.#followOne(watched)
+  }
+
+  #unwatch(repo: string): void {
+    const found = this.#watching.get(repo)
+    if (found === undefined) return
+    // A loop that still waits for the one before it ends after that one, so the latest is enough.
+    this.#ending = new Map([...this.#ending, [repo, found.loop.stop()]])
+    this.#watching = new Map([...this.#watching].filter(([name]) => name !== repo))
+  }
+
+  // Its first check waits for the former loop of the repo, because the actions in one repo run one at a time.
+  #startLoop(watch: RepoWatch): Loop {
+    let former = this.#ending.get(watch.repo)
+    return startLoop(this.#deps.clock, async (signal) => {
+      if (former !== undefined) {
+        await former
+        former = undefined
+        if (signal.aborted) return 0
+        // The former loop can have recorded a pass since this one was made.
+        watch.forget('all')
+      }
+      return watch.check(signal)
+    })
   }
 
   #followOne(watched: WatchedRepo): void {
@@ -128,7 +147,7 @@ class RunningEngine implements Engine {
     const found = this.#watching.get(repo)
     if (found === undefined) {
       const watch = new RepoWatch(this.#deps, watched)
-      const loop = startLoop(this.#deps.clock, (signal) => watch.check(signal))
+      const loop = this.#startLoop(watch)
       this.#watching = new Map([...this.#watching, [repo, { watch, loop, path }]])
       return
     }

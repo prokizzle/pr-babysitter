@@ -21,7 +21,6 @@ const settleTheHold = (w: World) => {
   w.fake.change(APP, 7, { comments: read([aComment(), reply]) })
   w.journal.update(APP, 7, { readings: [aReading({ kind: 'hold' }), aReading({ commentId: 'issue-2', settles: ['issue-1'] })] })
 }
-const EFFECTS = ['disarm a/app#7', 'push a/app#7', 'dismiss a/app#7', 'merge a/app#7']
 
 // Dies after so many steps. From then on nothing that it does has any effect.
 const mortal = (w: World, livesFor: number) => {
@@ -56,34 +55,74 @@ const mortal = (w: World, livesFor: number) => {
   return { journal, steps: () => steps, isDead: () => isDead }
 }
 
-const run = async (livesFor: number) => {
-  const w = aFullRun()
+interface Scenario {
+  readonly world: () => World
+  // What people do, each after the program had time to act on what was before.
+  readonly events: readonly ((w: World) => void)[]
+  readonly effects: readonly string[]
+}
+
+const run = async ({ world, events }: Scenario, livesFor: number) => {
+  const w = world()
   const first = mortal(w, livesFor)
   const engine = await w.start({ journal: first.journal })
-  await w.time.pass(2 * MINUTE)
+  let isReplaced = false
   const live = async () => {
-    if (!first.isDead()) return
+    if (!first.isDead() || isReplaced) return
+    isReplaced = true
     await engine.stop()
     w.fake.beforeCall(() => {})
     w.fake.afterEffect(() => {})
     await w.start()
   }
+  await w.time.pass(2 * MINUTE)
   await live()
   await w.time.pass(2 * MINUTE)
-  settleTheHold(w)
-  await w.time.pass(16 * MINUTE)
-  await live()
-  await w.time.pass(30 * MINUTE)
+  for (const happen of events) {
+    happen(w)
+    await w.time.pass(16 * MINUTE)
+    await live()
+    await w.time.pass(30 * MINUTE)
+  }
   return { w, steps: first.steps() }
 }
 
-test('a kill after any step repeats nothing and leaves nothing out', async () => {
-  const { w, steps } = await run(Infinity)
-  expect(w.fake.effects()).toEqual(EFFECTS)
-  expect(steps).toBeGreaterThan(15)
+const armedByOwner: Scenario = {
+  world: aFullRun,
+  events: [settleTheHold],
+  effects: ['disarm a/app#7', 'push a/app#7', 'dismiss a/app#7', 'merge a/app#7'],
+}
+
+// The program itself turned auto-merge on, or queued the PR, before somebody asked to wait.
+const armedByProgram = (on: string, mergeQueue: boolean): Scenario => ({
+  world: () => {
+    const w = aWorld('[defaults]\nmerge_when = "anytime"\n')
+    w.fake.profile(APP, { mergeQueue })
+    w.fake.addPr(APP, {}, { missing: mergeQueue ? null : 'checks' })
+    return w
+  },
+  events: [
+    (w) => {
+      w.fake.change(APP, 7, { comments: read([aComment()]) })
+      w.journal.update(APP, 7, { readings: [aReading({ kind: 'hold' })] })
+    },
+    settleTheHold,
+  ],
+  effects: [`${on} a/app#7`, 'disarm a/app#7', `${on} a/app#7`],
+})
+
+test.each<[string, Scenario, number]>([
+  ['armed by its owner', armedByOwner, 15],
+  ['armed by the program', armedByProgram('arm', false), 12],
+  ['queued by the program', armedByProgram('queue', true), 12],
+])('a kill after any step repeats nothing and leaves nothing out: %s', async (_, scenario, fewest) => {
+  const { w, steps } = await run(scenario, Infinity)
+  expect(w.fake.effects()).toEqual(scenario.effects)
+  expect(steps).toBeGreaterThan(fewest)
   for (let killedAfter = 1; killedAfter <= steps; killedAfter += 1) {
-    const { w: after } = await run(killedAfter)
-    expect(after.fake.effects(), `killed after step ${killedAfter}`).toEqual(EFFECTS)
+    const { w: after } = await run(scenario, killedAfter)
+    expect(after.fake.effects(), `killed after step ${killedAfter}`).toEqual(scenario.effects)
     expect(after.worktrees(), `killed after step ${killedAfter}`).toEqual([])
+    expect(after.journal.unfinished().filter((e) => e.type === 'disarm'), `killed after step ${killedAfter}`).toEqual([])
   }
 }, 60_000)

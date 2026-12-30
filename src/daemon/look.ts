@@ -31,24 +31,43 @@ const lostArming = (h: PrHistory, f: PrFacts, viewer: string): Partial<PrHistory
   return { armingUnfinished: false, ourArmings: new Set([...h.ourArmings, f.autoMerge.at]) }
 }
 
+// A disarm whose answer got lost can have happened. If the PR is not armed now, it is over, and the next merge is a
+// new one. While the PR is still armed, the same disarm runs again.
+const endLostDisarm = ({ journal, clone: { repo } }: RepoContext, before: PrHistory, f: PrFacts): Partial<PrHistory> => {
+  if (f.state !== 'open' || f.armed || f.autoMerge !== null) return {}
+  for (const { actionId, ...e } of journal.unfinished())
+    if (actionId !== null && e.repo === repo && e.pr === f.number && e.type === 'disarm')
+      journal.complete(actionId, { ok: true, detail: 'the PR is no longer armed', data: { headSha: f.headSha } })
+  const last = journal.timeline(repo, f.number).findLast((e) => e.type === 'disarm.done' || e.type === 'disarm.failed')
+  if (last === undefined || last.actionId === before.lastDisarmId) return {}
+  return { lastDisarmId: last.actionId, queuedHead: null }
+}
+
 const remember = (ctx: RepoContext, pr: number, patch: Partial<PrHistory>): PrHistory => {
   if (Object.keys(patch).length > 0) ctx.journal.update(ctx.clone.repo, pr, patch)
   return ctx.journal.history(ctx.clone.repo, pr)
 }
 
-const newsIn = (ctx: RepoContext, facts: PrFacts): Partial<PrHistory> => {
-  const before = ctx.journal.history(ctx.clone.repo, facts.number)
+const newsIn = (ctx: RepoContext, before: PrHistory, facts: PrFacts): Partial<PrHistory> => {
   const isNewHead = before.headSeen?.sha !== facts.headSha
   return {
     ...(isNewHead ? { headSeen: { sha: facts.headSha, at: ctx.clock.now() } } : {}),
     ...lostArming(before, facts, ctx.profile.viewer),
+    ...endLostDisarm(ctx, before, facts),
   }
 }
+
+// In one transaction, so that no disarm ends without being remembered.
+const noteNews = (ctx: RepoContext, facts: PrFacts): PrHistory =>
+  ctx.journal.transaction(() => {
+    const before = ctx.journal.history(ctx.clone.repo, facts.number)
+    return remember(ctx, facts.number, newsIn(ctx, before, facts))
+  })
 
 export const lookAt = async (ctx: RepoContext, pr: number, path: 'fast' | 'full'): Promise<Look> => {
   const { repo } = ctx.clone
   const facts = await asked(ctx.forge.facts({ ...ctx.clone, pr }))
-  const seen = remember(ctx, pr, newsIn(ctx, facts))
+  const seen = noteNews(ctx, facts)
   const view = { profile: ctx.profile, openHeads: ctx.openHeads, mergedPrs: await mergedPrs(ctx, seen) }
   const { settings, paused, watchOnly } = ctx.current()
   const input = toGateInput(facts, seen, settings, view, ctx.clock.now())

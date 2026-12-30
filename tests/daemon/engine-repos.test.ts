@@ -1,7 +1,9 @@
 // What the engine does around the PRs: several repos, wakes, settings, problems and the status.
 import { mkdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, test } from 'vitest'
+import type { Engine } from '../../src/daemon/engine.js'
 import { aComment, HEAD, MINUTE, NOW, read } from '../fakes/facts.js'
 import { aWorld, APP, type World } from '../fakes/engine.js'
 import { settle } from '../fakes/clock.js'
@@ -11,6 +13,12 @@ const BOTH = [APP, OTHER]
 const unread = { comments: read([aComment()]) }
 const events = (w: World, type: string) => w.journal.since(0, [type])
 const factsOf = (w: World, repo = APP) => w.fake.calls('facts').filter((c) => c.repo === repo).length
+// A second clone of the same repo.
+const movedTo = (w: World): string => {
+  const path = join(w.watched().path, '..', 'moved', APP)
+  mkdirSync(path, { recursive: true })
+  return path
+}
 const damage = (w: World, pr: number) => {
   const db = new DatabaseSync(w.journalFile)
   db.prepare("INSERT OR REPLACE INTO pr_history (repo, pr, history) VALUES (?, ?, '{}')").run(APP, pr)
@@ -78,6 +86,55 @@ describe('several repos', () => {
     await w.time.pass(5 * MINUTE)
     expect(new Set(w.fake.calls().map((c) => c.repo))).toEqual(new Set([OTHER]))
     expect(e.status().repos.map((r) => r.repo)).toEqual([OTHER])
+  })
+  test.each<[string, (w: World, e: Engine) => unknown]>([
+    ['got another path', (w) => w.config.saveRepos([w.watched(APP, { path: movedTo(w) })])],
+    ['was removed and added again', (w) => {
+      w.config.saveRepos([])
+      w.config.saveRepos([w.watched(APP)])
+    }],
+    ['is watched by an engine that was started again', (_, e) => {
+      void e.stop()
+      e.start()
+    }],
+  ])('one that %s during an action waits for the end of that action', async (_, change) => {
+    const w = aWorld()
+    for (const number of [7, 8]) w.fake.addPr(APP, { number })
+    // The first one fails, so its pass is recorded after the change.
+    w.fake.answerNext(new Error('timed out'))
+    let release: readonly (() => void)[] = []
+    w.fake.beforeCall(async ({ method }) => {
+      if (method === 'act') await new Promise<void>((resolve) => { release = [...release, resolve] })
+    })
+    const e = await w.start()
+    expect(release).toHaveLength(1)
+    w.fake.forgetCalls()
+    change(w, e)
+    await w.time.pass(5 * MINUTE)
+    expect(w.fake.calls()).toEqual([])
+    w.fake.beforeCall(() => {})
+    release.forEach((r) => r())
+    await settle()
+    expect(e.status().repos[0]?.prs.find((p) => p.pr === 7)?.line).toContain('timed out')
+    expect(w.fake.effects()).toEqual(['merge a/app#8'])
+    await w.time.pass(5 * MINUTE)
+    expect(w.fake.effects()).toEqual(['merge a/app#8', 'merge a/app#7'])
+    expect(events(w, 'repo.problem')).toEqual([])
+  })
+  test('one that is removed again while it waits is not checked', async () => {
+    const w = aWorld()
+    w.fake.addPr(APP)
+    let release = () => {}
+    w.fake.beforeCall(async ({ method }) => {
+      if (method === 'act') await new Promise<void>((resolve) => { release = resolve })
+    })
+    await w.start()
+    w.fake.forgetCalls()
+    for (const repos of [[], [w.watched(APP)], []]) w.config.saveRepos(repos)
+    release()
+    await w.time.pass(5 * MINUTE)
+    expect(w.fake.calls()).toEqual([])
+    expect(w.fake.effects()).toEqual(['merge a/app#7'])
   })
 })
 
