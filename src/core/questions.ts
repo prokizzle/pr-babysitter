@@ -159,6 +159,8 @@ const settingFor = (about: About): string =>
     ? 'a weakened check is always a question, and no rule or setting changes that'
     : `a rule cannot turn off a stop. To never be asked about this, set in config.toml: [always_stop] ${about} = false`
 
+export const ruleId = (question: string): string => `rule-${question}`
+
 export const ruleFrom = (
   q: Question,
   a: Answer,
@@ -170,7 +172,7 @@ export const ruleFrom = (
   if (a.mode === null) return { refused: 'a rule needs a mode: decide, second-opinion or ask-me' }
   const guidance = (a.text ?? '').trim()
   return {
-    id: `rule-${q.id}`,
+    id: ruleId(q.id),
     repo,
     situation,
     mode: a.mode,

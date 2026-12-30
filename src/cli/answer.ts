@@ -2,7 +2,7 @@
 import { Option, type Command } from 'commander'
 import { MODES } from '../core/settings-schema.js'
 import type { Answered, AnswerRequest } from '../protocol/commands.js'
-import { pathsFor } from '../shared/paths.js'
+import { pathsFor, RULES_FILE } from '../shared/paths.js'
 import { safeText } from '../shared/safe-text.js'
 import { ask } from './client.js'
 import { askAndPrint, type Io, type JsonOption } from './context.js'
@@ -64,12 +64,27 @@ const modeFrom = async ({ prompt }: Io, given: string | true | undefined): Promi
   return askUntil(prompt, `What should the program do in such a case from now on: ${MODE_NAMES}? `, toMode)
 }
 
+const ruleLine = (repo: string, { id, situation, mode, state }: NonNullable<Answered['rule']>): string => {
+  const name = `rule ${safeText(id)}`
+  const what = `${safeText(situation.replaceAll('_', ' '))} in ${safeText(repo)}, ${mode}`
+  switch (state) {
+    case 'stored':
+      return `The ${name} is stored: ${what}.`
+    case 'in_force':
+      return `The ${name} is in force: ${what}.`
+    case 'earlier':
+      return `The ${name} of an earlier try is still in force: ${what}. To remove it, delete its [[rule]] from ${RULES_FILE}.`
+    case 'gone':
+      return `Its ${name} is no longer in force, and was not stored again.`
+  }
+}
+
 const renderAnswered = ({ id, repo, pr, choice, isNew, dropped, rule }: Answered): string => {
   const name = `${safeText(repo)}#${pr}`
   const lines = [
     isNew ? `The answer to ${safeText(id)} is stored: ${choice}. ${name} goes on.` : `${safeText(id)} was answered like this before, so nothing was changed.`,
     ...(dropped ? ['The prepared change is thrown away.'] : []),
-    ...(rule === null ? [] : [`The rule ${safeText(rule.id)} is stored: ${safeText(rule.situation.replaceAll('_', ' '))} in ${safeText(repo)}, ${rule.mode}.`]),
+    ...(rule === null ? [] : [ruleLine(repo, rule)]),
   ]
   return lines.map((line) => `${line}\n`).join('')
 }

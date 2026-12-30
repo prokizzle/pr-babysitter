@@ -187,9 +187,48 @@ describe('answer --always', () => {
     expect((await b.run(...args)).out).toContain('The rule rule-q1234567 is stored: product decision in a/app, decide.')
     expect(rules(b)).toContain('guidance = "keep both"')
     const before = rules(b)
-    expect(await b.run(...args)).toMatchObject({ code: 0 })
+    expect(await b.run(...args)).toMatchObject({ code: 0, out: 'q1234567 was answered like this before, so nothing was changed.\nThe rule rule-q1234567 is in force: product decision in a/app, decide.\n' })
     expect(rules(b)).toBe(before)
     expect(before.match(/\[\[rule\]\]/g)).toHaveLength(1)
+  })
+  test('given again does not bring back a rule that the owner deleted, and says so', async () => {
+    const b = await stored(PRODUCT)
+    const args = ['answer', PRODUCT.id, '--approve', '--always', 'decide'] as const
+    await b.run(...args)
+    writeFileSync(join(b.paths.config, 'rules.toml'), '')
+    await vi.waitFor(async () => expect((await b.run(...args)).out).toBe(
+      'q1234567 was answered like this before, so nothing was changed.\nIts rule rule-q1234567 is no longer in force, and was not stored again.\n'), 10_000)
+    expect(rules(b)).toBe('')
+  }, 15_000)
+  describe('after the program ended between the rule and the answer', () => {
+    // The rule is there, and the question is still open.
+    const interrupted = async () => {
+      const b = await stored(PRODUCT)
+      await b.run('answer', PRODUCT.id, '--instead', 'keep both', '--always', 'decide')
+      journalOf(b, (j) => j.update(APP, 7, { questions: [PRODUCT] }))
+      return b
+    }
+    test('the same answer goes on with that rule', async () => {
+      const b = await interrupted()
+      const before = rules(b)
+      const { code, out } = await b.run('answer', PRODUCT.id, '--instead', 'keep both', '--always', 'decide')
+      expect({ code, out }).toEqual({ code: 0, out: 'The answer to q1234567 is stored: instead. a/app#7 goes on.\nThe rule rule-q1234567 is stored: product decision in a/app, decide.\n' })
+      expect(rules(b)).toBe(before)
+      expect(history(b).questions).toMatchObject([{ state: 'answered', answer: { text: 'keep both', mode: 'decide' } }])
+    })
+    test('another answer is stored, and the owner hears of the rule and how to remove it', async () => {
+      const b = await interrupted()
+      const { code, out } = await b.run('answer', PRODUCT.id, '--approve')
+      expect({ code, out }).toEqual({ code: 0, out: `The answer to q1234567 is stored: approve. a/app#7 goes on.\nThe rule rule-q1234567 of an earlier try is still in force: product decision in a/app, decide. To remove it, delete its [[rule]] from ~/.config/babysit/rules.toml.\n` })
+      expect(history(b).questions).toMatchObject([{ state: 'answered', answer: { choice: 'approve', scope: 'once' } }])
+    })
+    test('another rule is refused until the first one is gone', async () => {
+      const b = await interrupted()
+      const { code, err } = await b.run('answer', PRODUCT.id, '--approve', '--always', 'ask-me')
+      expect(code).toBe(1)
+      expect(err).toBe('The rule rule-q1234567 of an earlier try is still in force, and says something else: product decision in a/app, decide. No answer was stored. To remove it, delete its [[rule]] from ~/.config/babysit/rules.toml. Then answer again.\n')
+      expect(history(b).questions).toMatchObject([{ state: 'open' }])
+    })
   })
   test('is refused where no rule can help, and the question stays open', async () => {
     const { b, id } = await asked()
@@ -207,7 +246,7 @@ describe('answer --always', () => {
     const b = await stored(PRODUCT)
     const file = join(b.paths.config, 'rules.toml')
     writeFileSync(file, `[[rule]]\nid = "rule-q1234567"\nrepo = "a/app"\nsituation = "product_decision"\nmode = "ask-me"\ndate = "2026-01-01"\nquestion = "q1234567"\n`)
-    await vi.waitFor(async () => expect((await b.run('answer', PRODUCT.id, '--approve', '--always', 'decide')).err).toContain('rule-q1234567 is in rules.toml already'), 10_000)
+    await vi.waitFor(async () => expect((await b.run('answer', PRODUCT.id, '--approve', '--always', 'decide')).err).toContain('The rule rule-q1234567 of an earlier try is still in force'), 10_000)
     expect(history(b).questions).toMatchObject([{ state: 'open' }])
   })
 })

@@ -2,11 +2,12 @@
 // decided in the core. Here it is stored, together with everything that follows from it.
 import { z } from 'zod'
 import type { Answer, JournalEvent, PrHistory, Question } from '../core/history.js'
-import { ruleFrom, withAnswer } from '../core/questions.js'
+import { ruleFrom, ruleId, withAnswer } from '../core/questions.js'
 import type { StandingRule } from '../core/settings-schema.js'
 import { localDay } from '../core/summary.js'
 import { filesOf } from '../core/work-output.js'
-import type { AnswerRequest, Commands, OpenQuestion } from '../protocol/commands.js'
+import type { Answered, AnswerRequest, Commands, OpenQuestion } from '../protocol/commands.js'
+import { RULES_FILE } from '../shared/paths.js'
 import type { CommandDeps } from './commands.js'
 import { reasonOf } from './context.js'
 import { outgoingProblems } from './outgoing.js'
@@ -142,15 +143,32 @@ const mustHoldNoSecret = (text: string | null): void => {
 const isSameRule = (a: StandingRule, b: StandingRule): boolean =>
   isSameRepo(a.repo, b.repo) && a.situation === b.situation && a.mode === b.mode && a.guidance === b.guidance
 
+const ruleInWords = ({ situation, repo, mode }: StandingRule): string => `${situation.replaceAll('_', ' ')} in ${repo}, ${mode}`
+const howToRemove = `To remove it, delete its [[rule]] from ${RULES_FILE}.`
+
+const ruleOf = ({ config }: Deps, { repo, question }: Found): StandingRule | undefined =>
+  config.current().rules.find((r) => r.question === question.id && isSameRepo(r.repo, repo))
+
 // The rule is stored before the answer. If the program ends between the two, the same answer finds the rule there.
-const storeRule = ({ config, clock, zone }: Deps, { repo, question }: Found, a: Answer): StandingRule | null => {
-  if (a.scope === 'once') return null
+const storeRule = (deps: Deps, { repo, question }: Found, a: Answer, there: StandingRule | undefined): StandingRule => {
+  const { config, clock, zone } = deps
   const rule = ruleFrom(question, a, repo, localDay(clock.now(), zone))
   if ('refused' in rule) throw new Error(rule.refused)
-  const there = config.current().rules.find((r) => r.id === rule.id)
   if (there === undefined) config.addRule(rule)
-  else if (!isSameRule(there, rule)) throw new Error(`${rule.id} is in rules.toml already, and says something else. Change it there.`)
+  else if (!isSameRule(there, rule))
+    throw new Error(`The rule ${there.id} of an earlier try is still in force, and says something else: ${ruleInWords(there)}. No answer was stored. ${howToRemove} Then answer again.`)
   return rule
+}
+
+// What is to be said about the rule of the question. A repeated answer never writes one: the owner can have removed it.
+const settleRule = (deps: Deps, found: Found, a: Answer, isNew: boolean): Answered['rule'] => {
+  const there = ruleOf(deps, found)
+  const shownAs = ({ id, situation, mode }: StandingRule, state: NonNullable<Answered['rule']>['state']) => ({ id, situation, mode, state })
+  if (a.mode === null) return there === undefined ? null : shownAs(there, 'earlier')
+  if (isNew) return shownAs(storeRule(deps, found, a, there), 'stored')
+  if (there !== undefined) return shownAs(there, 'in_force')
+  const { id, situation } = found.question
+  return { id: ruleId(id), situation, mode: a.mode, state: 'gone' }
 }
 
 const store = ({ journal, clock }: Deps, { repo, pr, question: { id }, history }: Found, a: Answer): boolean => {
@@ -183,8 +201,8 @@ export const answer = (deps: Deps): Commands['answer'] => async (request) => {
     const checked = withAnswer(found.history, question.id, a)
     if ('refused' in checked) throw new Error(checked.refused)
   }
-  const rule = storeRule(deps, found, a)
+  const rule = settleRule(deps, found, a, isNew)
   const dropped = isNew && store(deps, found, a)
   if (isNew) deps.engine.wake(repo, [pr])
-  return { id: question.id, repo, pr, choice: a.choice, isNew, dropped, rule: rule === null ? null : { id: rule.id, situation: rule.situation, mode: rule.mode } }
+  return { id: question.id, repo, pr, choice: a.choice, isNew, dropped, rule }
 }

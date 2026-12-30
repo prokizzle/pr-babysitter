@@ -69,7 +69,12 @@ export interface Answered {
   readonly isNew: boolean
   // Whether finished code was thrown away for it.
   readonly dropped: boolean
-  readonly rule: { readonly id: string; readonly situation: string; readonly mode: Mode } | null
+  // The rule that belongs to the question, if there is or was one:
+  //   stored    this answer stored it
+  //   in_force  it was there before, and the answer too
+  //   earlier   it is in force, but from a try that stored no answer. This answer makes no rule
+  //   gone      the answer had stored it, and the owner has removed it since
+  readonly rule: { readonly id: string; readonly situation: string; readonly mode: Mode; readonly state: 'stored' | 'in_force' | 'earlier' | 'gone' } | null
 }
 
 export interface Commands {
@@ -139,7 +144,7 @@ export const COMMANDS: MethodsOf<Commands> = {
       .refine((p) => p.choice === 'instead' || p.text === null, 'only instead has a text'),
     result: z.object({
       id: z.string(), repo: z.string(), pr: z.int(), choice, isNew: z.boolean(), dropped: z.boolean(),
-      rule: z.object({ id: z.string(), situation: z.string(), mode: ruleMode }).nullable(),
+      rule: z.object({ id: z.string(), situation: z.string(), mode: ruleMode, state: z.enum(['stored', 'in_force', 'earlier', 'gone']) }).nullable(),
     }),
   },
 }

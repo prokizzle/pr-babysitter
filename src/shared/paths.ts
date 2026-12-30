@@ -1,6 +1,9 @@
 // Where the owner's files and the program's own files are.
 import { join } from 'node:path'
 
+// As the owner reads it.
+export const RULES_FILE = '~/.config/babysit/rules.toml'
+
 export interface Paths {
   // Folders.
   readonly config: string
