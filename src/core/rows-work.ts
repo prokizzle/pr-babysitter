@@ -5,6 +5,7 @@ import {
   needsAgent,
   wait,
   waitForAgent,
+  waitForPerson,
   type AgentRow,
   type DecideInput,
   type Row,
@@ -30,7 +31,7 @@ export const unreadComments: AgentRow = (c) => {
 // Row 9
 export const openQuestion: Row = ({ i: { history } }) => {
   const question = history.questions.find((q) => q.state === 'open')
-  return question === undefined ? null : wait(`the owner to answer question ${question.id}`)
+  return question === undefined ? null : waitForPerson(`the owner to answer question ${question.id}`)
 }
 
 // Row 10. Rows 5 and 6 took pushed and dropped work. Nothing below may run while work is unpushed.

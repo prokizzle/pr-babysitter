@@ -4,6 +4,7 @@ import { isAbsolute, join } from 'node:path'
 import { stringify } from 'smol-toml'
 import { z } from 'zod'
 import { parseOwnerConfig, parseRules } from '../core/settings.js'
+import { notifierErrors } from './notifiers.js'
 import {
   failed,
   parseToml,
@@ -61,6 +62,8 @@ export const parseConfig = (texts: Texts): Parsed<Config> => {
   if (!repos.ok || !rules.ok) return failed([...errorsIn('repos', repos), ...errorsIn('rules', rules)])
   const owner = parseOwnerConfig(texts.config, repos.value.map((r) => r.repo))
   if (!owner.ok) return failed(errorsIn('config', owner))
+  const wrong = notifierErrors(owner.value.global)
+  if (wrong.length > 0) return failed(errorsIn('config', failed(wrong)))
   return { ok: true, value: { owner: owner.value, rules: rules.value, repos: repos.value } }
 }
 

@@ -54,7 +54,7 @@ const watched = z.object({ repo: z.string(), path: z.string(), mode, paused: z.b
 const path = z.string().refine(isAbsolute, 'expected an absolute path')
 const nothing = z.strictObject({})
 const count = z.int().nonnegative()
-const line = z.object({ pr: z.int(), title: z.string(), line: z.string() })
+const line = z.object({ pr: z.int(), title: z.string(), line: z.string(), stuck: z.enum(['blocked', 'person']).nullable() })
 const repoStatus: z.ZodType<RepoStatus> = z.object({
   repo: z.string(), mode, paused: z.boolean(), quietSince: z.number().nullable(), problem: z.string().nullable(),
   working: count, needYou: count, prs: z.array(line),

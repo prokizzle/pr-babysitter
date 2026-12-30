@@ -1,7 +1,11 @@
 // The loop that runs everything: it checks each repo, lets the core decide, and has the decision carried out.
 import type { StatusView } from '../core/status.js'
+import { localDay } from '../core/summary.js'
+import { systemZone } from './clock.js'
 import { reasonOf, type EngineDeps } from './context.js'
+import { createForgeTrouble, type ForgeTrouble } from './forge-trouble.js'
 import { logSafe } from './plugin-calls.js'
+import { createProblems } from './problems.js'
 import { RepoWatch } from './repo-watch.js'
 import { startLoop, watchForJumps, type Loop } from './scheduler.js'
 import type { WatchedRepo } from './config-store.js'
@@ -25,16 +29,18 @@ interface Watching {
   readonly path: string
 }
 
-const pad = (n: number): string => String(n).padStart(2, '0')
-// In the owner's own time zone.
-const dayOf = (at: Date): string => `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
+// A day has 25 hours when the clocks go back.
+const LONGEST_DAY = 25 * 60 * 60_000
 
-const todayOf = ({ journal, config, clock }: EngineDeps): StatusView['today'] => {
-  const now = new Date(clock.now())
-  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  const types = journal.since(midnight, ['pr.merged', 'hard_call.decided', 'question.asked']).map((e) => e.type)
+const todayOf = ({ journal, config, clock, zone = systemZone() }: EngineDeps): StatusView['today'] => {
+  const now = clock.now()
+  const today = localDay(now, zone)
+  const types = journal
+    .since(now - LONGEST_DAY, ['pr.merged', 'hard_call.decided', 'question.asked'])
+    .filter((e) => localDay(e.at, zone) === today)
+    .map((e) => e.type)
   const count = (type: string) => types.filter((t) => t === type).length
-  const spent = config.current().repos.map(({ repo }) => journal.spend(repo, dayOf(now)))
+  const spent = config.current().repos.map(({ repo }) => journal.spend(repo, today))
   return {
     merged: count('pr.merged'),
     hardCalls: count('hard_call.decided'),
@@ -46,6 +52,7 @@ const todayOf = ({ journal, config, clock }: EngineDeps): StatusView['today'] =>
 
 class RunningEngine implements Engine {
   readonly #deps: EngineDeps
+  readonly #trouble: ForgeTrouble
   #watching: ReadonlyMap<string, Watching> = new Map()
   // By repo: resolves when the last check of its former loop has ended.
   #ending: ReadonlyMap<string, Promise<void>> = new Map()
@@ -53,6 +60,8 @@ class RunningEngine implements Engine {
 
   constructor(deps: EngineDeps) {
     this.#deps = deps
+    const { forge, journal, clock, log } = deps
+    this.#trouble = createForgeTrouble(forge, createProblems('', journal, clock, log, 'program.problem'))
   }
 
   start(): void {
@@ -145,7 +154,7 @@ class RunningEngine implements Engine {
     const { repo, path } = watched
     const found = this.#watching.get(repo)
     if (found === undefined) {
-      const watch = new RepoWatch(this.#deps, watched)
+      const watch = new RepoWatch(this.#deps, watched, this.#trouble)
       const loop = this.#startLoop(watch)
       this.#watching = new Map([...this.#watching, [repo, { watch, loop, path }]])
       return

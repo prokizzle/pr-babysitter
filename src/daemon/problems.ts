@@ -1,33 +1,80 @@
-// Tells of a problem once, until it is over.
+// Tells of a problem once, until it is over. The journal knows which ones are open, so a restart changes nothing.
+import { z } from 'zod'
+import type { JournalEvent } from '../core/history.js'
 import type { Journal } from '../journal/journal.js'
 import type { Clock } from './clock.js'
 import { reasonOf } from './context.js'
 import { logSafe } from './plugin-calls.js'
 import type { Log } from './plugin-host.js'
 
+// A problem has a key in its data, and is open until an event PROBLEM_OVER with the same repo and key. Without a key it
+// happened once, and is never over.
+export const PROBLEMS = ['repo.problem', 'program.problem', 'config.invalid'] as const
+export const PROBLEM_OVER = 'problem.over'
+
+const keyed = z.object({ key: z.string() })
+export const keyOf = ({ data }: Pick<JournalEvent, 'data'>): string | null => {
+  const found = keyed.safeParse(data)
+  return found.success ? found.data.key : null
+}
+
+// The keys of the problems of this repo that were open before the event `before`. The program itself is the repo ''.
+export const openProblems = (journal: Journal, repo: string, before = Infinity): ReadonlySet<string> =>
+  journal
+    .since(0, [...PROBLEMS, PROBLEM_OVER])
+    .filter((e) => e.repo === repo && e.id < before)
+    .reduce<ReadonlySet<string>>((open, e) => {
+      const key = keyOf(e)
+      if (key === null) return open
+      const others = [...open].filter((k) => k !== key)
+      return new Set(e.type === PROBLEM_OVER ? others : [...others, key])
+    }, new Set())
+
 export interface Problems {
   // `key` says which problem it is, also if its words change.
   report(key: string, pr: number | null, reason: string): void
+  isOpen(key: string): boolean
   isOver(key: string): void
 }
 
-export const createProblems = (repo: string, journal: Journal, clock: Clock, log: Log): Problems => {
-  let told: ReadonlySet<string> = new Set()
+export const createProblems = (
+  repo: string,
+  journal: Journal,
+  clock: Clock,
+  log: Log,
+  type: 'repo.problem' | 'program.problem' = 'repo.problem',
+): Problems => {
+  // null: not read yet.
+  let open: ReadonlySet<string> | null = null
+  const known = (): ReadonlySet<string> => (open ??= openProblems(journal, repo))
+  const say = (pr: number | null, text: string) =>
+    log(logSafe(`${repo === '' ? 'babysit' : repo}${pr === null ? '' : `#${pr}`}: ${text}`))
+  // The journal itself can be the problem. The next check tries again.
+  const safely = <T>(otherwise: T, f: () => T): T => {
+    try {
+      return f()
+    } catch (error) {
+      say(null, `the journal failed: ${reasonOf(error)}`)
+      return otherwise
+    }
+  }
+  const append = (what: string, pr: number | null, reason: string, key: string) =>
+    journal.append({ at: clock.now(), repo, pr, type: what, actionId: null, reason, data: { key } })
   return {
+    isOpen: (key) => safely(false, () => known().has(key)),
     report: (key, pr, reason) => {
-      if (told.has(key)) return
-      const say = (text: string) => log(logSafe(`${repo}${pr === null ? '' : `#${pr}`}: ${text}`))
-      say(reason)
-      try {
-        journal.append({ at: clock.now(), repo, pr, type: 'repo.problem', actionId: null, reason, data: null })
-        told = new Set([...told, key])
-      } catch (error) {
-        // The journal itself can be the problem. The next check tries again.
-        say(`this could not be journaled: ${reasonOf(error)}`)
-      }
+      if (safely(false, () => known().has(key))) return
+      say(pr, reason)
+      safely(undefined, () => {
+        append(type, pr, reason, key)
+        open = new Set([...known(), key])
+      })
     },
-    isOver: (key) => {
-      told = new Set([...told].filter((k) => k !== key))
-    },
+    isOver: (key) =>
+      safely(undefined, () => {
+        if (!known().has(key)) return
+        append(PROBLEM_OVER, null, 'the problem is over', key)
+        open = new Set([...known()].filter((k) => k !== key))
+      }),
   }
 }

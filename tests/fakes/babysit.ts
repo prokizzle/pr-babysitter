@@ -11,6 +11,10 @@ import { pathsFor, type Paths } from '../../src/shared/paths.js'
 import { systemClock, type Clock } from '../../src/daemon/clock.js'
 import { NOW } from './facts.js'
 import { fakeForge, asPlugin } from './forge.js'
+import { fakeNotifier } from './notifier.js'
+
+// The day of the fake PRs begins at midnight there, so no summary is due.
+const ZONE = 'America/Los_Angeles'
 
 let closing: readonly (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -52,6 +56,7 @@ export const aBabysit = async (repos: readonly string[] = [], settings = '') => 
   const began = Date.now()
   const clock: Clock = { ...systemClock, now: () => NOW + Date.now() - began }
   const fake = fakeForge(clock)
+  const notifier = fakeNotifier()
   const clone = (repo: string) => join(home, 'clones', repo)
   for (const repo of repos) {
     fake.addRepo(repo)
@@ -64,7 +69,7 @@ export const aBabysit = async (repos: readonly string[] = [], settings = '') => 
     let logged: readonly string[] = []
     const started = Promise.withResolvers<void>()
     const ended = runDaemon({
-      home, clock, signal: stopping.signal, startForge: () => asPlugin(fake.forge),
+      home, clock, signal: stopping.signal, startForge: () => asPlugin(fake.forge), startNotifier: notifier.start, zone: ZONE,
       log: (line) => { logged = [...logged, line] },
       onStart: () => started.resolve(),
     })
@@ -74,5 +79,5 @@ export const aBabysit = async (repos: readonly string[] = [], settings = '') => 
     return { stop, logged: () => logged }
   }
   const daemon = await start()
-  return { home, paths, fake, clone, daemon, start, run: (...args: readonly string[]) => command(home, ...args) }
+  return { home, paths, fake, notifier, clone, daemon, start, run: (...args: readonly string[]) => command(home, ...args) }
 }

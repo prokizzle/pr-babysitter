@@ -1,7 +1,7 @@
 // Carries out what was decided, if a second look comes to the same decision.
 import type { Action } from '../core/actions.js'
 import { failureLine, nameOf } from '../core/status.js'
-import { attempt, blocked, failuresOf, type Next } from './attempts.js'
+import { afterFailure, attempt, blocked, failuresOf, type Next } from './attempts.js'
 import type { RepoContext } from './context.js'
 import { actOnForge } from './forge-action.js'
 import { lookAt, type Look } from './look.js'
@@ -62,6 +62,6 @@ export const execute = async (ctx: RepoContext, first: Look, path: 'fast' | 'ful
   if (ctx.current().watchOnly && isSeenByOthers(action)) return noteInstead(ctx, look)
   const failures = failuresOf(ctx, look)
   if (failures !== null && failures.retryAt > ctx.clock.now())
-    return blocked(failureLine(nameOf(action), failures.detail), failures.retryAt)
+    return afterFailure(failureLine(nameOf(action), failures.detail), failures.retryAt)
   return carryOut(ctx, look, failures)
 }

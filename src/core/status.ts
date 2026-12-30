@@ -7,6 +7,8 @@ export interface PrLine {
   readonly pr: number
   readonly title: string
   readonly line: string
+  // What the daily summary lists. null: it moves, or it waits for something that comes by itself.
+  readonly stuck: 'blocked' | 'person' | null
 }
 
 export interface RepoStatus {

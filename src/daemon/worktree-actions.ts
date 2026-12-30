@@ -21,9 +21,12 @@ const workspace = (ctx: RepoContext, { facts }: Look, op: WorkspaceRequest['op']
 const update = (ctx: RepoContext, { facts }: Look, patch: Partial<PrHistory>): void =>
   ctx.journal.update(ctx.clone.repo, facts.number, patch)
 
-const cannotRemove = (ctx: RepoContext, { facts }: Look, { path, detail }: WorkspaceResult): string => {
+// One for each PR, because every try can leave another worktree.
+const problemOf = ({ facts }: Look): string => `worktree of ${facts.number}`
+
+const cannotRemove = (ctx: RepoContext, look: Look, { path, detail }: WorkspaceResult): string => {
   const reason = `The worktree ${path ?? 'of this PR'} could not be removed: ${detail}`
-  ctx.problems.report(`worktree ${path}`, facts.number, reason)
+  ctx.problems.report(problemOf(look), look.facts.number, reason)
   return reason
 }
 
@@ -39,8 +42,9 @@ const keepRecord = (ctx: RepoContext, look: Look, path: string): void =>
 
 const leaveTree = async (ctx: RepoContext, look: Look, headSha: string): Promise<void> => {
   const left = await workspace(ctx, look, 'leave', headSha)
-  if (left.status === 'ok') update(ctx, look, { workspace: null })
-  else cannotRemove(ctx, look, left)
+  if (left.status !== 'ok') return void cannotRemove(ctx, look, left)
+  update(ctx, look, { workspace: null })
+  ctx.problems.isOver(problemOf(look))
 }
 
 const push = async (ctx: RepoContext, look: Look, headSha: string): Promise<Rebased> => {
@@ -123,5 +127,6 @@ export const cleanUp = async (
     done(left.detail, { workspace: null, work: null, refreshed: null })
     endLostRefresh(ctx, look)
   })
+  ctx.problems.isOver(problemOf(look))
   return 'again'
 }

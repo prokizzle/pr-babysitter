@@ -1,15 +1,18 @@
 // The background program: it puts the parts together, and takes them apart again when it is told to stop.
-import { extname, join } from 'node:path'
 import { pathsFor, checkSocketPath, type Paths } from '../shared/paths.js'
-import { systemClock, type Clock } from './clock.js'
+import { startBuiltIn } from './built-in.js'
+import { systemClock, systemZone, type Clock } from './clock.js'
 import { createCommands } from './commands.js'
 import { openConfigStore } from './config-store.js'
+import { startSummaries, type Summaries } from './daily-summary.js'
 import { createEngine } from './engine.js'
 import { takeInstance } from './instance.js'
+import { startNotices } from './notices.js'
+import { startNotifier, type StartNotifier } from './notifiers.js'
 import { forgeClient } from './plugin-clients.js'
-import { startPlugin, type Log, type PluginHandle } from './plugin-host.js'
+import { type Log, type PluginHandle } from './plugin-host.js'
 import { openSocket } from './socket.js'
-import { openState, ownFolder, pluginEnvironment } from './state.js'
+import { openState, ownFolder } from './state.js'
 
 export interface DaemonOptions {
   readonly home: string
@@ -20,14 +23,13 @@ export interface DaemonOptions {
   readonly clock?: Clock
   // For tests. By default the built-in plugin for GitHub.
   readonly startForge?: (log: Log) => PluginHandle
+  // For tests. By default the plugins that the config names.
+  readonly startNotifier?: StartNotifier
+  // By default the owner's own.
+  readonly zone?: string
 }
 
-// The same Node with the same flags, so that it also runs from the sources.
-const startGitHub = (log: Log): PluginHandle => {
-  const main = join(import.meta.dirname, '..', 'plugins', 'github', `main${extname(import.meta.filename)}`)
-  const command = [process.execPath, ...process.execArgv, main]
-  return startPlugin({ name: 'github', command, env: pluginEnvironment(process.env) }, log)
-}
+const startGitHub = (log: Log): PluginHandle => startBuiltIn('github', [], log)
 
 const whenAborted = (signal: AbortSignal): Promise<void> =>
   new Promise((resolve) => {
@@ -36,25 +38,33 @@ const whenAborted = (signal: AbortSignal): Promise<void> =>
   })
 
 const serveUntilStopped = async (o: DaemonOptions, paths: Paths, handle: PluginHandle): Promise<void> => {
-  const { signal, log, onStart, clock = systemClock } = o
+  const { signal, log, onStart, clock = systemClock, startNotifier: start = startNotifier, zone = systemZone() } = o
+  // What is journaled while everything opens is told too, such as a config that is wrong.
+  const began = clock.now()
   const journal = openState(paths.state, clock)
   try {
     const config = openConfigStore({ folder: paths.config, journal, clock })
     const forge = forgeClient(handle)
-    const engine = createEngine({ forge, journal, config, clock, log })
+    const engine = createEngine({ forge, journal, config, clock, log, zone })
+    const notices = startNotices({ journal, config, clock, log, zone, startNotifier: start }, began)
+    let summaries: Summaries | null = null
     try {
       const commands = createCommands({ engine, config, journal, forge })
       const socket = await openSocket({ path: paths.socket, commands, onEvent: journal.onEvent, log })
       try {
         engine.start()
+        summaries = startSummaries({ journal, config, engine, clock, log, zone })
         onStart?.()
         await whenAborted(signal)
       } finally {
         await socket.close()
       }
     } finally {
+      const summariesEnd = summaries?.stop()
       // The action that runs comes to its end first.
       await engine.stop()
+      await summariesEnd
+      await notices.stop()
       config.close()
     }
   } finally {

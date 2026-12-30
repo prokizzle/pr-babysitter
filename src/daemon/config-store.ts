@@ -14,6 +14,7 @@ import {
   type Texts,
   type WatchedRepo,
 } from './config-files.js'
+import { openProblems, PROBLEM_OVER } from './problems.js'
 
 export type { Config, WatchedRepo } from './config-files.js'
 
@@ -39,6 +40,9 @@ interface Good {
 }
 
 const LOOK_EVERY_MS = 2000
+// The keys of its problems. Without a good config, nothing is watched.
+const WRONG = 'config'
+const NONE = 'no-config'
 const NO_TEXTS: Texts = { config: '', repos: '', rules: '' }
 
 const nothing = (): Config => {
@@ -127,6 +131,7 @@ class FileConfigStore implements OpenConfigStore {
     if (!read.ok) return this.#refuse(read.errors.join('\n'))
     const parsed = parseConfig(read.value)
     if (!parsed.ok) return this.#refuse(parsed.errors.join('\n'))
+    this.#endProblems()
     this.#problem = null
     if (this.#good === null || !isSame(this.#good.texts, read.value))
       this.#use({ texts: read.value, config: parsed.value })
@@ -135,8 +140,14 @@ class FileConfigStore implements OpenConfigStore {
   #refuse(problem: string): void {
     if (problem === this.#problem) return
     this.#problem = problem
-    if (this.#good === null) this.#tell('program.problem', `Nothing is watched, because the config is wrong. ${problem}`)
-    else this.#tell('config.invalid', `The last good config stays in force. ${problem}`)
+    if (this.#good === null) this.#tell('program.problem', `Nothing is watched, because the config is wrong. ${problem}`, { key: NONE })
+    else this.#tell('config.invalid', `The last good config stays in force. ${problem}`, { key: WRONG })
+  }
+
+  // Also those from before a restart.
+  #endProblems(): void {
+    const open = openProblems(this.#journal, '')
+    for (const key of [WRONG, NONE]) if (open.has(key)) this.#tell(PROBLEM_OVER, 'the config is valid again', { key })
   }
 
   #use(good: Good): void {

@@ -18,6 +18,8 @@ const world = () => {
   const bin = join(gh.folder, 'bin')
   mkdirSync(bin)
   writeFileSync(join(bin, 'gh'), `#!/bin/sh\nFAKE_GH='${gh.folder}' exec '${join(ROOT, 'tests/fakes/gh')}' "$@"\n`, { mode: 0o755 })
+  // Before the real one in PATH, so that no test shows a notification.
+  writeFileSync(join(bin, 'osascript'), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${gh.folder}/notices'\n`, { mode: 0o755 })
   // Nothing of the owner's environment.
   const env = { PATH: `${bin}:${gh.env.PATH}`, HOME: home, TMPDIR: process.env['TMPDIR'] ?? '/tmp' }
   const launch = (...args: readonly string[]): ChildProcess => {
@@ -45,7 +47,8 @@ const world = () => {
     await vi.waitFor(() => expect(log).toContain('babysit is running'), 15_000)
     return child
   }
-  return { gh, home, paths: pathsFor(home), run, daemon }
+  const notices = () => (existsSync(join(gh.folder, 'notices')) ? readFileSync(join(gh.folder, 'notices'), 'utf8') : '')
+  return { gh, home, paths: pathsFor(home), run, daemon, notices }
 }
 const ended = (child: ChildProcess) => new Promise<number | null>((resolve) => child.once('exit', resolve))
 
@@ -89,4 +92,12 @@ test('watches a clone through the real plugin, and writes nothing to GitHub when
   expect((await w.run('status')).out).toMatch(/^app .*watch-only$/m)
   expect(w.gh.writes()).toEqual([])
   expect(readFileSync(join(w.paths.config, 'repos.toml'), 'utf8')).toContain('repo = "octo/app"')
+}, 60_000)
+
+test('a started program sends a notice through the real desktop plugin', async () => {
+  const w = world()
+  mkdirSync(w.paths.config, { recursive: true })
+  writeFileSync(join(w.paths.config, 'config.toml'), 'colour = "red"')
+  await w.daemon()
+  await vi.waitFor(() => expect(w.notices()).toContain('babysit has a problem\nNothing is watched'), 20_000)
 }, 60_000)

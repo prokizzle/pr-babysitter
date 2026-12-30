@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { resolveSettings } from '../../src/core/settings.js'
 import type { StandingRule } from '../../src/core/settings-schema.js'
 import { openConfigStore, type OpenConfigStore, type WatchedRepo } from '../../src/daemon/config-store.js'
+import { targetsOf } from '../../src/daemon/notifiers.js'
 import type { Journal } from '../../src/journal/journal.js'
 import { testClock, type TestClock } from '../fakes/clock.js'
 import { folder, journal, NOW } from '../fakes/journal.js'
@@ -213,5 +214,44 @@ describe('addRule', () => {
     expect(() => store.addRule(RULE)).toThrow('used twice')
     expect(store.current().rules).toHaveLength(1)
     expect(existsSync(at('config.toml'))).toBe(false)
+  })
+})
+
+describe('a problem with the config', () => {
+  const told = () => log.since(0, ['config.invalid', 'program.problem', 'problem.over']).map(({ type, data }) => ({ type, data }))
+  test('has a key, and is over when the file is valid again', async () => {
+    open()
+    write('config', 'colour = "red"')
+    await edited()
+    write('config', '')
+    await edited()
+    expect(told()).toEqual([{ type: 'config.invalid', data: { key: 'config' } }, { type: 'problem.over', data: { key: 'config' } }])
+  })
+  test('is over also when it was corrected while the program did not run', () => {
+    write('config', 'colour = "red"')
+    open().close()
+    write('config', '')
+    open().close()
+    open()
+    expect(told()).toEqual([{ type: 'program.problem', data: { key: 'no-config' } }, { type: 'problem.over', data: { key: 'no-config' } }])
+  })
+})
+
+describe('the notifiers in the config', () => {
+  test.each([
+    ['plugin = "macso"', 'there is no plugin macso'],
+    ['plugin = "command"', 'needs a command'],
+    ['plugin = "macos"\ncommand = ["x"]', 'only the plugin command takes a command'],
+  ])('with %s are a mistake that is told', async (lines, words) => {
+    const store = open()
+    write('config', `[[notify]]\n${lines}\n`)
+    await edited()
+    expect(store.problem()).toContain(words)
+  })
+  test('can be a plugin of the owner', () => {
+    write('config', '[[notify]]\nplugin = "mine"\n[[plugin]]\nname = "mine"\ncommand = ["/x/mine"]\n')
+    const store = open()
+    expect(store.problem()).toBeNull()
+    expect(targetsOf(store.current().owner.global)).toMatchObject([{ plugin: 'mine', command: ['/x/mine'], events: null }])
   })
 })

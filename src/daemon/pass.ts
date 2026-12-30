@@ -52,7 +52,7 @@ const noteDecision = (ctx: RepoContext, { facts, decision, id }: Look): void => 
 }
 
 const closed = (look: Look): Ended => ({
-  outcome: 'skipped', retryAt: null, line: `the PR is ${look.facts.state}`, needsOwner: false,
+  outcome: 'skipped', retryAt: null, line: `the PR is ${look.facts.state}`, needsOwner: false, stuck: null,
 })
 
 // The end of a PR. Only then is it known how an action ended that a crash interrupted. In one transaction: once the
@@ -77,13 +77,14 @@ const hasLeftovers = ({ journal, clone: { repo } }: RepoContext, { facts, histor
   journal.unfinished().some((e) => e.repo === repo && e.pr === facts.number && e.type === 'refresh')
 
 const endOf = ({ decision, facts }: Look): Ended | null => {
-  const { action, row } = decision
+  const { action, row, by } = decision
   if (action.type !== 'none' && action.type !== 'block') return null
   return {
     outcome: action.type === 'block' ? 'blocked' : action.outcome,
     retryAt: action.retryAt,
     line: statusLine(decision, facts),
     needsOwner: action.type === 'block' || OWNER_ROWS.includes(row),
+    stuck: action.type === 'block' ? 'blocked' : (by ?? null),
   }
 }
 
@@ -106,7 +107,7 @@ const record = (ctx: RepoContext, { facts }: Look, { outcome, retryAt }: Ended):
 }
 
 const unsettled = (ctx: RepoContext): Ended => ({
-  outcome: 'updated', retryAt: ctx.clock.now() + MINUTE, line: 'keeps changing, and is looked at again', needsOwner: false,
+  outcome: 'updated', retryAt: ctx.clock.now() + MINUTE, line: 'keeps changing, and is looked at again', needsOwner: false, stuck: null,
 })
 
 // null: the program stops, and the pass did not end.

@@ -10,7 +10,7 @@ const repo = (over: Partial<RepoStatus> = {}): RepoStatus => ({
 })
 const reply = (repos: readonly RepoStatus[], over: Partial<StatusReply> = {}): StatusReply =>
   ({ repos, problem: null, today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false }, ...over })
-const pr = (n: number, line = 'l') => ({ pr: n, title: `title ${n}`, line })
+const pr = (n: number, line = 'l') => ({ pr: n, title: `title ${n}`, line, stuck: null })
 
 test('is exactly the example of the design', () => {
   const state = reply([

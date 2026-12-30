@@ -5,6 +5,7 @@ import {
   forge,
   PERSON_RETRY_AFTER,
   wait,
+  waitForPerson,
   type DecideInput,
   type Row,
 } from './decision.js'
@@ -94,5 +95,7 @@ export const notTrusted: Row = (c) => {
   if (answer.trusted) return null
   const isKnown = facts.pushes.ok && facts.reviews.ok && facts.dependencyUpdate.ok
   const unread = isKnown ? undefined : failureOf(c, 'unreadable')
-  return wait(unread?.detail ?? answer.needs, unread?.retryAt ?? now + PERSON_RETRY_AFTER)
+  return unread === undefined
+    ? waitForPerson(answer.needs, now + PERSON_RETRY_AFTER)
+    : wait(unread.detail, unread.retryAt)
 }

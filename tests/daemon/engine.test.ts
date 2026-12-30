@@ -291,7 +291,8 @@ describe('looking again', () => {
     const e = await w.start()
     await minutes(w, 60)
     expect(e.status().repos[0]?.problem).toContain('the forge is down')
-    expect(w.journal.since(0, ['repo.problem'])).toHaveLength(1)
+    // One problem of the program, and none of each repo.
+    expect(w.journal.since(0, ['repo.problem', 'program.problem'])).toMatchObject([{ type: 'program.problem', repo: '' }])
     w.fake.setDown(false)
     await minutes(w, 15)
     expect(w.fake.effects()).toEqual(['merge a/app#7'])

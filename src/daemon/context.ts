@@ -3,6 +3,7 @@ import type { RepoProfile } from '../core/facts.js'
 import type { Clone, Forge } from '../core/ports.js'
 import type { RepoSettings } from '../core/settings-schema.js'
 import type { Outcome } from '../core/skip-gate.js'
+import type { PrLine } from '../core/status.js'
 import type { Journal } from '../journal/journal.js'
 import type { Clock } from './clock.js'
 import type { ConfigStore } from './config-store.js'
@@ -15,9 +16,11 @@ export interface EngineDeps {
   readonly config: ConfigStore
   readonly clock: Clock
   readonly log: Log
+  // By default the owner's own.
+  readonly zone?: string
 }
 
-export interface RepoContext extends Omit<EngineDeps, 'config'> {
+export interface RepoContext extends Omit<EngineDeps, 'config' | 'zone'> {
   readonly clone: Clone
   // For worktrees.
   readonly folder: string
@@ -45,6 +48,7 @@ export interface Ended {
   // For the owner to read.
   readonly line: string
   readonly needsOwner: boolean
+  readonly stuck: PrLine['stuck']
 }
 
 // The forge did not answer, or not in a way that can be used. It says nothing about the PR.

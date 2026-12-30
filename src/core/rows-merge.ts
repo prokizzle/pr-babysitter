@@ -6,6 +6,7 @@ import {
   PERSON_RETRY_AFTER,
   wait,
   waitForAgent,
+  waitForPerson,
   type DecideInput,
   type Decision,
   type Row,
@@ -57,7 +58,7 @@ export const gateFailed: Row = (c) => {
   if (unread !== undefined) return wait(unread.detail, unread.retryAt)
   const person = gate.find((g) => g.waitsFor === 'person')
   if (person !== undefined)
-    return wait(person.detail, Math.min(i.now + PERSON_RETRY_AFTER, soonest?.retryAt ?? Infinity))
+    return waitForPerson(person.detail, Math.min(i.now + PERSON_RETRY_AFTER, soonest?.retryAt ?? Infinity))
   // The gate gives missing checks no time to try again once they are overdue.
   const missing = failureOf(c, 'no_checks_yet')
   if (missing?.retryAt === null) return block(missing.detail, soonest?.retryAt)
@@ -66,12 +67,12 @@ export const gateFailed: Row = (c) => {
 
 // Row 20
 export const neverMerges: Row = ({ i }) =>
-  i.settings.merge === 'never' ? wait('the owner to merge it', null, 'merge-ready') : null
+  i.settings.merge === 'never' ? waitForPerson('the owner to merge it', null, 'merge-ready') : null
 
 // Row 21
 export const approvalRequired: Row = ({ i: { settings, facts, now } }) =>
   settings.merge === 'auto' && settings.mergeWhen === 'awake' && facts.reviewDecision === 'required'
-    ? wait('an approval that the repo requires', now + PERSON_RETRY_AFTER)
+    ? waitForPerson('an approval that the repo requires', now + PERSON_RETRY_AFTER)
     : null
 
 // Row 22. Adding a PR to the queue was the merge, whatever the settings.

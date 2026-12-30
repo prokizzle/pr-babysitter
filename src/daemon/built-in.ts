@@ -1,0 +1,11 @@
+// Starts a plugin that comes with the program. It gets no private route: it is a process like any other plugin.
+import { extname, join } from 'node:path'
+import { startPlugin, type Log, type PluginHandle } from './plugin-host.js'
+import { pluginEnvironment } from './state.js'
+
+// The same Node with the same flags, so that it also runs from the sources.
+export const startBuiltIn = (name: string, args: readonly string[], log: Log): PluginHandle => {
+  const main = join(import.meta.dirname, '..', 'plugins', name, `main${extname(import.meta.filename)}`)
+  const command = [process.execPath, ...process.execArgv, main, ...args]
+  return startPlugin({ name, command, env: pluginEnvironment(process.env) }, log)
+}

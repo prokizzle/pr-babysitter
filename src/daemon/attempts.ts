@@ -13,7 +13,9 @@ const AFTER_MERGE = 15 * MINUTE
 export type Next = 'again' | Ended
 
 export const blocked = (line: string, retryAt: number | null): Ended =>
-  ({ outcome: 'blocked', retryAt, line, needsOwner: false })
+  ({ outcome: 'blocked', retryAt, line, needsOwner: false, stuck: null })
+// An action that failed. It is tried again, but nobody knows whether that helps.
+export const afterFailure = (line: string, retryAt: number): Ended => ({ ...blocked(line, retryAt), stuck: 'blocked' })
 
 const failureData = z.object({ headSha: z.string(), delays: z.boolean() })
 
@@ -76,7 +78,7 @@ export const attempt = (ctx: RepoContext, look: Look, failures: Failures | null)
         journal.update(repo, pr, patch)
       })
       const retryAt = clock.now() + retryDelay((failures?.count ?? 0) + 1)
-      return blocked(failureLine(name, detail), retryAt)
+      return afterFailure(failureLine(name, detail), retryAt)
     },
   }
 }

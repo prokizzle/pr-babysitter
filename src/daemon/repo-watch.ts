@@ -10,6 +10,7 @@ import { signature, skipGate, type LastPass, type Path } from '../core/skip-gate
 import type { RepoStatus } from '../core/status.js'
 import type { WatchedRepo } from './config-store.js'
 import { asked, ForgeError, reasonOf, type Ended, type EngineDeps, type RepoContext } from './context.js'
+import type { ForgeTrouble } from './forge-trouble.js'
 import { isNotedOpen, noteOpen, passOver } from './pass.js'
 import { logSafe } from './plugin-calls.js'
 import { createProblems, type Problems } from './problems.js'
@@ -23,9 +24,9 @@ const PROFILE_LASTS = 60 * MINUTE
 // A Mac that wakes up without a network is no problem to tell of. This many failures in a row are.
 const FAILURES_TO_REPORT = 5
 
-type View = Pick<Ended, 'line' | 'retryAt' | 'needsOwner'>
+type View = Pick<Ended, 'line' | 'retryAt' | 'needsOwner' | 'stuck'>
 
-const lineOnly = (line: string): View => ({ line, retryAt: null, needsOwner: false })
+const lineOnly = (line: string, stuck: View['stuck'] = null): View => ({ line, retryAt: null, needsOwner: false, stuck })
 const DRAFT = lineOnly('waits for the author, because the PR is a draft')
 const PAUSED = lineOnly('waits for the owner to resume')
 const NOT_YET = lineOnly('was not looked at yet')
@@ -35,6 +36,7 @@ export class RepoWatch {
   readonly #deps: EngineDeps
   readonly #path: string
   readonly #problems: Problems
+  readonly #trouble: ForgeTrouble
   readonly #file: RepoFile
   #prs: readonly PrSummary[] = []
   #views: ReadonlyMap<number, View> = new Map()
@@ -49,8 +51,9 @@ export class RepoWatch {
   #quietSince: number | null = null
   #quietChecks = 0
 
-  constructor(deps: EngineDeps, { repo, path }: WatchedRepo) {
+  constructor(deps: EngineDeps, { repo, path }: WatchedRepo, trouble: ForgeTrouble) {
     this.#deps = deps
+    this.#trouble = trouble
     this.repo = repo
     this.#path = path
     this.#problems = createProblems(repo, deps.journal, deps.clock, deps.log)
@@ -97,6 +100,7 @@ export class RepoWatch {
       const wait = await this.#check(signal)
       this.#failures = 0
       this.#problems.isOver('forge')
+      await this.#trouble.mayBeOver()
       return wait
     } catch (error) {
       return this.#failed(reasonOf(error))
@@ -115,7 +119,7 @@ export class RepoWatch {
       // Stage B: the PRs with a running job.
       working: 0,
       needYou: views.filter(({ view }) => view.needsOwner).length,
-      prs: views.map(({ p, view }) => ({ pr: p.number, title: p.title, line: view.line })),
+      prs: views.map(({ p, view }) => ({ pr: p.number, title: p.title, line: view.line, stuck: view.stuck })),
     }
   }
 
@@ -142,10 +146,11 @@ export class RepoWatch {
     return valid === null ? { ...settings, merge: 'never' } : settings
   }
 
-  #failed(reason: string): number {
+  async #failed(reason: string): Promise<number> {
     this.#failures += 1
     this.#problem = `The repo could not be checked: ${reason}`
-    if (this.#failures === FAILURES_TO_REPORT) this.#problems.report('forge', null, this.#problem)
+    if (this.#failures >= FAILURES_TO_REPORT && !(await this.#trouble.explains()))
+      this.#problems.report('forge', null, this.#problem)
     // Growing gaps, as for a quiet repo.
     const rate = { remaining: 1, limit: 1, resetsAt: 0 }
     return nextCheck({ moving: false, quietChecks: this.#failures - 1, rate, now: this.#deps.clock.now() })
@@ -199,16 +204,19 @@ export class RepoWatch {
   }
 
   #noteHealth(health: Overview['health']): void {
-    if (health === null || health.red.length === 0) return
+    if (health === null) return
     const { journal, clock } = this.#deps
-    const type = 'default_branch.red'
-    const isKnown = journal
-      .since(0, [type])
-      .some((e) => e.repo === this.repo && JSON.stringify(e.data).includes(health.sha))
-    if (isKnown) return
-    const names = health.red.map((r) => r.workflow).join(', ')
-    const reason = `${health.branch} fails: ${names}`
-    journal.append({ at: clock.now(), repo: this.repo, pr: null, type, actionId: null, reason, data: health })
+    const [red, green] = ['default_branch.red', 'default_branch.green'] as const
+    const known = journal.since(0, [red, green]).filter((e) => e.repo === this.repo)
+    const tell = (type: string, reason: string) =>
+      void journal.append({ at: clock.now(), repo: this.repo, pr: null, type, actionId: null, reason, data: health })
+    const last = known.at(-1)
+    if (health.red.length === 0) {
+      if (last?.type === red) tell(green, `${health.branch} no longer fails`)
+      return
+    }
+    if (last?.type === red && JSON.stringify(last.data).includes(health.sha)) return
+    tell(red, `${health.branch} fails: ${health.red.map((r) => r.workflow).join(', ')}`)
   }
 
   async #readFile(sha: string | null, isNeeded: boolean): Promise<void> {
@@ -290,7 +298,7 @@ export class RepoWatch {
       this.forget([pr])
       if (error instanceof ForgeError) return this.#show(pr, lineOnly(`could not be read, and is tried again: ${reason}`))
       this.#problems.report(`pr ${pr}`, pr, reason)
-      this.#show(pr, lineOnly(`cannot be handled: ${reason}`))
+      this.#show(pr, lineOnly(`cannot be handled: ${reason}`, 'blocked'))
     }
   }
 
