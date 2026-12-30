@@ -219,8 +219,8 @@ const rules: fc.Arbitrary<readonly StandingRule[]> = fc.array(
 )
 
 describe('the stricter-only rule', () => {
-  test('no repo file loosens anything', () => {
-    fc.assert(
+  test('no repo file loosens anything', async () => {
+    await fc.assert(
       fc.property(ownerConfig, rules, repoConfig, (c, r, f) =>
         isAtLeastAsStrict(
           resolveSettings(c, r, f, 'a/app').settings,
