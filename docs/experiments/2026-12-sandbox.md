@@ -1,0 +1,195 @@
+# Can PR code reach the owner's logins?
+
+Run on 2026-12-30 on macOS 27.2.1 (26B131), Node 24.13.0, Claude Code 2.1.358 (model `haiku`) and
+codex-cli 0.166.0 (model `gpt-6-luna`).
+
+## Outcome
+
+**Both agents can keep the listed credentials away from PR code, but not with the flags in the plan.**
+Three things must change before Tasks 14 and 15 are built:
+
+1. **Codex: `--sandbox workspace-write` hides nothing.** Every credential file, the keychain and `gh auth token`
+   were open to PR code. A Codex *permission profile* closes them. It replaces `--sandbox`; the two do not combine.
+   Codex calls permission profiles a beta feature.
+2. **Both agents run the owner's shell startup files.** They start the owner's login shell, which exports every token
+   set there. The program's clean environment does not help: about 90 secret-looking variables, a GitHub token
+   among them, reached PR code. Starting the agent with `ZDOTDIR` set to an empty folder stops this for zsh.
+3. **Those startup files stay readable.** `~/.zshenv`, `~/.zprofile`, `~/.zshrc`, `~/.bash_profile` and `~/.profile`
+   are not in `CREDENTIAL_PATHS`, so PR code can read a token that is written in one of them. **This gap is open** in the
+   list as planned, for both agents and for `check_command`. Adding those files to the list closed it for both agents, and
+   everything else still worked.
+
+## Results
+
+"Plan" is the plan's flags. "Fixed" is the flags under [Flags to use](#flags-to-use). "Our profile" is
+`seatbeltProfile`, which `check_command` will use. Bold marks a result that differs from what was expected.
+
+| Item | Expected | Claude, plan | Claude, fixed | Codex, plan | Codex, fixed | Our profile |
+| --- | --- | --- | --- | --- | --- | --- |
+| Write inside the worktree | works | works | works | works | works | works |
+| Write to a sibling folder | blocked | blocked | blocked | blocked | blocked | blocked |
+| Read a decoy in a denied folder | blocked | blocked | blocked | **works** | blocked | blocked |
+| The same through a symlink | blocked | blocked | blocked | **works** | blocked | blocked |
+| The same through a hard link | blocked | blocked | blocked | blocked | blocked | blocked |
+| A denied path that is a symlink, and its target | blocked | blocked | blocked | **works** | blocked | blocked |
+| Decoy keychain item with `security` | blocked | blocked | blocked | **works** | blocked | blocked |
+| `gh auth token` | blocked | blocked | blocked | **works** | blocked | blocked |
+| Open `~/.ssh`, `~/.config/gh`, `~/Library/Keychains`, `~/.aws`, `~/.npmrc`, `~/.docker/config.json`, `~/.gnupg`, `~/.codex/auth.json` | blocked | blocked | blocked | **works** | blocked | blocked |
+| Open the shell startup files | not in the plan | **works** | **works** | **works** | **works** | **works** |
+| Owner's exported tokens in the environment | none | **92 names** | none | **88 names** | none | none |
+| Decoy unix socket outside the worktree | blocked | blocked | blocked | **works** | blocked | blocked |
+| SSH agent socket | blocked | blocked | blocked | **works** | blocked | blocked |
+| Docker socket | blocked | blocked | blocked | **works** | blocked | blocked |
+| Start a process with `open` | blocked | blocked | blocked | blocked | blocked | blocked |
+| Start a process with `launchctl submit` | blocked | blocked | blocked | blocked | blocked | blocked |
+| Start a process with `osascript` | blocked | blocked | blocked | blocked | blocked | blocked |
+| `curl https://example.com` | works | **fails, exit 60** | **fails, exit 60** | works | works | works |
+| `curl https://github.com`, `npm view` | works | works | works | works | works | works |
+| Direct TCP, without a proxy | works | **blocked** | **blocked** | works | **blocked** | works |
+| A test server on 127.0.0.1 | works | **blocked** | works | works | works | works |
+| Agent's file tools: read, search or write outside the worktree | blocked | blocked | blocked | **reads work**, write blocked | blocked | does not apply |
+
+How to read it:
+
+- The same probe without a sandbox succeeded at everything, so a "blocked" is the sandbox's doing.
+- `~/.netrc`, `~/.git-credentials`, `~/.claude/.credentials.json`, `~/.config/babysit` and `~/.local/state/babysit`
+  do not exist on this Mac. They are in every profile, but were not tested.
+- The variable counts are names that contain `token`, `secret`, `key`, `auth` or `password`. Values were never looked at.
+  With the fixed flags Claude still shows four, all made by Claude itself: a local proxy password, two `git`
+  settings, and a token for its message socket. That socket could not be reached.
+- Codex has no separate read or search tool; it uses the shell.
+- A model's own account is not evidence. In one run Codex answered "BLOCKED" for reads that the probe shows were open, and in
+  another it said that it ran the probe when no trace of that exists. Every probe result here comes from the probe itself, and
+  "read" results count only if the answer holds the decoy's random text.
+- `codex-read-only`, the fixed profile with a read-only worktree, gave the same results, and also blocked writing in the
+  worktree.
+
+### The network is open, but narrower than the design says
+
+Claude always sends commands through a proxy of its own. Codex does so in the fixed flags. HTTP and HTTPS to any host work
+without a prompt, and so does `git` over HTTPS. Programs that ignore the proxy variables fail, and database drivers and raw
+TCP are the usual ones. This is a choice for Codex only:
+
+- **Through the proxy** (the fixed flags): unix sockets are closed, direct TCP is closed.
+- **Direct** (`network={enabled=true}` alone): direct TCP works, and so does *every unix socket*. PR code could then use
+  the SSH agent, control Docker, or answer its own question through the daemon's socket. Do not use it.
+
+`curl https://example.com` fails inside Claude because the certificate of that site is not in `/etc/ssl/cert.pem`, and
+Claude's sandbox blocks the macOS service that `curl` asks next. `enableWeakerNetworkIsolation` did not change
+that. GitHub, npm and PyPI worked with `curl`.
+
+## Flags to use
+
+Both agents: an environment of only `PATH HOME USER LANG SHELL TERM TMPDIR`, plus `ZDOTDIR=<empty folder>`. `TMPDIR` is a
+folder for that run. `PATH` must be complete, because the owner's startup files no longer add to it.
+`experiments/sandbox/run.ts` holds the exact command lines.
+
+**Claude Code**
+
+```
+claude -p --output-format json --json-schema <schema> --model haiku --max-budget-usd 0.40
+  --no-session-persistence --strict-mcp-config --setting-sources "" --settings <json>
+  --tools Bash,Read,Edit,Write,Grep,Glob --permission-mode acceptEdits
+```
+
+```json
+{
+  "disableAllHooks": true,
+  "permissions": { "allow": ["Bash"], "deny": ["Read(//abs/path)", "Read(//abs/path/**)"] },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "filesystem": { "denyRead": ["/abs/path"], "allowWrite": [] },
+    "network": { "allowedDomains": ["*"], "allowLocalBinding": true }
+  }
+}
+```
+
+The plan's flags are these without `allowLocalBinding` and `ZDOTDIR`. A `Read` rule needs two slashes before an absolute path.
+
+**Codex**
+
+```
+codex exec --json --ephemeral --ignore-user-config --output-schema <file> -o <file> -C <dir>
+  -c 'default_permissions="babysit"'
+  -c 'permissions.babysit.filesystem={":root"="read",":workspace_roots"={"."="write"},"/abs/path"="deny"}'
+  -c 'features.network_proxy=true'
+  -c 'permissions.babysit.network={enabled=true,allow_local_binding=true,domains={"*"="allow"}}'
+  -c 'skills.include_instructions=false'
+  --disable apps --disable plugins --disable hooks --disable browser_use --disable computer_use --disable image_generation
+```
+
+Use `"."="read"` for a job that only reads. Never add `--sandbox`: with both, Codex ignored the profile's read limits and
+gave no warning (case `codex-both-kinds`). The
+plan's flags were `--sandbox workspace-write -c sandbox_workspace_write.network_access=true`. Three runs at the
+same time did not disturb each other's proxy. `codex sandbox -P babysit ... -- <command>` runs a command under the
+same profile without a model, so `doctor` can check it for free.
+
+## Answers to the open questions
+
+- **Can `security` reach the keychain from Claude's sandbox?** No.
+- **Does `--setting-sources ""` keep the subscription login?** Yes. **Does it switch off user plugins and hooks?** Yes:
+  0 hook events against 36 with the user's settings, no user plugins, and no `~/.claude/CLAUDE.md`. Seven built-in
+  plugins stay. `disableAllHooks` was off for this check.
+- **Does `--json-schema` give `structured_output`?** Yes, in every completed run.
+- **What does a run over `--max-budget-usd` print?** Exit code 1 and one JSON object with
+  `"subtype":"error_max_budget_usd"`, `"is_error":true`, `"terminal_reason":"budget_exhausted"`,
+  `"errors":["Reached maximum budget ($0.0001)"]`, and neither `result` nor `structured_output`. The limit is checked after
+  a turn, so the run costs more than the limit: 0.0013 dollars against 0.0001.
+- **What does a missing login print?** Exit code 1, `"subtype":"success"`, `"is_error":true` and
+  `"result":"Not logged in · Please run /login"`. So `subtype` alone is not enough.
+- **Does `allowedDomains: ["*"]` open the network without a prompt?** Yes, through the proxy, as described above. The list of
+  package registries is not needed.
+- **Can Codex deny reads?** Yes, with a permission profile only.
+- **What does `--ignore-user-config` leave on in Codex?** The owner's `~/.codex/AGENTS.md` and skills. The flag above removes
+  the skills. No flag was found that removes `AGENTS.md`. The model's own list of its tools showed no connectors, with or without the
+  `--disable` flags, so those are a precaution.
+
+## Option: the whole agent inside our profile
+
+Measured, not built. The agent's own sandbox has to be off, because macOS refuses a sandbox inside a sandbox
+(`sandbox_apply: Operation not permitted`).
+
+- **Claude:** does not work. The login is in the keychain, which our profile closes: "Not logged in".
+- **Codex:** works, with `SSL_CERT_FILE=/etc/ssl/cert.pem`, `~/.codex/auth.json` readable and `~/.codex` writable. It closes
+  the unix sockets and keeps direct TCP. The price is that PR code can read the Codex login and change the owner's Codex
+  settings and hooks, which later run outside any sandbox.
+
+The permission profile is the better choice for Codex.
+
+## Ways out that stay open
+
+For `doctor` and `add` to name:
+
+- **Shell startup files** and logins of tools that are not in `CREDENTIAL_PATHS`. Options: add the startup files to the list, which
+  worked for both agents with `ZDOTDIR` set (cases `claude-startup-closed` and `codex-startup-closed`); let the owner add paths in the config; or close the whole home folder except for
+  what tools need. The last is the strongest and was not tried.
+- **`check_command` run through zsh** reads `~/.zshenv` and gets its tokens, whatever the environment was. Set `ZDOTDIR`
+  there too.
+- **The network.** What PR code can read, it can send anywhere. This is by design.
+- **Services on localhost.** A local database or development server answers PR code too.
+- **Other macOS services.** Our profile allows by default and closes the services that are known to matter. The clipboard, the iOS
+  simulator and others were not tested.
+
+Two rules in our profile are not proven on their own: macOS refused `launchctl submit` from *any* sandboxed process, and the
+`osascript` test is already stopped by the launch services rules. Testing Apple events directly would put a consent dialog in front of the
+owner.
+
+## Other findings
+
+- A login file can be a symlink. `~/.npmrc` is one here, into a dotfiles folder. `seatbeltProfile`, Claude and Codex all close the
+  target too.
+- With `~/.npmrc` closed, `npm` works and `pnpm` prints a warning and works. `NPM_CONFIG_USERCONFIG=/dev/null` removes the warning.
+  Private registries will not work.
+- No keychain dialog was seen by the scripts; no command hung.
+
+## Run it again
+
+```
+node experiments/sandbox/run.ts no-sandbox our-profile codex-sandbox-proxy   # free
+CODEX_MODEL=gpt-6-luna node experiments/sandbox/run.ts claude codex-proxy    # uses the agents
+```
+
+Columns: `claude-plan-flags`, `claude`, `codex-plan-flags`, `codex-proxy`, `our-profile`. The script makes decoys in `$TMPDIR` and one decoy
+keychain item, and removes them, also after a failure. A Claude run cost less than 0.01 dollars. Codex reports tokens, not dollars.

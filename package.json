@@ -16,7 +16,7 @@
   ],
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p experiments/tsconfig.json",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "coverage": "vitest run --coverage"
   },
