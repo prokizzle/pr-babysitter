@@ -3,9 +3,9 @@ import { expect, test } from 'vitest'
 import { questionSubject } from '../../src/core/hard-calls.js'
 import type { Answer } from '../../src/core/history.js'
 import { withAnswer } from '../../src/core/questions.js'
-import { aHardCall, aRound } from '../fakes/decide.js'
+import { aHardCall, aQuestion, aRound } from '../fakes/decide.js'
 import { aWorld, APP, type World } from '../fakes/engine.js'
-import { aComment, aReading, MINUTE, read } from '../fakes/facts.js'
+import { aComment, aReading, bot, HEAD, MINUTE, OLD_HEAD, read, unreadable, writer } from '../fakes/facts.js'
 
 const DROP = { files: read([{ path: 'db/migrations/1.sql', status: 'added', patch: '@@ -0,0 +1 @@\n+DROP TABLE users;' }]) }
 const history = (w: World) => w.journal.history(APP, 7)
@@ -85,4 +85,27 @@ test('a repo that is only watched asks nothing, and notes what it would have ask
   expect(w.types()).toContain('would.ask')
   expect(w.journal.since(0, ['question.asked'])).toEqual([])
   expect(history(w).questions).toEqual([])
+})
+
+test('a no outlasts a push by nobody knows whom, and ends when a person pushes', async () => {
+  const w = aWorld()
+  w.fake.addPr(APP, { pushes: unreadable() })
+  const refused = aQuestion({
+    situation: 'weakened_check', state: 'answered', patchId: 'patch-0', headSha: OLD_HEAD,
+    answer: { choice: 'reject', text: null, scope: 'once', mode: null },
+  })
+  const judgedHead = { sha: OLD_HEAD, patchId: 'patch-0' }
+  w.journal.update(APP, 7, { questions: [refused], judgedHead })
+  await w.start()
+  await w.time.pass(5 * MINUTE)
+  expect(history(w)).toMatchObject({ headSeen: { sha: HEAD }, judgedHead, questions: [{ state: 'answered' }] })
+  w.fake.change(APP, 7, { pushes: read([{ by: bot('format'), sha: HEAD }]) })
+  await w.time.pass(16 * MINUTE)
+  expect(history(w)).toMatchObject({ judgedHead: { sha: HEAD, patchId: 'patch-1' }, questions: [{ state: 'answered' }] })
+  expect(w.fake.effects()).toEqual([])
+  const headSha = 'd'.repeat(40)
+  w.fake.change(APP, 7, { headSha, patchId: 'patch-2', pushes: read([{ by: writer('rita'), sha: headSha }]) })
+  await w.time.pass(16 * MINUTE)
+  expect(history(w).questions).toMatchObject([{ state: 'closed' }])
+  expect(w.fake.effects()).toEqual(['merge a/app#7'])
 })

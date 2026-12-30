@@ -90,6 +90,9 @@ export interface PrHistory {
   readonly last: LastPass | null
   readonly seenBefore: boolean
   readonly headSeen: { readonly sha: string; readonly at: number } | null
+  // The last head of which it is known whether a person brought new commits. It stays behind `headSeen` while nobody
+  // can say who pushed.
+  readonly judgedHead: { readonly sha: string; readonly patchId: string | null } | null
   readonly readings: readonly Reading[]
   // IDs of the markers in the program's own comments.
   readonly ours: ReadonlySet<string>
@@ -129,6 +132,7 @@ export const emptyHistory = (): PrHistory => ({
   last: null,
   seenBefore: false,
   headSeen: null,
+  judgedHead: null,
   readings: [],
   ours: new Set(),
   handled: new Map(),

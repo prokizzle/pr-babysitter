@@ -7,7 +7,7 @@ import { callStillApplies, isActive, needsCode, nextHardCallStep, questionSubjec
 import type { HardCall, PrHistory, Question } from './history.js'
 import { openQuestions } from './people.js'
 import { isGone, isTakenBack } from './problem.js'
-import { IRREVERSIBLE, isLasting, stillApplies } from './questions.js'
+import { IRREVERSIBLE, isLasting, isSamePatch, stillApplies } from './questions.js'
 import type { RepoSettings } from './settings-schema.js'
 
 export interface Note {
@@ -28,24 +28,40 @@ interface Input {
   readonly s: RepoSettings
 }
 
-// New commits by a person, or by the bot whose PR it is. A formatter that pushes after every push must not count, or
-// the attempts would never end. A push that brings no change in substance is only a rebase.
-const hasNewCommits = ({ h, f }: Input): boolean => {
-  if (h.headSeen === null || h.headSeen.sha === f.headSha || h.ourPushes.has(f.headSha)) return false
-  if (h.questions.some((q) => q.state !== 'closed' && q.patchId !== null && q.patchId === f.patchId)) return false
+// What the head brings since the last one that was judged. Only a person, or the bot whose PR it is, brings new commits.
+// A formatter that pushes after every push must not count, or the attempts would never end. A push that brings no
+// change in substance is only a rebase.
+const judgeHead = ({ h, f }: Input): 'new_commits' | 'nothing_new' | 'unknown' => {
+  const last = h.judgedHead
+  if (last === null || last.sha === f.headSha || h.ourPushes.has(f.headSha)) return 'nothing_new'
+  if (last.patchId !== null && last.patchId === f.patchId) return 'nothing_new'
   const by = f.pushes.ok ? f.pushes.value.find((p) => p.sha === f.headSha)?.by : undefined
-  return by === undefined || by.kind === 'person' || by.login === f.author.login
+  if (by === undefined) return 'unknown'
+  return by.kind === 'person' || by.login === f.author.login ? 'new_commits' : 'nothing_new'
 }
 
-const startOver = (i: Input): PrHistory => {
-  const { h } = i
-  if (!hasNewCommits(i)) return h
+// A head can be judged long after it was first seen. What was asked about that same change by then stays.
+const startOver = (h: PrHistory, f: PrFacts): PrHistory => {
+  const isCurrent = (q: Question): boolean => q.state !== 'closed' && isSamePatch(q, f)
+  const isAskedNow = (c: HardCall): boolean =>
+    h.questions.some((q) => isCurrent(q) && q.problem === c.problem && q.subject === c.subject)
   return {
     ...h,
     attempts: new Map(),
-    hardCalls: h.hardCalls.map((c) => (needsCode(c.situation) ? { ...c, state: 'closed' } : c)),
-    questions: h.questions.map((q) => (q.state === 'answered' && !isLasting(q) ? { ...q, state: 'closed' } : q)),
+    hardCalls: h.hardCalls.map((c) => (needsCode(c.situation) && !isAskedNow(c) ? { ...c, state: 'closed' } : c)),
+    questions: h.questions.map((q) =>
+      q.state === 'answered' && !isLasting(q) && !isCurrent(q) ? { ...q, state: 'closed' } : q),
   }
+}
+
+const withHeadJudged = (i: Input): PrHistory => {
+  const { h, f } = i
+  const verdict = judgeHead(i)
+  // Until it is known who pushed, a refusal holds and no attempt is given back. A later look judges the head again.
+  if (verdict === 'unknown') return h
+  const isKnown = h.judgedHead?.sha === f.headSha && h.judgedHead.patchId === f.patchId
+  const judged = isKnown ? h : { ...h, judgedHead: { sha: f.headSha, patchId: f.patchId } }
+  return verdict === 'new_commits' ? startOver(judged, f) : judged
 }
 
 const isAnswered = (subject: string | null, { h, f }: Input): boolean => {
@@ -124,15 +140,16 @@ const closedNotes = ({ h, f }: Input, after: readonly Question[]): readonly Note
 
 const isSame = <T>(a: readonly T[], b: readonly T[]): boolean => a.every((item, n) => item === b[n])
 
-// Doing it again changes nothing, as long as `headSeen` is brought up to date with it.
+// Doing it again changes nothing.
 export const settle = (h: PrHistory, f: PrFacts, s: RepoSettings): Settled => {
   const old: Input = { h, f, s }
-  const i: Input = { ...old, h: startOver(old) }
+  const i: Input = { ...old, h: withHeadJudged(old) }
   const questions = i.h.questions.map((q) => closeQuestion(q, i))
   const hardCalls = i.h.hardCalls.map((c) => advance(closeCall(c, i), i))
   const work = closeHeldWork(i, questions)
   return {
     patch: {
+      ...(i.h.judgedHead === h.judgedHead ? {} : { judgedHead: i.h.judgedHead }),
       ...(i.h.attempts === h.attempts ? {} : { attempts: i.h.attempts }),
       ...(isSame(questions, h.questions) ? {} : { questions }),
       ...(isSame(hardCalls, h.hardCalls) ? {} : { hardCalls }),

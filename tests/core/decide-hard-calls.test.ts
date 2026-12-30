@@ -1,7 +1,7 @@
 // Rows 3, 9 to 12 and 17: what the program does when a PR needs judgment, one look after the other.
 import { describe, expect, test } from 'vitest'
 import type { PrFacts, Reading } from '../../src/core/facts.js'
-import { majorSubject, questionSubject, withRound, withVerdict, type NewCall } from '../../src/core/hard-calls.js'
+import { afterAttempts, decisionsFor, majorSubject, questionSubject, withRound, withVerdict, type NewCall } from '../../src/core/hard-calls.js'
 import type { Answer, HardCall, PrHistory, Question, Round } from '../../src/core/history.js'
 import { ciProblem } from '../../src/core/problem.js'
 import { questionFrom, withAnswer } from '../../src/core/questions.js'
@@ -160,27 +160,65 @@ describe('a hard call about code', () => {
 
 describe('new commits', () => {
   const old: Partial<PrHistory> = {
-    headSeen: { sha: OLD_HEAD, at: 1 }, attempts: new Map([['p', 2]]), hardCalls: [aHardCall({ state: 'applied', rounds: [aRound()] })],
-    questions: [aQuestion({ situation: 'weakened_check', state: 'answered', answer: REJECT, patchId: 'patch-0' })],
+    judgedHead: { sha: OLD_HEAD, patchId: 'patch-0' }, attempts: new Map([['p', 2]]), hardCalls: [aHardCall({ state: 'applied', rounds: [aRound()] })],
+    questions: [aQuestion({ situation: 'weakened_check', state: 'answered', answer: REJECT, patchId: 'patch-0', headSha: OLD_HEAD })],
   }
-  const after = (by: PrFacts['author'] | null, more: Partial<PrHistory> = {}, facts: Partial<PrFacts> = {}) =>
-    look({ facts: { pushes: by === null ? read([]) : read([{ by, sha: HEAD }]), ...facts }, history: { ...old, ...more } })
+  const pushedBy = (by: PrFacts['author'], sha = HEAD): Partial<PrFacts> => ({ headSha: sha, pushes: read([{ by, sha }]) })
+  const after = (by: PrFacts['author'], more: Partial<PrHistory> = {}, facts: Partial<PrFacts> = {}) =>
+    look({ facts: { ...pushedBy(by), ...facts }, history: { ...old, ...more } })
+  const STARTED_OVER = { action: MERGE, history: { hardCalls: [{ state: 'closed' }], questions: [{ state: 'closed' }], attempts: new Map() } }
+  const HELD = { action: { type: 'block' }, history: { hardCalls: [{ state: 'applied' }], questions: [{ state: 'answered' }], attempts: new Map([['p', 2]]) } }
   test('by a person start everything again', () => {
-    for (const by of [writer('rita'), null]) expect(after(by)).toMatchObject({ action: MERGE, history: { hardCalls: [{ state: 'closed' }], questions: [{ state: 'closed' }], attempts: new Map() } })
-    expect(after(writer('rita'), {}, { pushes: unreadable() }).history.attempts.size).toBe(0)
+    expect(after(writer('rita'))).toMatchObject(STARTED_OVER)
+    // Without a patch to compare, a person's push is new.
+    expect(after(writer('rita'), { judgedHead: { sha: OLD_HEAD, patchId: null } }, { patchId: null })).toMatchObject(STARTED_OVER)
   })
   test('by the bot whose PR it is do that too, and by any other bot not', () => {
     expect(after(bot('updates'), {}, { author: bot('updates'), dependencyUpdate: update('4.2.0').dependencyUpdate ?? read(null) }).history.attempts.size).toBe(0)
-    expect(after(bot('format'))).toMatchObject({ action: { type: 'block' }, history: { attempts: new Map([['p', 2]]) } })
+    expect(after(bot('format'))).toMatchObject(HELD)
+  })
+  test.each([['the pushes cannot be read', unreadable()], ['the head is not in the list', read([])]])(
+    'by nobody knows whom change nothing yet: %s', (_, pushes) => {
+      const unknown = after(writer('rita'), {}, { pushes })
+      expect(unknown).toMatchObject(HELD)
+      // The next good look tells who it was.
+      expect(look({ facts: pushedBy(bot('format')), history: unknown.history })).toMatchObject(HELD)
+      expect(look({ facts: pushedBy(writer('rita')), history: unknown.history })).toMatchObject(STARTED_OVER)
+    })
+  test('that are judged late do not end what the owner answered about them', () => {
+    const first = after(writer('rita'), {}, { pushes: unreadable() }).history
+    const hardCalls = [aHardCall({ id: 'old', problem: 'other', state: 'applied', rounds: [aRound()] }), aHardCall({ state: 'applied', rounds: [aRound()] })]
+    const questions = [...first.questions, aQuestion({ state: 'answered', answer: APPROVE })]
+    const late = look({ facts: pushedBy(writer('rita')), history: { ...first, questions, hardCalls } }).history
+    expect(late).toMatchObject({ hardCalls: [{ state: 'closed' }, { state: 'applied' }], questions: [{ state: 'closed' }, { state: 'answered' }] })
   })
   test('by the program, or none at all, change nothing', () => {
-    expect(after(writer('rita'), { ourPushes: new Set([HEAD]) }).history.attempts.size).toBe(1)
-    expect(after(writer('rita'), { headSeen: { sha: HEAD, at: 1 } }).history.attempts.size).toBe(1)
-    expect(after(writer('rita'), { headSeen: null }).history.attempts.size).toBe(1)
+    expect(after(writer('rita'), { ourPushes: new Set([HEAD]) })).toMatchObject(HELD)
+    expect(after(writer('rita'), { judgedHead: { sha: HEAD, patchId: 'patch-1' } })).toMatchObject(HELD)
+    expect(after(writer('rita'), { judgedHead: null })).toMatchObject(HELD)
   })
   test('that only rebase do not end an answer', () => {
     const questions = [aQuestion({ situation: 'weakened_check', state: 'answered', answer: REJECT, headSha: OLD_HEAD })]
-    expect(after(writer('rita'), { questions })).toMatchObject({ row: 12, action: { type: 'block' } })
+    expect(after(writer('rita'), { questions, judgedHead: { sha: OLD_HEAD, patchId: 'patch-1' } })).toMatchObject({ row: 12, ...HELD })
+  })
+  test.each([
+    ['that the owner approved', [aQuestion({ state: 'answered', answer: APPROVE, problem: 'p', patchId: 'patch-0' })]],
+    ['without any question', []],
+  ])('that only rebase after a push by the program end no decision %s', (_, questions) => {
+    const hardCalls = [aHardCall({ problem: 'p', state: 'applied', rounds: [aRound()] })]
+    const pushed = after(writer('owner'), { questions, hardCalls, ourPushes: new Set([HEAD]) }).history
+    const rebased = look({ facts: pushedBy(writer('rita'), 'd'.repeat(40)), history: pushed }).history
+    expect(rebased).toMatchObject({ hardCalls, questions, attempts: new Map([['p', 2]]) })
+    expect(decisionsFor(rebased, 'p')).toEqual(['keep both sides'])
+    expect(afterAttempts(rebased, 'p')).toBe('block')
+    // A change in substance is another matter.
+    expect(look({ facts: { ...pushedBy(writer('rita'), 'e'.repeat(40)), patchId: 'patch-2' }, history: rebased }).history.attempts.size).toBe(0)
+  })
+  test('are compared with the last patch that is known for the head', () => {
+    const judged = (patchId: string | null, history: Partial<PrHistory>) => look({ facts: { patchId }, history }).history
+    const unknown = judged(null, {})
+    expect(unknown.judgedHead).toEqual({ sha: HEAD, patchId: null })
+    expect(judged('patch-1', unknown).judgedHead).toEqual({ sha: HEAD, patchId: 'patch-1' })
   })
   test('leave an answer about the update itself as it is', () => {
     const subject = majorSubject(aPr(MAJOR))

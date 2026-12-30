@@ -137,6 +137,7 @@ export const historyShape = (leaves: Leaves): z.ZodType<PrHistory> => {
     last: lastPass(leaves).nullable(),
     seenBefore: flag,
     headSeen: z.strictObject({ sha: id, at: time }).nullable(),
+    judgedHead: z.strictObject({ sha: id, patchId: id.nullable() }).nullable(),
     readings: z.array(reading(leaves)),
     ours: setOf(id),
     handled: mapOf(id, id),

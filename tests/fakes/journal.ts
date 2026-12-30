@@ -59,6 +59,7 @@ export const FULL: PrHistory = {
   last: { signature: 's', headSha: 'h', baseBranch: 'main', outcome: 'blocked', unresolved: -1, retryAt: NOW },
   seenBefore: true,
   headSeen: { sha: 'h', at: NOW },
+  judgedHead: { sha: 'h', patchId: 'x' },
   readings: [{ commentId: 'c1', version: 'v', kind: 'hold', quote: 'wait', settles: ['c0'], waitsForPr: 4 }],
   ours: new Set(['c2']),
   handled: new Map([['c1', 'v1'], ['c3', 'v3']]),

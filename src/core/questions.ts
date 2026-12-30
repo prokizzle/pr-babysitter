@@ -19,7 +19,7 @@ const hasSubject = (about: About): about is Situation => WITH_SUBJECT.includes(a
 type Asked = Pick<Question, 'situation' | 'subject' | 'patchId' | 'headSha'>
 
 // The same change in substance: a rebase alone does not count.
-const isSamePatch = (q: Asked, f: Pick<PrFacts, 'patchId' | 'headSha'>): boolean =>
+export const isSamePatch = (q: Asked, f: Pick<PrFacts, 'patchId' | 'headSha'>): boolean =>
   q.patchId === null || f.patchId === null ? q.headSha === f.headSha : q.patchId === f.patchId
 
 const isSameThing = (q: Asked, f: PrFacts): boolean =>
