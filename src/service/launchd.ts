@@ -1,12 +1,16 @@
 // The login service of macOS. launchd starts the background program at login, and again after a failure.
 import { execFile } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { delimiter, isAbsolute, join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { delimiter, dirname, isAbsolute, join } from 'node:path'
+import { pathsFor } from '../shared/paths.js'
 import { findSecrets, redact } from '../shared/redact.js'
+import { OSASCRIPT, SHELL, writeInPlace, writeLauncher } from './launcher.js'
 
 export const LABEL = 'dev.babysit.daemon'
 
 export interface ServiceProgram {
+  // What launchd starts. It looks for a Node, first at `node`.
+  readonly launcher: string
   readonly node: string
   readonly script: string
   // The PATH of the service. launchd gives almost none, and does not read the owner's shell files.
@@ -25,8 +29,6 @@ export interface ServiceHost {
   wait(ms: number): Promise<void>
 }
 
-const NODE_FLAG = '--disable-warning=ExperimentalWarning'
-const OWNER_ONLY = 0o600
 // The program first ends the action that runs. After this, launchd kills it.
 const EXIT_TIMEOUT_S = 30
 const LOOK_EVERY_MS = 250
@@ -49,11 +51,12 @@ const mustBeUsable = (what: string, path: string): void => {
 
 // KeepAlive: only after a failure, so that a program that was told to stop stays ended. Its output goes nowhere, because
 // nothing would take secrets out of it. The program writes its own log.
-export const plist = ({ node, script, path, logDir }: ServiceProgram): string => {
+export const plist = ({ launcher, node, script, path, logDir }: ServiceProgram): string => {
+  mustBeUsable('the launcher', launcher)
   mustBeUsable('Node', node)
   mustBeUsable('the program', script)
   mustBeUsable('the logs', logDir)
-  const args = [node, NODE_FLAG, script, 'daemon', '--log-dir', logDir]
+  const args = [SHELL, launcher, node, script, logDir, OSASCRIPT]
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -90,10 +93,10 @@ ${args.map((arg) => `    <string>${escaped(arg)}</string>`).join('\n')}
 // Only of a text that `plist` made. null: it is another one.
 const readPlist = (text: string): ServiceProgram | null => {
   const [, list = ''] = /<array>([\s\S]*?)<\/array>/.exec(text) ?? []
-  const [node, , script, , , logDir] = Array.from(list.matchAll(/<string>([^<]*)<\/string>/g), (m) => unescaped(m[1] ?? ''))
+  const [shell, launcher, node, script, logDir] = Array.from(list.matchAll(/<string>([^<]*)<\/string>/g), (m) => unescaped(m[1] ?? ''))
   const path = /<key>PATH<\/key>\s*<string>([^<]*)<\/string>/.exec(text)?.[1]
-  if (node === undefined || script === undefined || logDir === undefined || path === undefined) return null
-  return { node, script, logDir, path: unescaped(path) }
+  if (shell !== SHELL || launcher === undefined || node === undefined || script === undefined || logDir === undefined || path === undefined) return null
+  return { launcher, node, script, logDir, path: unescaped(path) }
 }
 
 const fileOf = ({ home }: ServiceHost): string => join(home, 'Library', 'LaunchAgents', `${LABEL}.plist`)
@@ -115,25 +118,14 @@ const end = async (host: ServiceHost): Promise<boolean> => {
   throw new Error(`The service that runs did not end: ${saidBy(answer)}. Try again, or log out and in.`)
 }
 
-// Renamed into place, so that launchd never reads half a file.
-const write = (file: string, text: string): void => {
-  mkdirSync(join(file, '..'), { recursive: true })
-  const temporary = `${file}.${process.pid}.tmp`
-  try {
-    writeFileSync(temporary, text, { mode: OWNER_ONLY })
-    chmodSync(temporary, OWNER_ONLY)
-    renameSync(temporary, file)
-  } catch (error) {
-    rmSync(temporary, { force: true })
-    throw error
-  }
-}
-
 /** Installs the service, or updates the one that is there, and starts it. */
 export const installService = async (host: ServiceHost, program: ServiceProgram): Promise<{ readonly isNew: boolean }> => {
   const file = fileOf(host)
   const isNew = !existsSync(file)
-  write(file, plist(program))
+  const text = plist(program)
+  writeLauncher(program.launcher)
+  mkdirSync(dirname(file), { recursive: true })
+  writeInPlace(file, text)
   await end(host)
   const answer = await host.launchctl(['bootstrap', domainOf(host), file])
   if (answer.code !== 0)
@@ -145,7 +137,7 @@ export const uninstallService = async (host: ServiceHost): Promise<{ readonly wa
   const file = fileOf(host)
   const wasLoaded = await end(host)
   const wasThere = existsSync(file)
-  rmSync(file, { force: true })
+  for (const old of [file, pathsFor(host.home).launcher]) rmSync(old, { force: true })
   return { wasThere: wasThere || wasLoaded }
 }
 

@@ -8,14 +8,14 @@ import type { Io } from './context.js'
 
 const install = async ({ home, machine, out }: Io): Promise<void> => {
   const { node, script, path: given } = machine
-  const { socket, logs } = pathsFor(home)
+  const { socket, logs, launcher } = pathsFor(home)
   checkSocketPath(socket)
   const path = servicePath(given)
   const isMissing = (program: string): boolean => !isOnPath(program, path)
   const missing = NEEDED_PROGRAMS.filter(isMissing)
   if (missing.length > 0)
     throw new Error(`babysit cannot work without ${missing.join(' and ')}, which is in no folder of PATH. Install it, and run again: babysit install`)
-  const { isNew } = await installService({ home, ...machine }, { node, script, path, logDir: logs })
+  const { isNew } = await installService({ home, ...machine }, { launcher, node, script, path, logDir: logs })
   const noAgent = AGENT_PROGRAMS.filter(isMissing)
   const secret = given.split(delimiter).filter((folder) => findSecrets(folder).length > 0).length
   const lines = [

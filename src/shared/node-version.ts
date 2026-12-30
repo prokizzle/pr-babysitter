@@ -1,6 +1,8 @@
 // Asks another Node on this computer which version it is.
 import { execFile } from 'node:child_process'
 
+// The one that babysit needs. package.json says it too.
+export const NODE_MAJOR = '24'
 const LIMIT_MS = 10_000
 
 const reasonFor = ({ code, killed }: { readonly code?: string | number | null; readonly killed?: boolean }): string => {

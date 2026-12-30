@@ -13,6 +13,8 @@ export interface Paths {
   readonly socket: string
   readonly lock: string
   readonly pid: string
+  // What the login service starts.
+  readonly launcher: string
 }
 
 export const pathsFor = (home: string): Paths => {
@@ -24,6 +26,7 @@ export const pathsFor = (home: string): Paths => {
     socket: join(state, 'daemon.sock'),
     lock: join(state, 'daemon.lock'),
     pid: join(state, 'daemon.pid'),
+    launcher: join(state, 'launch.sh'),
   }
 }
 

@@ -9,6 +9,7 @@ import type { RepoConfig } from '../core/settings-schema.js'
 import type { RepoProblem, RepoStatus, StatusView } from '../core/status.js'
 import type { ServiceState } from '../service/launchd.js'
 import { AGENT_PROGRAMS, isOnPath, NEEDED_PROGRAMS } from '../shared/find-program.js'
+import { NODE_MAJOR } from '../shared/node-version.js'
 import type { Paths } from '../shared/paths.js'
 import { agentsInUse, startAgent, type AgentTarget } from './agents.js'
 import { startGitHub } from './built-in.js'
@@ -52,7 +53,6 @@ export interface DoctorDeps {
   readonly status: () => Promise<StatusView>
 }
 
-const NODE_MAJOR = '24'
 const MINUTE = 60_000
 // The longest gap between two checks is half of it.
 const OVERDUE_MS = 60 * MINUTE
@@ -202,7 +202,7 @@ const installedChecks = (state: ServiceState, programs: readonly string[]): read
   const { installed } = state
   if (installed === 'no') return [failed('The service is not installed, so babysit does not start at login', INSTALL)]
   if (installed === 'unreadable') return [failed('The file of the service cannot be read', REPLACE)]
-  const gone = [installed.node, installed.script].filter((file) => !existsSync(file))
+  const gone = [installed.launcher, installed.node, installed.script].filter((file) => !existsSync(file))
     .map((file) => failed(`The service starts ${file}, which is not there`, INSTALL))
   const missing = programs.filter((program) => !isOnPath(program, installed.path))
     .map((program) => failed(`The service cannot find ${program} in its PATH`, `Install ${program}. Then run: babysit install`))

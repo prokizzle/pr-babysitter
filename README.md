@@ -48,7 +48,8 @@ Put the alias in the startup file of your shell to keep it, with the full path o
 
 `babysit install` adds a login service for your user. It starts now and at each login. The service remembers where Node,
 this folder and the programs in your `PATH` are. Run `babysit install` again after you update Node or babysit, move the
-folder, or install a missing program.
+folder, or install a missing program. If you forget it and the old Node is gone, the service takes another Node 24 from the
+folders in that `PATH`. If it finds none, or if the folder was moved, a notification tells you so once a day.
 
 `babysit doctor` checks logins, programs, config, plugins, repos and the service, and says how to repair what is wrong.
 

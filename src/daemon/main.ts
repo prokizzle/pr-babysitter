@@ -7,6 +7,7 @@ import { createCommands } from './commands.js'
 import { openConfigStore } from './config-store.js'
 import { startSummaries, type Summaries } from './daily-summary.js'
 import type { AgentTarget } from './agents.js'
+import { untilTheEnd } from './endings.js'
 import { createEngine } from './engine.js'
 import { takeInstance } from './instance.js'
 import { createJobs } from './jobs.js'
@@ -25,6 +26,8 @@ export interface DaemonOptions {
   readonly log: Log
   readonly onStart?: () => void
   readonly clock?: Clock
+  // The Node that starts the plugins. By default the one that runs here.
+  readonly node?: string
   // For tests. By default the built-in plugin for GitHub.
   readonly startForge?: (log: Log) => PluginHandle
   // For tests. By default the plugins that the config names.
@@ -34,12 +37,6 @@ export interface DaemonOptions {
   // By default the owner's own.
   readonly zone?: string
 }
-
-const whenAborted = (signal: AbortSignal): Promise<void> =>
-  new Promise((resolve) => {
-    if (signal.aborted) return resolve()
-    signal.addEventListener('abort', () => resolve(), { once: true })
-  })
 
 const serveUntilStopped = async (o: DaemonOptions, paths: Paths, handle: PluginHandle): Promise<void> => {
   const { signal, log, onStart, clock = systemClock, startNotifier: start = startNotifier, zone = systemZone() } = o
@@ -65,7 +62,7 @@ const serveUntilStopped = async (o: DaemonOptions, paths: Paths, handle: PluginH
         engine.start()
         summaries = startSummaries({ journal, config, engine, clock, log, zone })
         onStart?.()
-        await whenAborted(signal)
+        await untilTheEnd({ signal, clock, node: o.node ?? process.execPath })
       } finally {
         await socket.close()
       }
@@ -82,7 +79,7 @@ const serveUntilStopped = async (o: DaemonOptions, paths: Paths, handle: PluginH
   }
 }
 
-// Resolves when the program has stopped. Rejects if it cannot run, also because another one runs.
+// Resolves when the program was told to stop, and has. Rejects if it cannot run, or cannot go on.
 export const runDaemon = async (o: DaemonOptions): Promise<void> => {
   const paths = pathsFor(o.home)
   checkSocketPath(paths.socket)
