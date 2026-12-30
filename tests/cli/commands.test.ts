@@ -1,8 +1,12 @@
 // The commands as a person types them, against the whole program with the fake forge.
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, test, vi } from 'vitest'
+import { openJournal } from '../../src/journal/journal.js'
 import { aBabysit, aHome, command, makeClone } from '../fakes/babysit.js'
+import { FULL } from '../fakes/journal.js'
+import { mustHave } from '../fakes/must-have.js'
 
 const APP = 'a/app'
 const OTHER = 'b/app'
@@ -94,6 +98,27 @@ describe('remove', () => {
     expect(repos(b)).not.toContain(APP)
     expect(repos(b)).toContain(OTHER)
     expect(await b.run('remove', b.clone(APP))).toMatchObject({ code: 1, err: expect.stringContaining('is not watched') })
+  })
+  test('names the worktrees that stay, because nothing cleans them up any more', async () => {
+    const b = await aBabysit([APP, OTHER])
+    for (const repo of [APP, OTHER]) await b.run('add', b.clone(repo))
+    await b.run('pause')
+    const journal = openJournal(join(b.paths.state, 'journal.db'))
+    const at = (name: string) => join(b.home, 'worktrees', name)
+    const holds = (repo: string, pr: number, name: string) => journal.update(repo, pr, { workspace: { ...mustHave(FULL.workspace, 'a workspace'), path: at(name) } })
+    for (const [pr, name] of [[7, 'pr-7'], [8, 'pr-8'], [9, 'gone'], [10, 'odd']] as const) holds(APP, pr, name)
+    holds(OTHER, 5, 'of-another')
+    for (const name of ['pr-7', 'pr-8', 'odd', 'of-another']) mkdirSync(at(name), { recursive: true })
+    journal.close()
+    // What nobody can read is left out.
+    const db = new DatabaseSync(join(b.paths.state, 'journal.db'))
+    db.exec(`UPDATE pr_history SET history = json_set(history, '$.seenBefore', 5) WHERE pr = 10`)
+    db.close()
+    const { out } = await b.run('remove', b.clone(APP))
+    expect(out).toBe(['a/app is no longer watched',
+      'These worktrees stay, and can hold work that was not pushed:', `  ${at('pr-7')}`, `  ${at('pr-8')}`,
+      'To delete one, run in the clone: git worktree remove <its path>', ''].join('\n'))
+    expect(JSON.parse((await b.run('remove', b.clone(OTHER), '--json')).out)).toMatchObject({ worktrees: [at('of-another')] })
   })
 })
 

@@ -1,6 +1,6 @@
 // What the owner's commands do in the background program.
 import { execFile } from 'node:child_process'
-import { realpathSync, statSync } from 'node:fs'
+import { existsSync, realpathSync, statSync } from 'node:fs'
 import { promisify } from 'node:util'
 import type { Forge } from '../core/ports.js'
 import { resolveSettings } from '../core/settings.js'
@@ -91,7 +91,18 @@ const add = ({ config, forge }: CommandDeps): Commands['add'] => async ({ path: 
   return { repo: added, isNew: true, warning: OTHER_LOOPS, limits: limitsFor(config.current(), repo) }
 }
 
-const remove = ({ config, forge }: CommandDeps): Commands['remove'] => async ({ path }) => {
+// One whose history is damaged is left out: nobody can read where its worktree is.
+const worktreesOf = (journal: Journal, repo: string): readonly string[] =>
+  journal.unsettledPrs(repo).flatMap((pr) => {
+    try {
+      const path = journal.history(repo, pr).workspace?.path
+      return path !== undefined && existsSync(path) ? [path] : []
+    } catch {
+      return []
+    }
+  })
+
+const remove = ({ config, forge, journal }: CommandDeps): Commands['remove'] => async ({ path }) => {
   const at = (repos: readonly WatchedRepo[]) => repos.find((r) => r.path === path || r.path === realPath(path))
   // Such as a folder inside the clone.
   const repo = at(config.current().repos)?.repo ?? (isFolder(path) ? await repoOf(forge, path) : null)
@@ -99,7 +110,7 @@ const remove = ({ config, forge }: CommandDeps): Commands['remove'] => async ({ 
   const found = repos.find((r) => repo !== null && isSame(r.repo, repo))
   if (found === undefined) throw new Error(`${path} is not watched`)
   config.saveRepos(repos.filter((r) => r !== found))
-  return { repo: found }
+  return { repo: found, worktrees: worktreesOf(journal, found.repo) }
 }
 
 const why = ({ config, journal }: CommandDeps): Commands['why'] => async ({ repo, pr }) => {

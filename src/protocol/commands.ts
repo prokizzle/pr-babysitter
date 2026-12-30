@@ -24,6 +24,11 @@ export interface Added {
   // What a sandbox does not keep from the code of its PRs.
   readonly limits: readonly string[]
 }
+export interface Removed {
+  readonly repo: Watched
+  // Folders that nobody cleans up any more.
+  readonly worktrees: readonly string[]
+}
 export interface StatusReply extends StatusView {
   // Why the config files as they are now are not in force.
   readonly problem: string | null
@@ -81,7 +86,7 @@ export interface Answered {
 
 export interface Commands {
   add(p: { readonly path: string; readonly watchOnly: boolean }): Promise<Added>
-  remove(p: { readonly path: string }): Promise<{ readonly repo: Watched }>
+  remove(p: { readonly path: string }): Promise<Removed>
   status(p: Nothing): Promise<StatusReply>
   // `repo` is a short or a full name.
   why(p: { readonly repo: string; readonly pr: number }): Promise<WhyReply>
@@ -126,7 +131,7 @@ export const COMMANDS: MethodsOf<Commands> = {
     params: z.strictObject({ path, watchOnly: z.boolean() }),
     result: z.object({ repo: watched, isNew: z.boolean(), warning: z.string(), limits: z.array(z.string()) }),
   },
-  remove: { params: z.strictObject({ path }), result: z.object({ repo: watched }) },
+  remove: { params: z.strictObject({ path }), result: z.object({ repo: watched, worktrees: z.array(z.string()) }) },
   status: {
     params: nothing,
     result: z.object({

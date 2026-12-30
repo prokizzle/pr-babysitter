@@ -201,7 +201,8 @@ Agents and your check command run code from PRs on your Mac. A sandbox limits th
 
 - `babysit pause` stops new actions in all repos. An agent that works comes to its end, but its result is not pushed until
   `babysit resume`.
-- `babysit remove ~/code/app` stops watching a repo.
+- `babysit remove ~/code/app` stops watching a repo. Its worktrees stay, because they can hold work that was not pushed. The
+  command names them, and says how to delete one.
 - `babysit uninstall` stops the program and removes the login service. Your config in `~/.config/babysit`, and the
   history and logs in `~/.local/state/babysit`, stay until you delete them. Worktrees that were in use stay in
   `~/worktrees`.
