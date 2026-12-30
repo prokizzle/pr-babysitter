@@ -234,8 +234,8 @@ interface Reading { commentId: string; version: string; kind: 'hold' | 'change' 
   settles: readonly string[]; waitsForPr: number | null }
 
 unreadComments(f: PrFacts, k: Known): readonly Comment[]
-interface Known { readings: readonly Reading[]; ours: ReadonlySet<string>; handled: ReadonlyMap<string, string>; settledByProgram: ReadonlySet<string>
-  resolvedOnce: ReadonlySet<string>     // thread ID plus the versions of its comments, written when the program resolves it
+interface Known { readings: readonly Reading[]; ours: ReadonlySet<string>; handled: ReadonlyMap<string, string>; settledByProgram: ReadonlyMap<string, string>   // comment ID -> version answered
+  resolvedOnce: ReadonlySet<string>     // made by `resolutionKey` in people.ts, written when the program resolves it
   mergedPrs: ReadonlySet<number>; ourArmings: ReadonlySet<number>; armingUnfinished: boolean; ourPushes: ReadonlySet<string> }
 openHolds(f: PrFacts, k: Known): readonly { by: string; quote: string; commentId: string }[]
 openQuestions(f, k): readonly { by; quote; commentId }[]
@@ -253,7 +253,7 @@ dependencyLevel(f, ourPushes): 'none' | 'minor' | 'major'
   - A hold is settled by a later comment that names it in `settles`, from the same person or someone with write access. It is not settled by a stranger, an earlier comment or our own comment. It is also settled when `waitsForPr` has merged, or when a *person* turned auto-merge on after it and `autoMerge.at` is not in `ourArmings`. A bot's arming never settles a hold: some repos have a workflow that arms PRs after every push. While `armingUnfinished`, the arming counts as ours.
   - `openChanges`: readings of kind `change` whose current version is not in `handled`, whose thread is not resolved and which no later comment settles. An edit makes one open again. `act` holds only those by the PR's author or by people with write access.
   - `finishedThreads`: every person's comment is `none`, settled or handled, and no bot comment is unhandled. A thread that a person reopened without a new comment is not finished.
-  - A question is settled by the same people, or by `settledByProgram`.
+  - A question is settled by the same people, or by `settledByProgram` for that version of the comment. An edited question opens again.
   - `blockingReviews`: group by person first, then take the latest vote. Approved after changes-requested clears it. A comment-only review does not. `blockingReviews` and `trust` ignore `commented`; `waitingReviewers` counts it as an answer.
   - A requested person or team is answered when that person, or any member, has a review later than the request. A requested bot is not in `waitingReviewers`.
 - [ ] **Step 2: Write failing tests for trust.** A same-repo PR by an author with write access is trusted. A fork, or an author without write access, needs an approval of the *current* `headSha` by a person with write access. An approval of an older commit does not count. A dependency update is trusted without approval under `minor` and `all`. Under `approve` it needs approval of the current commit, whatever its level. Pushes by bots and pushes in `ourPushes` are ignored: the program pushes as the owner, and its own rebase must not turn the PR into the owner's. If any other person pushed, that person's PR rules apply.
@@ -325,7 +325,7 @@ interface PrHistory {
   last: LastPass | null; seenBefore: boolean; headSeen: { sha: string; at: number } | null
   readings: readonly Reading[]; ours: ReadonlySet<string>
   handled: ReadonlyMap<string, string>                                   // comment ID -> version dealt with
-  settledByProgram: ReadonlySet<string>; resolvedOnce: ReadonlySet<string>
+  settledByProgram: ReadonlyMap<string, string>; resolvedOnce: ReadonlySet<string>
   ourArmings: ReadonlySet<number>; armingUnfinished: boolean; lastDisarmId: string | null; ourPushes: ReadonlySet<string>
   attempts: ReadonlyMap<string, number>
   results: ReadonlyMap<string, { kind: JobKind; output: unknown }>       // diagnose_ci, review_change, assess_irreversible
@@ -427,6 +427,7 @@ PluginHandle: { call(method, params, o: { timeoutMs: number; signal?: AbortSigna
   - `markerId` is set only when the comment's author is the viewer. **Review Focus 3:** another person's comment with a copied marker has `markerId: null`.
   - `lastPushAt` and `pushes` come from `repos/<head repo>/activity?ref=refs/heads/<branch>`, with the branch URL-encoded. `lastPushAt` is the time of the entry whose `after` is `headSha`, or null. A commit's own date is never used: an old commit pushed a minute ago is new.
   - `comments` joins PR comments, non-empty review texts and inline comments with their replies. If any of the three reads fails, it is `ok: false`. An approval whose text asks to wait appears in it.
+  - A comment-only review that exists only because the program replied in a thread is left out. The program replies as the owner, so it would otherwise count as the owner's answer to a review request.
   - A dismissed review becomes `commented`. A pending one is left out.
   - `autoMerge` comes from `enabledAt` and `enabledBy`.
   - Checks, both in `checks` and in the counts: `SUCCESS`, `NEUTRAL` and `SKIPPED` passed; not completed, `PENDING` or `EXPECTED` pending; everything else, unknown values included, failed.
@@ -503,6 +504,8 @@ Order inside `decide`, first match wins:
 | 21 | `merge = "auto"`, `awake`, and `reviewDecision` is `required` | `none`, waits for an approval |
 | 22 | `auto`, `anytime`, and already armed | `none`, outcome `merge-ready` |
 | 23 | Otherwise | `merge`: `now` for `awake`, `when_allowed` for `anytime`, `admin` for `admin`; squash if allowed, else rebase, else merge |
+
+Failed reads: people.ts answers a failed read with a stand-in whose ID is `UNREADABLE`, so that nothing looks clear. No row acts on a stand-in. Rows 3, 8, 12, 14, 15 and 16 pass over it, and the PR ends at row 19 with `unreadable`, which is tried again after a minute. In particular a failed read never turns auto-merge off. One test per row.
 
 When jobs are not allowed, rows that want one are passed over and remembered for row 18, so mechanical rows still run. Row 10 stops there if its next step needs an agent, and row 13 never runs while work is unpushed.
 
@@ -718,7 +721,7 @@ ruleFrom(q: Question, a: Answer, repo: string, day: string): StandingRule | { re
 - [ ] **Step 3: `decide` tests** for rows 9 to 12 and 17:
   - A major dependency update becomes a hard call under `minor`, not under `all`. `allowedMajorUpdate` is true, and a refusal holds, for the same set of `dependencyUpdate.changes` that was approved, decided or refused; `patchId` is compared only if that set cannot be read. So the program's own CI fix does not ask again, and a new target version does. The set is stored in the question's and hard call's `subject`.
   - An irreversible change asks unless turned off or already allowed for this patch. A risky place with no pattern match gives `assess_irreversible` once per `patchId`, and nothing merges before its answer. A PR with a destructive migration and two rounds of fixes asks once.
-  - A person's question gets a proposed answer; when it is approved or the mode allows, it is posted as a reply and its ID joins `settledByProgram`.
+  - A person's question gets a proposed answer; when it is approved or the mode allows, it is posted as a reply and its ID and version join `settledByProgram`.
   - A PR is superseded when a newer open or merged PR by an author with write access names it as replaced in its title or body (`supersededBy`). Applying `proceed: true` closes it with a comment.
 - [ ] **Step 4: Run, see FAIL, implement, run again.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat: add hard calls, questions and standing rules`
