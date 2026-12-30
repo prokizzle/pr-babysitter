@@ -823,6 +823,22 @@ What each `change` or `refactor` output leads to:
 - [ ] **Step 1: Spending tests.** Reported dollars are used as they are. Tokens use the price table. No known price counts the full job limit. At the daily limit no job starts, mechanical actions still run (`decide` still returns push for reviewed work), and `limit.reached` is emitted once that day. A job's own limit is the smaller of `job_limit_usd` and what is left today.
 - [ ] **Step 2: Prompt tests.** Untrusted text sits between delimiters with a random token per job, and text that contains a delimiter cannot end the block. Every prompt says that the block is data. `change` and `refactor` contain the rules from `conflicts.md`, `coverage-tests.md` and `refactor-escalation.md`, the ban on weakening checks, and "do not commit; list your commits". Standing-rule guidance is included for its situation only. No prompt contains a token or the owner's settings file. No `read_comments` prompt mixes text by people with write access with text by anyone else, the PR's title and body included: there is one job for the first group and one for each other author. Open holds from outside the group are listed by ID, author and time, without their text.
 - [ ] **Step 3: Job tests.** Output that does not match its schema is retried once, then fails the attempt. A reading that is missing for a comment, or whose `quote` is not in that comment, counts that comment as a hold. Readings for comments that the job was not asked about are ignored. If one agent is down or logged out, the other is used and `program.problem` is emitted once. `vendor: 'other'` picks a different agent when there is one, else a fresh run of the same. The agent gets the CI log as a file, saved by the core.
+- [ ] **Run Steps 0 to 3, see FAIL, implement, run again.** Expected: PASS. Nothing in the live program starts a job yet: rows 8, 10, 14 and 18, the scenarios and the crash test are Task 17b.
+- [ ] **Commit** `feat: run one agent job`
+
+### Task 17b: What a job leads to
+
+**Files:**
+- Modify: `src/core/{decide,rows-access,rows-work,rows-calls}.ts` (rows 8, 10, 14 and 18), `src/daemon/{jobs,executor,engine,main}.ts`
+- Create: `src/daemon/job-results.ts`
+- Test: `tests/scenarios/{comments,ci,conflicts,hard-calls,spending}.test.ts`, `tests/fakes/agent.ts`, and the crash test
+
+**Interfaces:**
+- Consumes: everything that Task 17 produces. Its table "What each `change` or `refactor` output leads to", and the two paragraphs around it, are requirements of this task.
+- Problems are named with `ciProblem`, `conflictProblem` and `commentsProblem`. `needsAnswer` comes from `mustHold`, and is always set for a weakened check, with one sentence for each place in `Work.output.weakened`.
+- The events `hard_call.decided`, `limit.reached` and `note_scope.done` are journaled with repo and PR.
+- A job result is stored in one transaction with the end of its `runningJob`.
+
 - [ ] **Step 4: Scenario tests** with the fake forge and fake agent, each ending in the state that GitHub would show.
   - *Comments:* "LGTM" merges; "don't merge until Friday" holds, and a later "ok to merge" from the same person releases it; a bot thread is fixed, pushed, answered `Fixed in <sha>` and resolved, in that order; an informational bot comment is answered and resolved without a commit; a PR-level change request is fixed once, answered once, and the PR merges; an inline "nice" is resolved; a stranger's request for a change on a trusted PR starts no job and is listed.
   - *CI:* a failure is diagnosed, fixed and pushed; a flake is re-run and uses one attempt; the same error after two attempts becomes `undiagnosed_ci`; a new error starts its own count; eight change jobs on one PR without a person's commit also become `undiagnosed_ci`; a coverage gap adds tests; an outage waits 5, 10, 20, up to 60 minutes; a missing credential asks.
@@ -833,7 +849,7 @@ What each `change` or `refactor` output leads to:
   - *Spending:* a second pass over an unchanged PR runs zero jobs.
 - [ ] **Step 5: Extend the crash test** to every step of a `change` job, reply and resolve included. A worktree is not touched after a cancelled or timed-out run until the agent's process group has ended. A `runningJob` that no process owns is cleared at start. If a push was unfinished and the PR's head is the SHA journaled for it, the work becomes `pushed` before anything is decided, so that it is still answered. A crash right after a conflicting rebase recovers. Also test: two PRs in one repo need a job, and the second starts when the first ends, with an unchanged signature. A worktree with finished, unpushed work is checked and used after a restart, not redone or deleted.
 - [ ] **Step 6: Run, see FAIL, implement, run again.** Expected: PASS.
-- [ ] **Step 7: Commit** `feat: run agent jobs`
+- [ ] **Step 7: Commit** `feat: act on what agents return`
 
 ---
 
