@@ -23,9 +23,9 @@ export const pausedOrDraft: Row = ({ i }) => {
   return i.facts.draft ? wait('the author, because the PR is a draft') : null
 }
 
-// With a merge queue, a plain merge puts the PR into the queue, and the forge shows that as armed.
-export const mayBeArmed = ({ settings, profile }: DecideInput): boolean =>
-  settings.merge === 'auto' && (settings.mergeWhen === 'anytime' || profile.mergeQueue)
+// With auto-merge on, the forge merges by itself, also while the Mac sleeps. A merge queue changes nothing here.
+export const mayBeArmed = ({ settings }: DecideInput): boolean =>
+  settings.merge === 'auto' && settings.mergeWhen === 'anytime'
 export const isArmed = ({ facts }: DecideInput): boolean => facts.armed || facts.autoMerge !== null
 // If nobody knows how our own arming ended, one in the owner's name may be it.
 const isArmedByUs = ({ facts: { autoMerge }, known, profile }: DecideInput): boolean =>

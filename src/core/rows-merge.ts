@@ -6,6 +6,7 @@ import {
   PERSON_RETRY_AFTER,
   wait,
   waitForAgent,
+  type DecideInput,
   type Decision,
   type Row,
 } from './decision.js'
@@ -73,9 +74,13 @@ export const approvalRequired: Row = ({ i: { settings, facts, now } }) =>
     ? wait('an approval that the repo requires', now + PERSON_RETRY_AFTER)
     : null
 
+// Armed without auto-merge is how a PR in the merge queue looks. Adding it there was the merge.
+const isQueued = ({ settings, profile, facts }: DecideInput): boolean =>
+  settings.merge === 'auto' && profile.mergeQueue && facts.armed && facts.autoMerge === null
+
 // Row 22
 export const alreadyArmed: Row = ({ i }) =>
-  mayBeArmed(i) && isArmed(i) ? wait('the forge to merge it', null, 'merge-ready') : null
+  (mayBeArmed(i) && isArmed(i)) || isQueued(i) ? wait('the forge to merge it', null, 'merge-ready') : null
 
 // Row 23
 export const merge: Row<Decision> = ({ i: { settings, profile, facts } }) => {

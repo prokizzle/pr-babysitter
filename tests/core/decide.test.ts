@@ -112,11 +112,10 @@ describe('row 3: auto-merge must be off', () => {
   })
   test('an armed PR of which only the summary is known is not taken for ours', () =>
     expect(actionOn({ facts: { armed: true, ...REQUESTED } })).toMatchObject({ type: 'none' }))
-  test('with a merge queue, being armed is how a PR merges while the Mac is awake', () => {
-    const s = armed({ settings: { mergeWhen: 'awake' } })
-    expect(on({ ...s, profile: { mergeQueue: true } })).toMatchObject({ row: 22, action: { outcome: 'merge-ready' } })
-    expect(actionOn({ ...s, settings: { merge: 'admin' }, profile: { mergeQueue: true } })).toEqual(DISARM)
-  })
+  test.each([{ mergeWhen: 'awake' }, { merge: 'admin' }] as const)(
+    'a merge queue does not let ours stay on under %o', (settings) =>
+      expect(on({ ...armed({ settings, facts: { pending: 1 } }), profile: { mergeQueue: true } }))
+        .toMatchObject({ row: 3, action: DISARM }))
 })
 
 test('row 4: a running job is left alone', () =>
@@ -345,6 +344,14 @@ describe('rows 20 to 23: the merge', () => {
   test('row 22: already armed', () => {
     expect(on({ facts: ARMED, settings: ANYTIME })).toMatchObject({ row: 22, action: ready })
     expect(on({ facts: ARMED, history: OURS, settings: ANYTIME })).toMatchObject({ row: 22, action: ready })
+  })
+  test('row 22: a PR in the merge queue is merging, but auto-merge alone does not count while awake', () => {
+    const profile = { mergeQueue: true }
+    expect(on({ facts: { armed: true }, profile })).toMatchObject({ row: 22, action: ready })
+    expect(on({ facts: ARMED, profile })).toMatchObject({ row: 23, action: merges('now') })
+    expect(on({ facts: { armed: true } })).toMatchObject({ row: 23, action: merges('now') })
+    expect(on({ facts: { armed: true }, profile, settings: { merge: 'admin' } }))
+      .toMatchObject({ row: 23, action: merges('admin') })
   })
   test('row 23: who merges', () => {
     expect(on()).toMatchObject({ row: 23, action: merges('now') })
