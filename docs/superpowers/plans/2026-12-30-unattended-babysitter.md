@@ -355,7 +355,7 @@ findSecrets(text: string): readonly string[]     // names of the patterns found,
 ```
 
 - [ ] **Step 1: Write failing tests.** An action moves `new → unfinished → done`, and stays so after closing and reopening the file. An action whose result was `ok: false` gives `new` again, with the same ID. `transaction` undoes both an `append` and an `update` when it throws. A corrupt database file is renamed to `journal.db.corrupt-<time>` and a new one opens, with an event that says so. `history` of an unknown PR is empty, not an error. The file mode is `0600`. A `schema_version` newer than the code is refused with a clear message.
-- [ ] **Step 2: Write failing redaction tests** for `ghp_`, `gho_`, `ghs_`, `github_pat_`, `sk-ant-`, `sk-`, `AKIA…`, `xoxb-`, `Bearer …`, JWTs, PEM key blocks and `https://user:pass@host`. A 40-character commit SHA is untouched. `append` and `complete` redact every string they store.
+- [ ] **Step 2: Write failing redaction tests** for `ghp_`, `gho_`, `ghs_`, `github_pat_`, `sk-ant-`, `sk-`, `AKIA…`, `xoxb-`, `Bearer …`, JWTs, PEM key blocks and `https://user:pass@host`. A 40-character commit SHA is untouched. `append`, `complete` and `update` redact every text they store. IDs, SHAs and versions are stored as given, and one that holds a secret pattern is refused.
 - [ ] **Step 3: Run, see FAIL, implement, run again.** WAL mode, prepared statements only. Start Node with `--disable-warning=ExperimentalWarning`. Expected: PASS.
 - [ ] **Step 4: Commit** `feat: add the journal`
 
@@ -567,6 +567,7 @@ interface WatchedRepo { repo: string; path: string; mode: 'act' | 'watch-only'; 
   - A merge that a harmless comment interrupted succeeds later on the same commit. A failed action is tried again after 1, 2, 4, up to 60 minutes.
   - `clean_up` discards for a closed PR, watch-only, a moved head, or dropped work. What was discarded is journaled first. The same transaction clears `workspace`, `work` and `refreshed`, so a conflict is rebased again before its next job, one that applies a hard call included. If the script refuses, the path is reported once.
   - The SHA of a push is journaled in `ourPushes` before the push.
+  - The engine passes its clock to `openJournal`. The journal's folder has mode 0700. A PR whose journal row is damaged is reported once and never merged; the other PRs go on.
   - A red default branch emits `default_branch.red` once per commit.
 - [ ] **Step 2: Config-store tests.** A bad edit keeps the last good config and emits `config.invalid` once. A valid edit applies without a restart. Files are written to a temporary file and renamed. `addRule` appends, so the owner's comments survive.
   - An invalid `.babysit.toml` is never treated as a missing one, because its stricter settings would be lost. The last valid version stays in force. If there is none, the repo is watched but nothing merges until the file is valid. It emits `repo.problem` once.
@@ -750,6 +751,8 @@ ruleFrom(q: Question, a: Answer, repo: string, day: string): StandingRule | { re
 | `assess_irreversible` | cheap | `irreversible, reason` |
 
 - Produces: `mayStartJob(i: { runningTotal; runningInRepo; prBusy: boolean; global: GlobalSettings; spentToday: number; limits: RepoSettings }): { ok: true } | { ok: false; why: 'busy' | 'limit' }` and `costOf(r: AgentResult, price: { in: number; out: number } | null, jobLimitUsd): { usd: number; estimated: boolean }`.
+
+An agent's output is checked with `outgoingProblems` before it is stored, because the journal redacts what it stores. Output with a secret in it is dropped, its worktree is discarded and the PR is blocked, naming the place and the pattern. A comment reading is checked against the comment's text before it is stored, for the same reason.
 
 What each `change` or `refactor` output leads to:
 
