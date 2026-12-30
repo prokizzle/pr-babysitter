@@ -44,7 +44,7 @@ These are builder's calls inside the approved design:
 - **The core makes the git commits, not the agent.** A worktree's git data lives in the owner's clone, outside the agent's writable folder. The agent edits files and returns commit messages with their paths.
 - **A refactor and its fix are two jobs**, so they stay two commits even when they touch the same file, and the strongest model does the refactor.
 - **Git hooks are off for everything the core runs.** A hook such as `.husky/pre-push` is PR code and would run outside the sandbox.
-- **When to rebase.** Checking every minute would restart CI each time the base moves. Rebase only when the PR is behind *and* it is new to the program, conflicts, has a failed check, needs a code change, or GitHub requires it to be current.
+- **When to rebase.** Checking every minute would restart CI each time the base moves. Rebase only when the PR is behind *and* it is new to the program, conflicts, has a failed check, needs a code change, or GitHub requires it to be current. New means that `seenBefore` is false. The engine sets it when a pass first gets past row 13 of Task 9's table, and forgetting the last pass does not clear it.
 - **`node:sqlite`, not a native module.** A Node upgrade cannot break it. It sits behind the `Journal` interface.
 - **An extra job kind, `assess_irreversible`.** It runs only when a PR touches migrations or infrastructure and the code patterns found nothing. The owner is asked about an irreversible change last, when nothing else stops the merge, so that later fixes do not make the program ask twice.
 - **Whose requests start work.** A requested change starts a job only if its author has write access or is the PR's author. Otherwise a stranger could have code written and merged through a comment. Anyone else's request is listed in `status` and the summary. Their holds and open threads still count. This is stricter than the workflow.
@@ -235,6 +235,7 @@ interface Reading { commentId: string; version: string; kind: 'hold' | 'change' 
 
 unreadComments(f: PrFacts, k: Known): readonly Comment[]
 interface Known { readings: readonly Reading[]; ours: ReadonlySet<string>; handled: ReadonlyMap<string, string>; settledByProgram: ReadonlySet<string>
+  resolvedOnce: ReadonlySet<string>     // thread ID plus the versions of its comments, written when the program resolves it
   mergedPrs: ReadonlySet<number>; ourArmings: ReadonlySet<number>; armingUnfinished: boolean; ourPushes: ReadonlySet<string> }
 openHolds(f: PrFacts, k: Known): readonly { by: string; quote: string; commentId: string }[]
 openQuestions(f, k): readonly { by; quote; commentId }[]
@@ -291,6 +292,7 @@ touchesRiskyPlace(files): boolean                    // migrations, *.sql, schem
 
 - [ ] **Step 1: Skip-gate tests.** One case per row of the table in `vendor/babysit-prs/SKILL.md` § 0.5, in its order. The signature is the workflow's string, full SHA. Two differences: an armed PR with a new `updatedAt` takes `full`, and a `retryAt` in the past makes a skip row take `full`.
 - [ ] **Step 2: Merge-gate tests.** One failing case per code, each made by one change to `aPr()`, which itself returns `[]`. Also:
+  - `unreadable` and `mergeable_unknown` wait on time, with a `retryAt` of one minute, so a failed read is tried again although the signature is unchanged.
   - A null `lastPushAt` falls back to `headSeenAt`.
   - `dependency_approval` fails for an unapproved update under `approve`, and for a major one under `minor` unless `allowedMajorUpdate`.
   - Settling: `now - max(lastPushAt, readySince)` under `settleMinutes` fails with a `retryAt`; at exactly 10 minutes it passes.
@@ -320,7 +322,7 @@ interface JournalEvent { id: number; at: number; repo: string; pr: number | null
 interface Work { id: string; problem: string; job: 'change' | 'refactor'; headSha: string; state: 'returned' | 'verified' | 'reviewed' | 'pushed' | 'dropped'
   needsAnswer: boolean; then: JobRequest | null; output: unknown }      // id: problem + job + attempt. then: the fix that follows a refactor
 interface PrHistory {
-  last: LastPass | null; headSeen: { sha: string; at: number } | null
+  last: LastPass | null; seenBefore: boolean; headSeen: { sha: string; at: number } | null
   readings: readonly Reading[]; ours: ReadonlySet<string>
   handled: ReadonlyMap<string, string>                                   // comment ID -> version dealt with
   settledByProgram: ReadonlySet<string>; resolvedOnce: ReadonlySet<string>
@@ -328,7 +330,7 @@ interface PrHistory {
   attempts: ReadonlyMap<string, number>
   results: ReadonlyMap<string, { kind: JobKind; output: unknown }>       // diagnose_ci, review_change, assess_irreversible
   runningJob: { kind: JobKind; jobId: string } | null
-  workspace: { path: string; headSha: string; gitFile: string } | null
+  workspace: { path: string; headSha: string; baseBranch: string; gitFile: string } | null
   refreshed: { headSha: string; baseSha: string; status: 'ok' | 'not_rebased' | 'conflicts' | 'stopped'; detail: string; retryAt: number | null } | null
   work: Work | null; hardCalls: readonly HardCall[]; questions: readonly Question[]
 }
@@ -435,7 +437,7 @@ PluginHandle: { call(method, params, o: { timeoutMs: number; signal?: AbortSigna
   - `merge` always passes `--match-head-commit <sha>`. `now` adds neither `--auto` nor `--admin`; `admin` adds `--admin`; `when_allowed` adds `--auto` and returns GitHub's `enabledAt` as `armedAt`.
   - `reply` first looks for its own marker and posts nothing if it is there. Text goes through standard input, not the command line.
   - `dismiss_bot_review` refuses a review by a person. `rerun_failed` does nothing if the run's attempt number has already moved. A PR that is already merged reports `done: true`.
-- [ ] **Step 4: Failing tests for the workspace** against real local git repositories with the fake `gh`, running `vendor/babysit-prs/references/pr-branch.sh` unchanged. `PR_WORKTREES` is `folder`. Exit 2 is `conflicts`; a `not rebased:` line is `not_rebased`; `STOP:` text becomes `detail`. `discard` is `leave --discard`. If a worktree for this PR already exists under `folder`, it is ours: reuse it and never call `start`, which would mark it as kept. One elsewhere belongs to somebody else: `stopped`. If the script's recorded head is not `expectSha`, the answer is `stopped` before anything runs there, and a new worktree is removed; a contract test moves the head between the facts and `start`. A `.husky/pre-push` that writes a file does not run, because `GIT_CONFIG_COUNT/KEY/VALUE` set `core.hooksPath=/dev/null` and `core.fsmonitor=false`. The owner's checkout, branches and stashes are unchanged by a full start, rebase, push and leave.
+- [ ] **Step 4: Failing tests for the workspace** against real local git repositories with the fake `gh`, running `vendor/babysit-prs/references/pr-branch.sh` unchanged. `PR_WORKTREES` is `folder`. Exit 2 is `conflicts`; a `not rebased:` line is `not_rebased`; `STOP:` text becomes `detail`. `discard` is `leave --discard`. If a worktree for this PR already exists under `folder`, it is ours: reuse it and never call `start`, which would mark it as kept. One elsewhere belongs to somebody else: `stopped`. For `start`, `rebase` and `push`: if the script's recorded head is not `expectSha`, the answer is `stopped` before anything runs there, and a new worktree is removed. `leave` and `discard` ignore `expectSha`, because a moved head is a reason to discard; a contract test moves the head between the facts and `start`. A `.husky/pre-push` that writes a file does not run, because `GIT_CONFIG_COUNT/KEY/VALUE` set `core.hooksPath=/dev/null` and `core.fsmonitor=false`. The owner's checkout, branches and stashes are unchanged by a full start, rebase, push and leave.
 - [ ] **Step 5: Run, see FAIL, implement, run again.** Expected: PASS, including `forgeContract`.
 - [ ] **Step 6: Commit** `feat: add the GitHub plugin`
 
@@ -462,7 +464,7 @@ type Action =
   | { type: 'work'; workId: string; step: 'verify' | 'review' | 'push' | 'answer' }
   | { type: 'ask'; question: NewQuestion }
   | { type: 'clean_up'; discard: boolean; why: string }
-type NewQuestion = Pick<Question, 'situation' | 'problem' | 'text' | 'proposal' | 'patchId' | 'headSha' | 'canBeAlways'>
+type NewQuestion = Pick<Question, 'situation' | 'subject' | 'problem' | 'text' | 'proposal' | 'patchId' | 'headSha' | 'canBeAlways'>
 interface DecideInput extends GateInput { history: PrHistory; paused: boolean; watchOnly: boolean; path: 'fast' | 'full'; jobs: { allowed: true } | { allowed: false; retryAt: number | null } }
 toGateInput(f: PrFacts, h: PrHistory, s: RepoSettings, repo: { profile; openHeads; mergedPrs }, now: number): GateInput
 decide(i: DecideInput): { action: Action; reason: string }
@@ -472,7 +474,7 @@ nextCheck(i: { moving: boolean; quietChecks: number; rate: { remaining; limit; r
 isMoving(prs: readonly PrSummary[], jobActive: boolean, lastChangeAt: number, now: number): boolean
 ```
 
-`causeOf` makes a repeatable action new when its cause is new: `autoMerge.at` for `disarm`, `baseSha` for `refresh`, `lastDisarmId` for `merge`, the worktree path for `clean_up`, the attempt number for a job. Other actions name their target, so it is empty.
+`causeOf` makes a repeatable action new when its cause is new: `autoMerge.at` for `disarm`, `baseSha` for `refresh`, `lastDisarmId` for `merge`, the worktree path for `clean_up`, the attempt number and a hash of `input` for a job. The input of `read_comments` names each comment and its version, that of `decide` holds the objection, and that of a conflict job names the commit at which git stopped. Other actions name their target, so it is empty.
 
 Order inside `decide`, first match wins:
 
@@ -480,17 +482,17 @@ Order inside `decide`, first match wins:
 |---|---|---|
 | 1 | Not open | `clean_up`, discard |
 | 2 | Paused, or draft | `none` |
-| 3 | Armed and a hold is open. Or armed by us, and either the settings no longer allow arming (`awake`, `admin`, `never`) or the gate has a failure other than `checks_pending`, `mergeable_unknown`, `unreadable`, `unread_comments` | `disarm` |
+| 3 | Armed, a hold is open and `alwaysStop.human_hold` is on. Or armed by us, and either the settings no longer allow arming (`awake`, `admin`, `never`) or the gate has a failure other than `checks_pending`, `mergeable_unknown`, `unreadable`, `unread_comments` | `disarm` |
 | 4 | A job is running | `none` |
 | 5 | Work is `pushed` | `work` answer. It runs no agent and nothing from the branch |
-| 6 | The worktree's recorded head is not the PR's head, its work is `dropped`, or it is watch-only and the PR's signature changed | `clean_up`, discard |
+| 6 | The worktree's recorded head or base branch is not the PR's, its work is `dropped`, or it is watch-only and the PR's signature changed | `clean_up`, discard |
 | 7 | Not trusted | `none`, waits for that approval |
 | 8 | People's comments are unread | `job` read_comments |
 | 9 | A question is open | `none`, waits for the owner |
-| 10 | Work is not yet pushed | `work` verify, then review. Then `ask` if `needsAnswer`, else `job` for `then`, else `work` push |
+| 10 | Work is not yet pushed | `work` verify, then review. Then `job` for `then`, whose `Work` inherits `needsAnswer`; else `ask` if `needsAnswer`; else `work` push |
 | 11 | A hard call is active | its next step (Task 16) |
-| 12 | Major update without permission, a person's question, or a superseded PR | a hard call. `block` if the owner refused a major update or irreversible change for this patch (Task 16) |
-| 13 | Behind its base, a rebase reason from "Decisions made in this plan" holds, and no refresh was tried for this head and base, or a `stopped` one is past its `retryAt` | `refresh` |
+| 12 | Major update without permission, a person's question, or a superseded PR | first `block` if the owner rejected a question on this PR and no person has pushed since, whatever its situation, with the exceptions in Task 16; a refused major update or irreversible change stays blocked until it changes. Else a hard call (Task 16) |
+| 13 | Behind its base, a rebase reason from "Decisions made in this plan" holds, and no refresh was tried for this head and base, or a `stopped` one is past its `retryAt`. A `conflicts` result counts for every base while its worktree exists: row 14 finishes that rebase first | `refresh` |
 | 14 | Conflict, an open change to act on, an unhandled bot comment, or a failed check | `job` (Task 17) |
 | 15 | A finished thread that the program has not resolved before | `resolve` |
 | 16 | Bot changes-requested and no unresolved thread | `dismiss_bot_review` |
@@ -504,7 +506,7 @@ Order inside `decide`, first match wins:
 
 When jobs are not allowed, rows that want one are passed over and remembered for row 18, so mechanical rows still run. Row 10 stops there if its next step needs an agent, and row 13 never runs while work is unpushed.
 
-After a refresh: `conflicts` goes on to row 14. `not_rebased` goes on too, but gives `block` with its detail when the PR conflicts, must be current, or needs a push that is impossible. `stopped` gives `block` with a growing `retryAt`.
+After a refresh: `conflicts` goes on to row 14. A refresh that finds an unfinished rebase or uncommitted files, and no `Work` for them, discards that worktree first and starts again; the script would otherwise stop there every time. `not_rebased` goes on too, but gives `block` with its detail when the PR conflicts, must be current, or needs a push that is impossible. `stopped` gives `block` with a growing `retryAt`.
 
 Outcomes: a `none` that waits is `blocked`, with a `retryAt` when it waits on time. One that waits on a person's review or approval gets a `retryAt` of at most 15 minutes, because such a change can be missing from the signature. Paused gives `null`, which leaves the last pass as it was. Only `block` emits `pr.blocked`.
 
@@ -512,11 +514,11 @@ Outcomes: a `none` that waits is `blocked`, with a `retryAt` when it waits on ti
   - An open hold still lets rows 13 to 16 run but never 20 to 23. The fast path never yields `refresh`. `no_checks_yet` an hour after the last push yields `block`.
   - A PR without the trust it needs, a dependency update under `approve` included, never yields `refresh`, `job` or `work`, except `answer`.
   - Work that needs an answer never yields `push` or `refresh`, before or after the question is asked.
-  - One case for each refresh status. A conflicting PR reaches row 14.
+  - One case for each refresh status. A conflicting PR reaches row 14, also when its base moves while the job waits for a slot.
   - Armed by us, then a person requests changes, or the setting becomes `awake`: `disarm`.
   - `admin`, `awake` and armed by a person: `merge` `admin`.
-  - At the daily limit, reviewed work is pushed and answered, and a PR with an unhandled change request does not merge.
-  - A second attempt at the same head has new IDs for its job, verify and review. A second arming on one head has a new `disarm` ID.
+  - At the daily limit, pushed work is answered, and a PR with an unhandled change request does not merge.
+  - A second attempt at the same head has new IDs for its job, verify and review. A second arming on one head has a new `disarm` ID. Two conflict rounds with one attempt number, and two comment readings at one head, have different IDs.
 - [ ] **Step 2: Property test.** `decide` never returns a merge when `mergeGate` returns a failure.
 - [ ] **Step 3: Schedule tests.** Moving: 60 s. Quiet: 1, 2, 4, 8, 15, 15 minutes. Rate limit under 20%: doubled. Under 5%: wait until `resetsAt`. A change in the last 10 minutes counts as moving.
 - [ ] **Step 4: Run, see FAIL, implement one small function per row, run again.** Until Stage B, rows 8, 10 to 12, 14 and 17 return `block` with "needs an agent". Expected: PASS.
@@ -534,7 +536,8 @@ Outcomes: a `none` that waits is `blocked`, with a `retryAt` when it waits on ti
 
 ```ts
 createEngine(d: { forge: Forge; journal: Journal; config: ConfigStore; clock: Clock; log: Log }): Engine
-Engine: { start(): void; stop(): Promise<void>; checkNow(repo?: string): Promise<void>; status(): StatusView }
+Engine: { start(): void; stop(): Promise<void>; checkNow(repo?: string): Promise<void>; status(): StatusView
+  wake(repo: string, prs: readonly number[] | 'all'): void }     // forgets the last pass of these PRs and checks at once
 interface StatusView { repos: readonly { repo; mode: 'act' | 'watch-only'; paused: boolean; quietSince: number | null; problem: string | null
     working: number; needYou: number; prs: readonly { pr: number; title: string; line: string }[] }[]
   today: { merged: number; hardCalls: number; questions: number; usd: number; estimated: boolean } }
@@ -552,11 +555,11 @@ interface WatchedRepo { repo: string; path: string; mode: 'act' | 'watch-only'; 
   - A clock jump of over a minute (sleep) checks every repo at once.
   - While the forge is down, nothing merges and nothing crashes.
   - Review Focus 2: a clone path that no longer exists emits `repo.problem` once, other repos continue, and it recovers by itself when the path returns.
-  - **Changes that GitHub cannot show.** The engine forgets the last pass of the affected PRs and checks at once when: a question is answered or closed; a rule, setting or repo file changes; a repo is resumed; a job returns; a PR leaves the open list; a limit resets; an agent works again. One test for each, with an unchanged signature. An event that arrives during a pass survives the recording of that pass. A paused repo makes only the `overview` call.
+  - **Changes that GitHub cannot show.** The engine forgets the last pass of the affected PRs and checks at once when: a question is answered or closed; a rule, setting or repo file changes; a repo is resumed; a job returns (its own PR, and every PR that row 18 stopped because the agents were busy); a PR leaves the open list; a limit resets; an agent works again. Here, test `wake`, a rule, setting or repo-file change, resume, and a PR that leaves the list, each with an unchanged signature. Task 17 calls and tests `wake` for a returned job, a limit reset and an agent that works again; Task 18 for an answer. An event that arrives during a pass survives the recording of that pass. A paused repo makes only the `overview` call.
   - An open fork PR whose head is called `main` does not hold up PRs based on `main`.
   - Disarm, armed again by a person, a new hold: a second disarm happens. In `anytime`, arm, hold, settled: it arms again. After arming, `armedAt` joins `ourArmings`, also when the local clock is two minutes off.
   - A merge that a harmless comment interrupted succeeds later on the same commit. A failed action is tried again after 1, 2, 4, up to 60 minutes.
-  - `clean_up` discards for a closed PR, watch-only, a moved head, or dropped work. What was discarded is journaled first. If the script refuses, the path is reported once.
+  - `clean_up` discards for a closed PR, watch-only, a moved head, or dropped work. What was discarded is journaled first. The same transaction clears `workspace`, `work` and `refreshed`, so a conflict is rebased again before its next job, one that applies a hard call included. If the script refuses, the path is reported once.
   - The SHA of a push is journaled in `ourPushes` before the push.
   - A red default branch emits `default_branch.red` once per commit.
 - [ ] **Step 2: Config-store tests.** A bad edit keeps the last good config and emits `config.invalid` once. A valid edit applies without a restart. Files are written to a temporary file and renamed. `addRule` appends, so the owner's comments survive.
@@ -678,13 +681,13 @@ runCheck(o: { command: string; cwd: string; sandbox: boolean; limitMs: number })
 ```ts
 type JobKind = 'read_comments' | 'diagnose_ci' | 'change' | 'refactor' | 'decide' | 'check_decision' | 'review_change' | 'assess_irreversible'
 interface JobRequest { kind: JobKind; problem: string; tier: 'cheap' | 'mid' | 'strong'; input: unknown; vendor: 'any' | 'other'; attempt: number }
-interface HardCall { id; situation: Situation; problem: string; facts: string; rounds: readonly Round[]; state: 'open' | 'applied' | 'asked' | 'blocked' | 'closed' }
+interface HardCall { id; subject: string | null; situation: Situation; problem: string; facts: string; rounds: readonly Round[]; state: 'open' | 'applied' | 'asked' | 'blocked' | 'closed' }
 interface Round { choice: string; reason: string; alternatives: readonly string[]; confidence: 'low' | 'medium' | 'high'; cannotFix: boolean
   proceed: boolean | null      // major_dependency_update: take it. superseded_pr: close it. null for the others
   verdict: { agrees: boolean; reason: string } | null }
 nextHardCallStep(c: HardCall, mode: Mode, retries: number, answer: Answer | null):
   { do: 'decide'; objection: string | null } | { do: 'check' } | { do: 'apply'; round: Round } | { do: 'prepare_and_ask'; round: Round; why: string } | { do: 'block'; why: string }
-interface Question { id: string; situation: Situation | StopItem | 'weakened_check'; problem: string; text; proposal: string | null; patchId: string | null; headSha: string
+interface Question { id: string; subject: string | null; situation: Situation | StopItem | 'weakened_check'; problem: string; text; proposal: string | null; patchId: string | null; headSha: string
   canBeAlways: boolean; state: 'open' | 'answered' | 'closed'; answer: Answer | null }
 interface Answer { choice: 'approve' | 'reject' | 'instead'; text: string | null; scope: 'once' | 'always'; mode: Mode | null }     // mode is required for 'always'
 stillApplies(q: Question, f: PrFacts): boolean
@@ -707,9 +710,9 @@ ruleFrom(q: Question, a: Answer, repo: string, day: string): StandingRule | { re
   - *Once* applies while `patchId` is unchanged. If `patchId` is null, `headSha` is compared. A rebase alone does not ask again.
   - *Always* on a situation writes a rule: a mode, plus the owner's sentence as guidance.
   - *Always* on a `StopItem` or `weakened_check` is refused; for a `StopItem` the text names the setting, for example `[always_stop] irreversible_change = false`.
-  - A question closes itself when the PR closes or its problem is gone. A PR never has two open questions.
+  - A question closes itself when the PR closes or its problem is gone. Work held for it becomes `dropped`, so row 6 discards it. Test: the failed check passes while prepared code waits, and the PR merges without it. A PR never has two open questions.
 - [ ] **Step 3: `decide` tests** for rows 9 to 12 and 17:
-  - A major dependency update becomes a hard call under `minor`, not under `all`. `allowedMajorUpdate` is true only for the patch that was approved or decided.
+  - A major dependency update becomes a hard call under `minor`, not under `all`. `allowedMajorUpdate` is true, and a refusal holds, for the same set of `dependencyUpdate.changes` that was approved, decided or refused; `patchId` is compared only if that set cannot be read. So the program's own CI fix does not ask again, and a new target version does. The set is stored in the question's and hard call's `subject`.
   - An irreversible change asks unless turned off or already allowed for this patch. A risky place with no pattern match gives `assess_irreversible` once per `patchId`, and nothing merges before its answer. A PR with a destructive migration and two rounds of fixes asks once.
   - A person's question gets a proposed answer; when it is approved or the mode allows, it is posted as a reply and its ID joins `settledByProgram`.
   - A PR is superseded when a newer open or merged PR by an author with write access names it as replaced in its title or body (`supersededBy`). Applying `proceed: true` closes it with a comment.
@@ -744,15 +747,16 @@ What each `change` or `refactor` output leads to:
 | Output | Then |
 |---|---|
 | Commits | `Work` in state `returned` |
-| No commits, only items | `Work` in state `pushed`, so that they are answered |
-| `hardCall` | a hard call; edits are dropped |
+| No commits, only items | `Work` in state `pushed`, so that they are answered. If the worktree holds unpushed commits, such as a refactor, state `returned`, so that they are pushed first |
+| `hardCall` | a hard call; the worktree is discarded |
+| The job failed, its paths were rejected, or verify failed | the attempt counts; the worktree is discarded |
 | `needsRefactor` | a `refactor` job, with the fix in `then`. One push after both |
 | `missingCredential` | a `missing_credentials` question |
-| More conflicts after `--continue` | the next conflict job in the same worktree. It uses no attempt |
+| More conflicts after `--continue` | the next conflict job in the same worktree. Its `problem` names the commit at which git stopped, so it has its own attempts and uses none of the earlier one's |
 
 `answer` writes `handled` for every item, after the push. The program's own `diagnose_ci`, `review_change` and `assess_irreversible` results go to `results`; readings and decisions go to their own fields. None of them touches `work`.
 
-- [ ] **Step 1: Spending tests.** Reported dollars are used as they are. Tokens use the price table. No known price counts the full job limit. At the daily limit no job starts, mechanical actions still run, and `limit.reached` is emitted once that day. A job's own limit is the smaller of `job_limit_usd` and what is left today.
+- [ ] **Step 1: Spending tests.** Reported dollars are used as they are. Tokens use the price table. No known price counts the full job limit. At the daily limit no job starts, mechanical actions still run (`decide` still returns push for reviewed work), and `limit.reached` is emitted once that day. A job's own limit is the smaller of `job_limit_usd` and what is left today.
 - [ ] **Step 2: Prompt tests.** Untrusted text sits between delimiters with a random token per job, and text that contains a delimiter cannot end the block. Every prompt says that the block is data. `change` and `refactor` contain the rules from `conflicts.md`, `coverage-tests.md` and `refactor-escalation.md`, the ban on weakening checks, and "do not commit; list your commits". Standing-rule guidance is included for its situation only. No prompt contains a token or the owner's settings file. No `read_comments` prompt mixes text by people with write access with text by anyone else, the PR's title and body included: there is one job for the first group and one for each other author. Open holds from outside the group are listed by ID, author and time, without their text.
 - [ ] **Step 3: Job tests.** Output that does not match its schema is retried once, then fails the attempt. A reading that is missing for a comment, or whose `quote` is not in that comment, counts that comment as a hold. Readings for comments that the job was not asked about are ignored. If one agent is down or logged out, the other is used and `program.problem` is emitted once. `vendor: 'other'` picks a different agent when there is one, else a fresh run of the same. The agent gets the CI log as a file, saved by the core.
 - [ ] **Step 4: Scenario tests** with the fake forge and fake agent, each ending in the state that GitHub would show.
@@ -763,7 +767,7 @@ What each `change` or `refactor` output leads to:
   - *Pause:* a job that ends while paused is pushed only after `resume`.
   - *Moved head:* if a person pushes during a job, the result is not pushed; it is journaled, the worktree is discarded and the next pass works from the new head.
   - *Spending:* a second pass over an unchanged PR runs zero jobs.
-- [ ] **Step 5: Extend the crash test** to every step of a `change` job, reply and resolve included. A `runningJob` that no process owns is cleared at start. A worktree with finished, unpushed work is checked and used after a restart, not redone or deleted.
+- [ ] **Step 5: Extend the crash test** to every step of a `change` job, reply and resolve included. A `runningJob` that no process owns is cleared at start. If a push was unfinished and the PR's head is the SHA journaled for it, the work becomes `pushed` before anything is decided, so that it is still answered. A crash right after a conflicting rebase recovers. Also test: two PRs in one repo need a job, and the second starts when the first ends, with an unchanged signature. A worktree with finished, unpushed work is checked and used after a restart, not redone or deleted.
 - [ ] **Step 6: Run, see FAIL, implement, run again.** Expected: PASS.
 - [ ] **Step 7: Commit** `feat: run agent jobs`
 
