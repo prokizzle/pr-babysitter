@@ -13,7 +13,7 @@ export const assessIrreversiblePrompt = (m: Material, fence: Fence): string => {
     ].join('\n'),
     fence.rule,
     fence.block('the change', text),
-    isCut ? 'A part of the change is missing above. Read those files in the current folder. If you cannot, say that it is irreversible.' : '',
+    isCut ? 'A part of the change is missing above, and you cannot read it. So say that it is irreversible.' : '',
     returns('irreversible: true or false.', 'reason: what would be lost, or why nothing is, in one sentence.'),
   )
 }

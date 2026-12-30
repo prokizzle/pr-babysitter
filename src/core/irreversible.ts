@@ -119,3 +119,18 @@ export const findIrreversible = (
 
 // Migrations, SQL, database schemas and infrastructure.
 export const touchesRiskyPlace = (files: readonly ChangedFile[]): boolean => files.some(isRisky)
+
+// More than this is cut out of the prompt of an agent, which could then only say that it does not know. It is a bit less
+// than what a prompt takes, because the text there has a line for each file and marks where secrets were.
+const LONGEST_FOR_AGENT = 250_000
+const LINE_FOR_FILE = 100
+
+const sizeOf = ({ path, patch }: ChangedFile): number => (patch ?? '').length + path.length + LINE_FOR_FILE
+
+// The same for a change that is too long to be judged. It names the largest file.
+export const tooLongToJudge = (files: readonly ChangedFile[]): ReturnType<typeof findIrreversible> => {
+  const risky = files.filter(isRisky).toSorted((a, b) => sizeOf(b) - sizeOf(a))
+  if (risky.reduce((sum, file) => sum + sizeOf(file), 0) <= LONGEST_FOR_AGENT) return []
+  const line = `the change of ${risky.length === 1 ? 'this file' : `the ${risky.length} files of this kind`} is too long for an agent to judge. Nothing in it was found that deletes data`
+  return risky.slice(0, 1).map(({ path }) => ({ path, line }))
+}

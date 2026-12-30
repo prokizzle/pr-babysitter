@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { PrFacts, RepoProfile } from './facts.js'
 import { majorSubject } from './hard-calls.js'
 import type { PrHistory } from './history.js'
-import { findIrreversible } from './irreversible.js'
+import { findIrreversible, tooLongToJudge } from './irreversible.js'
 import type { GateInput } from './merge-gate.js'
 import type { Known } from './people.js'
 import { answerTo, IRREVERSIBLE } from './questions.js'
@@ -55,7 +55,11 @@ const isMajorAllowed = (f: PrFacts, h: PrHistory): boolean => {
     c.rounds.at(-1)?.proceed === true)
 }
 
-export const irreversibleLines = ({ files }: PrFacts) => (files.ok ? findIrreversible(files.value) : [])
+export const irreversibleLines = ({ files }: PrFacts): ReturnType<typeof findIrreversible> => {
+  if (!files.ok) return []
+  const found = findIrreversible(files.value)
+  return found.length > 0 ? found : tooLongToJudge(files.value)
+}
 
 export const toGateInput = (
   f: PrFacts,

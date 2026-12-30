@@ -1,6 +1,7 @@
 // Row 17: a change that cannot be undone. The owner is asked, whatever the mode.
 import { describe, expect, test } from 'vitest'
 import type { PrHistory, Question } from '../../src/core/history.js'
+import { tooLongToJudge } from '../../src/core/irreversible.js'
 import { CHANGES } from '../../src/core/problem.js'
 import { actionOn, look, on } from '../fakes/decide.js'
 import { aComment, aReading, OLD_HEAD, read, someSettings } from '../fakes/facts.js'
@@ -13,6 +14,23 @@ describe('a change that cannot be undone', () => {
     expect(on({ facts: DROP, rest: NO_JOBS }).action).toMatchObject({ type: 'ask', question: { situation: 'irreversible_change', canBeAlways: false, text: expect.stringContaining('DROP TABLE users') } }))
   test('or what the agent found', () =>
     expect(actionOn({ facts: CREATE, history: assessed(true, 'It fills the only backup') })).toMatchObject({ question: { text: expect.stringContaining('only backup') } }))
+  test('that is too long for an agent is asked about without paying one, for this patch only', () => {
+    const filesOf = (sizes: readonly number[]) => sizes.map((size, i) => ({ path: `migrations/${i}.sql`, status: 'added' as const, patch: '+SELECT 1;\n'.repeat(size / 11) }))
+    const long = (...sizes: readonly number[]) => ({ files: read(filesOf(sizes)) })
+    const tooLong = { type: 'ask', question: { situation: 'irreversible_change', text: expect.stringMatching(/In migrations\/1\.sql: .*too long for an agent/) } }
+    expect(on({ facts: long(100_000, 200_000), rest: NO_JOBS }).action).toMatchObject(tooLong)
+    expect(on({ facts: long(...Array.from({ length: 3000 }, () => 22)) }).action).toMatchObject({ type: 'ask' })
+    expect(on({ facts: long(100_000, 100_000) }).action).toMatchObject({ type: 'job', job: { kind: 'assess_irreversible' } })
+    expect(on({ facts: long(300_300) }).action).toMatchObject({ question: { text: expect.stringContaining('the change of this file is too long') } })
+    expect(play({ facts: long(100_000, 200_000) }, {}, APPROVE).actions).toEqual(['ask', 'merge'])
+    const app = { path: 'src/data.ts', status: 'added' as const, patch: 'x'.repeat(500_000) }
+    expect(on({ facts: { files: read([app, ...filesOf([110])]) } }).action).toMatchObject({ type: 'job' })
+  })
+  test('that nobody can see is not called too long: it is asked about for another reason', () => {
+    const unseen = { path: 'migrations/1.sql', status: 'added', patch: null } as const
+    expect(tooLongToJudge([unseen])).toEqual([])
+    expect(on({ facts: { files: read([unseen]) } }).action).toMatchObject({ question: { text: expect.stringContaining('the diff is not available') } })
+  })
   test('is not asked about while a job was passed over', () => {
     const facts = { ...DROP, comments: read([aComment()]) }
     expect(on({ facts, history: { readings: [aReading({ kind: 'change' })] }, rest: NO_JOBS })).toMatchObject({ row: 18, action: { type: 'none' } })
