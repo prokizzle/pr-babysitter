@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { Action } from '../core/actions.js'
 import type { PrHistory } from '../core/history.js'
 import type { WorkspaceRequest, WorkspaceResult } from '../core/ports.js'
+import { unlockFolder } from '../sandbox/unlock-folder.js'
 import { blocked, type Attempt, type Next } from './attempts.js'
 import { asked, reasonOf, type RepoContext } from './context.js'
 import type { Look } from './look.js'
@@ -22,17 +23,20 @@ interface Rebased {
 
 // The script runs git in the worktree, so a worktree that was tampered with is deleted first. Its record is left, and
 // the script can still clean that up.
-const checkTree = ({ journal, clone: { repo }, log }: RepoContext, { facts: { number: pr } }: Look, op: WorkspaceRequest['op']): void => {
+const checkTree = async (ctx: RepoContext, { facts: { number: pr } }: Look, op: WorkspaceRequest['op']): Promise<void> => {
+  const { journal, clone: { repo }, log } = ctx
   const tree = journal.history(repo, pr).workspace
-  const wrong = tree === null ? null : removeIfTampered(tree.path, tree.gitFile)
-  if (wrong === null) return
+  if (tree === null) return
+  const isToGo = op === 'leave' || op === 'discard'
+  const wrong = await removeIfTampered(tree.path, tree.gitFile)
+  if (wrong === null) return isToGo ? unlockFolder(tree.path) : undefined
   const what = `the worktree was deleted, because it was tampered with: ${wrong}`
   log(logSafe(`${repo}#${pr}: ${what}`))
-  if (op !== 'leave' && op !== 'discard') throw new Error(what)
+  if (!isToGo) throw new Error(what)
 }
 
-const workspace = (ctx: RepoContext, look: Look, op: WorkspaceRequest['op'], expectSha = look.facts.headSha) => {
-  checkTree(ctx, look, op)
+const workspace = async (ctx: RepoContext, look: Look, op: WorkspaceRequest['op'], expectSha = look.facts.headSha) => {
+  await checkTree(ctx, look, op)
   return asked(ctx.forge.workspace({ ...ctx.clone, pr: look.facts.number, folder: ctx.folder, op, expectSha }))
 }
 

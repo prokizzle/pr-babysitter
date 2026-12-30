@@ -1,5 +1,5 @@
 // The refresh of a PR's branch, and the worktrees that it leaves behind.
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { aWork } from '../fakes/decide.js'
@@ -164,6 +164,20 @@ describe('the worktree', () => {
     expect(events(w, 'clean_up.done')).toHaveLength(1)
     expect(history(w)).toMatchObject({ workspace: null, work: null })
     expect(history(w).refreshed?.status).not.toBe('conflicts')
+  })
+  test('with a folder that nobody may write to is removed like any other', async () => {
+    const { w } = await conflicting()
+    const path = history(w).workspace?.path ?? ''
+    const locked = join(path, 'locked')
+    mkdirSync(join(locked, 'deep'), { recursive: true })
+    chmodSync(locked, 0o500)
+    try {
+      w.fake.change(APP, 7, { state: 'closed' })
+      await w.time.pass(MINUTE)
+      expect(existsSync(path)).toBe(false)
+    } finally {
+      if (existsSync(locked)) chmodSync(locked, 0o700)
+    }
   })
   test('that cannot be removed is reported once with its path', async () => {
     const { w } = await conflicting()

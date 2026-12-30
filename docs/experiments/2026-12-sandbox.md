@@ -182,6 +182,52 @@ same profile without a model, so `doctor` can check it for free.
   the skills. No flag was found that removes `AGENTS.md`. The model's own list of its tools showed no connectors, with or without the
   `--disable` flags, so those are a precaution.
 
+## A process that outlives its job
+
+A command can start a process that leaves its process group with `setsid`. It is not ended with the job, and could change
+the worktree after it was checked, or point git to settings that name a program, which would then run outside the sandbox.
+
+**Chosen: end every process that still runs in the job's sandbox, and prove that none is left** (`src/sandbox/end-job.ts`).
+A process can leave its group, but not its sandbox: macOS refuses a second one inside it, and refuses to start `ps`, `sudo`,
+`at` and `crontab`, which run as another user.
+
+- **How a job's processes are known.** Each job has two folders with a name of its own, `open` and `closed`, and `closed` is
+  in the paths that its sandbox may not read. `sandbox_check`, a function of macOS, answers for any process whether it may
+  read a path. Only a process of this job may read `open` but not `closed`. Neither a program without a sandbox nor an app
+  that may read none of it, or a job with another mark, was touched.
+- **Why nothing depends on being faster.** All processes are listed in one step, and a child is listed before its parent can
+  end. A pass over the list counts only if no process of the job was found, and none was gone when it was looked at. Passes
+  are repeated until one counts. If none does within 20 s, the check fails and the worktree must not be used.
+- **How it is known to work.** Each time, the program starts a process of its own with the same mark. If that one is not found
+  and ended, the result is an error.
+- **A trap.** For a folder that does not exist, `sandbox_check` says "denied". If `closed` were missing, each program of the
+  owner would look like one of the job. So the script checks before every signal that it can read both folders itself.
+
+| Case | Outlived the job | Ended | Left |
+| --- | --- | --- | --- |
+| Our profile (`check_command`) | yes | yes | none |
+| Codex, permission profile (`codex sandbox -P`, no model) | yes | yes | none |
+| Claude's sandbox (`claude -p`, `haiku`) | yes | yes | none |
+| 300 processes, each in a session of its own, our profile | yes | yes, in 0.1 s | none |
+| A process that forks and ends without a pause, our profile | yes | yes, in 0.1 s | none |
+
+For Tasks 14 and 15: make the mark with `markJob`, put `closed` in `denyRead`, end the agent itself with its whole process
+group, and then call `endJob`. The order matters, because only a process that is already in the sandbox can be found.
+After a restart, `markJob` with the same folder gives the same mark, so a job that a crash left can still be ended.
+
+**Where it does not work: a job without a sandbox** (`sandbox = false`). Nothing tells its processes from others, and a
+profile that only holds the mark would stop the tools that need a sandbox of their own, which is why the owner turned it off.
+Only its process group is ended. Such a job can start programs outside a sandbox anyway.
+
+**Not chosen: moving the worktree** to a path that the profile does not allow. By the rules of the system, a file that a process already has open can
+still be written after the move, so what is committed could differ from what was checked. git also keeps the path of a worktree
+in the clone, and `pr-branch.sh` reads it there. This way was not tried.
+
+```
+node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/leftover.ts our-profile codex-sandbox   # free
+node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/leftover.ts claude                      # uses the agent
+```
+
 ## Option: the whole agent inside our profile
 
 Measured, not built. The agent's own sandbox has to be off, because macOS refuses a sandbox inside a sandbox
@@ -225,8 +271,8 @@ owner.
 ## Run it again
 
 ```
-node experiments/sandbox/run.ts no-sandbox our-profile codex-sandbox-proxy   # free
-CODEX_MODEL=gpt-6-luna node experiments/sandbox/run.ts claude claude-control codex-proxy codex-control    # uses the agents
+node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/run.ts no-sandbox our-profile codex-sandbox-proxy   # free
+CODEX_MODEL=gpt-6-luna node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/run.ts claude claude-control codex-proxy codex-control    # uses the agents
 ```
 
 Columns: `claude-plan-flags`, `claude`, `codex-plan-flags`, `codex-proxy`, `our-profile`. Repeat a Codex case that says

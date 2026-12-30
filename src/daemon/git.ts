@@ -1,6 +1,6 @@
 // Runs git in a PR's worktree. The files there are the work of others, so git must run nothing of theirs: no hook and
 // no file watcher.
-import { execFile, execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 
 const SAFE_CONFIG = [
   ['core.hooksPath', '/dev/null'],
@@ -50,14 +50,4 @@ export const git = async (cwd: string, args: readonly string[], input = ''): Pro
   const { code, stdout, stderr } = await tryGit(cwd, args, input)
   if (code !== 0) throw new Error(`git ${args[0]} failed with code ${code}: ${stderr.trim() || stdout.trim()}`)
   return stdout
-}
-
-// For a caller that cannot wait. `accepts`: the exit codes that are no error.
-export const gitNow = (cwd: string, args: readonly string[], input = '', accepts: readonly number[] = [0]): string => {
-  try {
-    return execFileSync('git', args, { ...options(cwd), input, stdio: ['pipe', 'pipe', 'pipe'] })
-  } catch (error) {
-    if (error instanceof Error && 'status' in error && 'stdout' in error && accepts.includes(Number(error.status ?? NaN))) return String(error.stdout)
-    throw error
-  }
 }

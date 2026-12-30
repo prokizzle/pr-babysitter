@@ -21,6 +21,7 @@ const IN_HOME = [
   '.zshrc',
   '.zlogin',
   '.bash_profile',
+  '.bash_login',
   '.bashrc',
   '.profile',
   '.config/fish',

@@ -7,9 +7,18 @@ interface Sleep {
   readonly wake: () => void
 }
 
+// Work of the disk or of a program that was started. A plugin's process goes on and on, so it does not count.
+const isWorking = (programs: number): boolean => {
+  const working = process.getActiveResourcesInfo()
+  return working.some((r) => r.startsWith('FSReq')) || working.filter((r) => r === 'ProcessWrap').length > programs
+}
+const MOST_WORK_MS = 10_000
+
 // Everything that can go on without time has gone on after this.
 export const settle = async (): Promise<void> => {
-  for (let i = 0; i < 5; i += 1) await setImmediate()
+  const end = performance.now() + MOST_WORK_MS
+  const programs = process.getActiveResourcesInfo().filter((r) => r === 'ProcessWrap').length
+  for (let quiet = 0; quiet < 5; quiet = isWorking(programs) && performance.now() < end ? 0 : quiet + 1) await setImmediate()
 }
 
 export const testClock = (start: number) => {

@@ -3,10 +3,11 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, wr
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { commitWork } from '../../src/daemon/commit.js'
+import { WorktreeTampered } from '../../src/daemon/worktree-guard.js'
 import { aWorktree, OWNER } from '../fakes/worktree.js'
 
 type Tree = ReturnType<typeof aWorktree>
-const one = (w: Tree, message: string, ...paths: readonly string[]) => commitWork(w.tree, [{ message, paths }])
+const one = (w: Tree, message: string, ...paths: readonly string[]) => commitWork(w.tree, w.gitFile, [{ message, paths }])
 const log = (w: Tree, format: string) => w.git('log', `--format=${format}`, `${w.start}..HEAD`).split('\n').filter((l) => l !== '')
 
 describe('commits', () => {
@@ -15,7 +16,7 @@ describe('commits', () => {
     w.write('src/a.ts', 'changed\n')
     w.write('new file "x".ts', 'new\n')
     rmSync(join(w.tree, 'app.txt'))
-    const done = await commitWork(w.tree, [
+    const done = await commitWork(w.tree, w.gitFile, [
       { message: 'refactor(app): move it\n\n# why\nIt was in the way.', paths: ['src/a.ts', 'app.txt'] },
       { message: 'fix: add it', paths: ['new file "x".ts'] },
     ])
@@ -27,8 +28,20 @@ describe('commits', () => {
     expect(w.git('show', '--name-status', '--format=', shas[0] ?? '')).toBe('D\tapp.txt\nM\tsrc/a.ts')
     expect(w.git('status', '--porcelain')).toBe('')
   })
-  test('of nothing are none', async () =>
-    expect(await commitWork(aWorktree().tree, [])).toEqual({ status: 'done', shas: [] }))
+  test('of nothing are none', async () => {
+    const w = aWorktree()
+    expect(await commitWork(w.tree, w.gitFile, [])).toEqual({ status: 'done', shas: [] })
+  })
+  test('are not made in a worktree that was tampered with, and git does not even look', async () => {
+    const w = aWorktree()
+    w.write('src/a.ts', 'b\n')
+    w.plant('build/lib')
+    await expect(one(w, 'fix: b', 'src/a.ts', 'build/lib/x')).rejects.toThrow(WorktreeTampered)
+    w.plant('planted')
+    w.write('.git', `gitdir: ${join(w.tree, 'planted/.git')}\n`)
+    await expect(one(w, 'fix: b', 'src/a.ts')).rejects.toThrow(WorktreeTampered)
+    expect(existsSync(w.mark)).toBe(false)
+  })
   test('run no hook, neither of the clone nor of the PR', async () => {
     const w = aWorktree()
     mkdirSync(join(w.clone, '.git/hooks'))
@@ -57,14 +70,14 @@ describe('commits', () => {
     w.write('*.ts', 'star\n')
     w.write('b.ts', 'b\n')
     await expect(one(w, 'fix: star', '*.ts')).rejects.toThrow('b.ts')
-    await commitWork(w.tree, [{ message: 'fix: star', paths: ['*.ts'] }, { message: 'fix: b', paths: ['b.ts'] }])
+    await commitWork(w.tree, w.gitFile, [{ message: 'fix: star', paths: ['*.ts'] }, { message: 'fix: b', paths: ['b.ts'] }])
     expect(w.git('show', '--name-only', '--format=', 'HEAD^')).toBe('*.ts')
   })
 })
 
 describe('work is rejected as a whole, with the list,', () => {
-  const rejected = async (w: Tree, commits: Parameters<typeof commitWork>[1], ...problems: readonly string[]) => {
-    const error = await commitWork(w.tree, commits).then(() => null, (e: unknown) => e)
+  const rejected = async (w: Tree, commits: Parameters<typeof commitWork>[2], ...problems: readonly string[]) => {
+    const error = await commitWork(w.tree, w.gitFile, commits).then(() => null, (e: unknown) => e)
     expect(error).toMatchObject({ name: 'WorkRejected', problems: problems.map((p) => expect.stringContaining(p)) })
     expect(w.git('rev-parse', 'HEAD')).toBe(w.start)
   }

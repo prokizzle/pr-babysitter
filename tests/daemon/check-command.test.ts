@@ -1,9 +1,9 @@
 // The repo's check command runs PR code. Every login here is a decoy in a temporary home.
-import { existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
-import { runCheck } from '../../src/daemon/check-command.js'
+import { runCheck, type CheckOptions } from '../../src/daemon/check-command.js'
 import { isAlive } from '../fakes/plugin-host.js'
 import { aTemporaryHome } from '../fakes/worktree.js'
 
@@ -20,8 +20,8 @@ const world = () => {
   }
   return {
     root, home, cwd, decoy,
-    check: (command: string, over: { readonly sandbox?: boolean; readonly limitMs?: number } = {}) =>
-      runCheck({ command, cwd, sandbox: true, limitMs: LIMIT, ...over }),
+    check: (command: string, over: Partial<CheckOptions> = {}) =>
+      runCheck({ command, cwd, sandbox: true, extraWritable: [], limitMs: LIMIT, ...over }),
   }
 }
 
@@ -35,7 +35,7 @@ describe('the result', () => {
     expect(await world().check(command)).toEqual({ passed: false, tail: 'no' }))
   test('of a folder that is gone is an error', async () => {
     const w = world()
-    await expect(runCheck({ command: 'true', cwd: join(w.root, 'gone'), sandbox: true, limitMs: LIMIT })).rejects.toThrow('gone')
+    await expect(runCheck({ command: 'true', cwd: join(w.root, 'gone'), sandbox: true, extraWritable: [], limitMs: LIMIT })).rejects.toThrow('gone')
   })
   test('has only the last lines, and no secret', async () => {
     const w = world()
@@ -108,5 +108,20 @@ describe('the sandbox', () => {
     expect(await w.check(`touch '${w.root}/made'`)).toMatchObject({ passed: false })
     expect(await w.check('touch "$ZDOTDIR/.zshenv"')).toMatchObject({ passed: false })
     expect(readdirSync(w.root).toSorted()).toEqual(['home', 'tree'])
+  })
+  test('the folders for package caches can be written, but no login inside one', async () => {
+    const w = world()
+    const cache = join(w.home, 'cache')
+    const login = w.decoy('.config/gh/hosts.yml')
+    const extraWritable = [cache, join(w.home, '.config')]
+    expect(await w.check(`mkdir '${cache}'`)).toMatchObject({ passed: false })
+    expect(await w.check(`mkdir '${cache}' && touch '${cache}/made' '${w.home}/.config/made'`, { extraWritable })).toEqual({ passed: true, tail: '' })
+    for (const command of [`cat '${login}'`, `echo x > '${login}'`, `mv '${w.home}/.config/gh' '${cache}/gh'`, `ln '${login}' '${cache}/login'`]) {
+      const { passed, tail } = await w.check(command, { extraWritable })
+      expect({ command, passed }).toEqual({ command, passed: false })
+      expect(tail).not.toContain(DECOY)
+    }
+    expect(readFileSync(login, 'utf8')).toBe(DECOY)
+    expect(await w.check(`touch '${w.home}/made'`, { extraWritable })).toMatchObject({ passed: false })
   })
 })

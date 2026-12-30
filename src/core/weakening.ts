@@ -3,6 +3,8 @@
 import { isTestOrCiFile, roleOf, type FileRole } from './check-files.js'
 import { hunksOf, type Hunk, type Line } from './patch.js'
 import { addedEntries, type ListRule } from './config-lists.js'
+import { openersOf } from './openers.js'
+import { easierThresholds } from './thresholds.js'
 
 export { isTestOrCiFile } from './check-files.js'
 
@@ -124,57 +126,26 @@ const fewerCases = (hunks: readonly Hunk[], role: FileRole): readonly Found[] =>
   return [{ line: (removed ?? hunks.flatMap((h) => h.added).join(' ')).trim(), kind: 'fewer test cases' }]
 }
 
-const NAMES_LIMIT = /thresh|coverage|\bcov\b|fail[-_]?under|minimum/i
-// In the config of a test tool, or of many tools, these alone name a threshold: a hunk need not show what is above them.
-const COVERAGE_KEY = /["']?\b(?:statements|branches|functions|lines)\b["']?\s*:/
-const TARGET_KEY = /\btarget\s*:/
-// Not a part of a version or a name.
-const NUMBER = /(?<![\w.^~-])\d+(?:\.\d+)?(?!\w|\.\d)/g
-const LONGEST_NAME = 100
-
-const numbersIn = (line: string) =>
-  [...line.matchAll(NUMBER)].map(({ index, 0: n }) => {
-    const before = line.slice(Math.max(0, index - LONGEST_NAME), index).toLowerCase()
-    // The last word before it.
-    const name = before.replace(/["'\]\s:=(>]*$/, '').split(/[^\w-]/).at(-1)
-    return { name, n: Number(n), line: line.trim() }
-  })
-
-const loweredThresholds = (hunks: readonly Hunk[], role: FileRole): readonly Found[] => {
-  const isConfig = role.testConfig || role.manifest
-  const limits = (lines: readonly string[]) =>
-    lines
-      .filter((l) => NAMES_LIMIT.test(l) || (isConfig && COVERAGE_KEY.test(l)) || (role.coverageTargets && TARGET_KEY.test(l)))
-      .flatMap(numbersIn)
-  const now = Map.groupBy(limits(hunks.flatMap((h) => h.added)), (l) => l.name)
-  const old = Map.groupBy(limits(hunks.flatMap((h) => h.removed)), (l) => l.name)
-  const found = [...old].flatMap(([name, all]) =>
-    all.flatMap((was, i): readonly Found[] => {
-      const is = now.get(name)?.[i]
-      if (is !== undefined) return is.n < was.n ? [{ line: is.line, kind: 'lowered threshold' }] : []
-      return isConfig || role.ci ? [{ line: was.line, kind: 'removed threshold' }] : []
-    }))
-  return found.filter((f, i) => found.findIndex((g) => g.line === f.line && g.kind === f.kind) === i)
-}
-
 // A job, or something that starts the workflow. In GitLab's file the jobs are not indented, and can have a name such
 // as `test:unit`.
 const JOB = /^(?: {2}|\t)?["']?\w(?:[\w./ -]|:(?=\S))*["']?:\s*(?:#.*)?$/
-const RUNNER = /^\s*runs-on\s*:/
-const indentOf = (line: string): number => line.search(/\S/)
+// What only a job has: a runner, or another workflow that it calls. An action that a step uses is never such a file.
+const OF_A_JOB = /^\s*(?:runs-on\s*:|uses\s*:\s*["']?[^\s"']+\.ya?ml(?:["'@\s]|$))/
 
-// The jobs that a side of the hunk names in its changed lines. With another indent, a job is what a runner belongs to,
-// and it is enough that one of the two lines changed.
-const jobsIn = (lines: readonly Line[]): readonly Keyed[] => {
+// The jobs that a side of the hunk names in its changed lines. With another indent, a job is what a runner or a called
+// workflow belongs to, and it is enough that one of the two lines changed.
+const jobsIn = (all: readonly Line[]): readonly Keyed[] => {
+  const lines = all.filter((l) => !isComment(l.text))
+  const openers = openersOf(lines)
   const named = lines.flatMap((line, at) => {
     const { text, isChanged } = line
     if (isChanged && JOB.test(text)) return [text]
-    if (!RUNNER.test(text)) return []
-    const job = lines.slice(0, at).findLast((l) => l.text.trim() !== '' && indentOf(l.text) < indentOf(text)) ?? line
+    if (!OF_A_JOB.test(text)) return []
+    const job = openers[at] ?? line
     return isChanged || job.isChanged ? [job.text] : []
   })
   const jobs = named.map((text) => ({ key: text.replace(/:\s.*$|:$/, '').replace(/["']/g, '').trim(), line: text.trim() }))
-  return jobs.filter((job, i) => jobs.findIndex((j) => j.key === job.key) === i)
+  return [...Map.groupBy(jobs, (j) => j.key).values()].flatMap((same) => same.slice(0, 1))
 }
 
 const removedJobs = (hunks: readonly Hunk[], role: FileRole): readonly Found[] =>
@@ -211,6 +182,6 @@ export const findWeakening = (diff: readonly Diff[]): readonly Weakening[] =>
     const hunks = hunksOf(patch)
     const lists = LIST_RULES.filter((r) => r.in(role)).flatMap((r) => addedEntries(hunks, r).map((line) => ({ line, kind: r.kind })))
     return [
-      ...fewerCases(hunks, role), ...byLine(hunks, role), ...loweredThresholds(hunks, role), ...removedJobs(hunks, role), ...lists,
+      ...fewerCases(hunks, role), ...byLine(hunks, role), ...easierThresholds(hunks, role), ...removedJobs(hunks, role), ...lists,
     ].map((f) => ({ path, ...f }))
   })

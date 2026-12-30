@@ -115,7 +115,8 @@ describe('thresholds', () => {
   })
   test('a target is a threshold for codecov only', () =>
     expect(kinds('vite.config.ts', '-  target: 2022,', '+  target: 2020,')).toEqual([]))
-  test('a raised one is not found', () => {
+  test('a raised or new one is not found', () => {
+    expect(kinds('vitest.config.ts', '+  thresholds: { lines: 90 }')).toEqual([])
     expect(kinds('vitest.config.ts', '-  thresholds: { lines: 90 }', '+  thresholds: { lines: 95 }')).toEqual([])
     expect(kinds('jest.config.js', '-      lines: 90,', '+      lines: 100,')).toEqual([])
   })
@@ -127,6 +128,43 @@ describe('thresholds', () => {
     expect(kinds('package.json', '-    "@vitest/coverage-v8": "5.1.2",', '+    "@vitest/coverage-v8": "^4.0.1",')).toEqual([])
     expect(kinds('src/a.ts', '-  lines: 9,', '+  lines: 8,')).toEqual([])
     expect(kinds('src/a.ts', '-const coverageColumns = 4', '+const x = 1')).toEqual([])
+  })
+  test.each<[string, string, string]>([
+    ['package.json', '"coverage": "7.9",', '"coverage": "7.10",'],
+    ['package.json', '"c8-coverage": ">=8 <10",', '"c8-coverage": ">=8 <9",'],
+    ['package.json', '"test": "npx coverage@8 run"', '"test": "npx coverage@7 run"'],
+    ['pyproject.toml', '"coverage[toml]>=7.9,<8",', '"coverage[toml]>=7.10,<8",'],
+    ['pyproject.toml', '"pytest-cov == 5.0",', '"pytest-cov == 4.1",'],
+    ['pyproject.toml', 'coverage = { extras = ["toml"], version = "7.9" }', 'coverage = { extras = ["toml"], version = "7.10" }'],
+    ['setup.cfg', '    coverage>=7.9', '    coverage>=7.10'],
+    ['build.gradle', 'id "org.x.coverage" version "2.1"', 'id "org.x.coverage" version "2.0"'],
+    ['build.gradle.kts', 'classpath("org.x:coverage-tool:2.1")', 'classpath("org.x:coverage-tool:2.0")'],
+  ])('a new version of a coverage package in %s is no threshold: %s', (path, before, now) => {
+    expect(kinds(path, `-${before}`, `+${now}`)).toEqual([])
+    expect(kinds(path, `-${now}`, `+${before}`)).toEqual([])
+    expect(kinds(path, `-${before}`)).toEqual([])
+  })
+  test.each<[string, string, string]>([
+    ['package.json', '"test": "c8 --check-coverage --lines 90"', '"test": "c8 --check-coverage --lines 80"'],
+    ['package.json', '"lines": "90",', '"lines": "80",'],
+    ['package.json', '"minimum-coverage": "90"', '"minimum-coverage": "80"'],
+    ['pyproject.toml', 'fail_under = 90', 'fail_under = 80'],
+    ['pyproject.toml', 'addopts = "--cov-fail-under=90"', 'addopts = "--cov-fail-under=80"'],
+    ['Makefile', '  test $(coverage) -ge 90', '  test $(coverage) -ge 80'],
+    [CI, "          min_coverage: '90'", "          min_coverage: '80'"],
+    [CI, "          coverage: '90'", "          coverage: '80'"],
+  ])('a threshold in %s is still one: %s', (path, before, now) =>
+    expect(kinds(path, `-${before}`, `+${now}`)).toEqual(['lowered threshold']))
+  test('for codecov, the threshold is the drop that is allowed', () => {
+    const above = ['     project:', '       default:']
+    const found = (line: string) => [{ path: 'codecov.yml', line, kind: 'raised allowed drop' }]
+    expect(find('codecov.yml', hunk(...above, '-  threshold: 1%', '+  threshold: 5%'))).toEqual(found('threshold: 5%'))
+    expect(find('codecov.yml', hunk(...above, '-  threshold: 0.5', '+  threshold: 0.75'))).toEqual(found('threshold: 0.75'))
+    // Without one, no drop is allowed.
+    expect(find('codecov.yml', hunk(...above, '+  threshold: 5%'))).toEqual(found('threshold: 5%'))
+    expect(kinds('codecov.yml', ...above, '-  threshold: 5%', '+  threshold: 1%')).toEqual([])
+    expect(kinds('codecov.yml', ...above, '-  threshold: 5%')).toEqual([])
+    expect(kinds('codecov.yml', ...above, '-  { target: 80%, threshold: 1% }', '+  { target: 70%, threshold: 2% }')).toEqual(['lowered threshold', 'raised allowed drop'])
   })
 })
 
@@ -156,6 +194,20 @@ describe('coverage and lint', () => {
     ['a published file', 'package.json', ['   "files": [', '+    "dist"']],
     ['ordinary code', 'src/a.ts', ["+  exclude: ['a'],"]],
   ])('%s is not found', (_, path, lines) => expect(kinds(path, ...lines)).toEqual([]))
+
+  test.each<[string, string, readonly string[]]>([
+    ['in lists of its own lines', 'vitest.config.ts', ['   include: [', "-    'src/a.ts',", '   ],', '   exclude: [', "+    'src/a.ts',", '   ],']],
+    ['in lists on one line', 'vitest.config.ts', ["-  include: ['src/a.ts', 'src/b.ts'],", "-  exclude: ['x'],", "+  include: ['src/b.ts'],", "+  exclude: ['x', 'src/a.ts'],"]],
+    ['because its list gets another name', 'vitest.config.ts', ['-  include: [', '+  exclude: [', "     'src/a.ts',", '   ],']],
+    ['in YAML', 'codecov.yml', [' include:', '-  - src/a', ' ignore:', '+  - src/a']],
+    ['in a manifest', 'pyproject.toml', [' [tool.coverage.run]', '-include = ["src/a.py"]', '+omit = ["src/a.py"]']],
+  ])('an entry that moves from include to exclude is found: %s', (_, path, lines) =>
+    expect(kinds(path, ...lines)).toEqual(['coverage exclusion']))
+  test('an entry that moves from exclude to include, or within a list, is not found', () => {
+    expect(kinds('vitest.config.ts', '   exclude: [', "-    'a',", '   ],', '   include: [', "+    'a',", '   ],')).toEqual([])
+    expect(kinds('vitest.config.ts', '   exclude: [', "-    'a',", ' ', "     'b',", ' ', "+    'a',", '   ],')).toEqual([])
+    expect(kinds('vitest.config.ts', '-  exclude: [', "+  'exclude': [", "     'a',", '   ],')).toEqual([])
+  })
 
   test.each([
     '// eslint-disable-next-line no-x', '/* eslint-disable */', '// swiftlint:disable:next force_cast', 'import a  # noqa: F401', 'x() //nolint:errcheck',
@@ -203,6 +255,23 @@ describe('CI files', () => {
     expect(kinds(CI, '     lint:', '         runs-on: x', '-        timeout-minutes: 5', '+        timeout-minutes: 9')).toEqual([])
     expect(kinds(CI, '-        runs-on: x', '         steps:')).toEqual(['removed CI job'])
     expect(kinds(CI, '-        runs-on: x', '+        runs-on: y')).toEqual([])
+  })
+  test.each([2, 3, 4, 8])('a job that calls another workflow is found when it goes, with an indent of %i', (indent) => {
+    const at = (depth: number, text: string) => `${' '.repeat(indent * depth)}${text}`
+    const calls = [at(1, 'lint:'), at(2, 'needs: build'), at(2, 'uses: ./.github/workflows/lint.yml')]
+    const removed = [{ path: CI, line: 'lint:', kind: 'removed CI job' }]
+    expect(find(CI, hunk(' jobs:', ...calls.map((l) => `-${l}`), ` ${at(1, 'test:')}`))).toEqual(removed)
+    expect(find(CI, hunk(' jobs:', `-${calls[0]}`, `+${at(1, 'other:')}`, ` ${calls[2]}`))).toEqual(removed)
+    expect(kinds(CI, ' jobs:', ` ${calls[0]}`, `-${calls[2]}`, `+${at(2, 'uses: a/b/.github/workflows/lint.yaml@v2')}`)).toEqual([])
+  })
+  test('a step that goes is no job, also if it uses an action', () => {
+    expect(kinds(CI, '         steps:', '-            - name: Check', '-              uses: actions/checkout@v4')).toEqual([])
+    expect(kinds(CI, '         steps:', '-            - uses: actions/checkout@v4')).toEqual([])
+  })
+  test('a comment between the name of a job and its runner is no job', () => {
+    for (const [name, comment, runner] of [['    lint:', '      # ', '        runs-on: x'], ['  lint:', '  # ', '    runs-on: x']])
+      expect(kinds(CI, ' jobs:', ` ${name}`, `-${comment}old`, `+${comment}new`, ` ${runner}`)).toEqual([])
+    expect(find(CI, hunk(' jobs:', '-    lint:', '-  # old', '-        runs-on: x'))).toEqual([{ path: CI, line: 'lint:', kind: 'removed CI job' }])
   })
   test('a renamed job is found, because a merge can require it by its name', () =>
     expect(kinds(CI, '-  lint:', '+  check:', '     runs-on: x')).toEqual(['removed CI job']))

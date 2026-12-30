@@ -1,4 +1,5 @@
 // Finds new entries in a list of a config file, such as `exclude` in the settings for coverage.
+import { isDash, openersOf } from './openers.js'
 import type { Hunk, Line } from './patch.js'
 
 export interface ListRule {
@@ -16,9 +17,6 @@ const KEY = /^\s*(?:-\s+)?["']?[\w.-]+["']?\s*[:=]/
 const BARE_ENTRY = /^\s*(?:-\s+\S.*|["'`][^"'`]*["'`],?)\s*$/
 const NEGATED = /^\s*(?:-\s+)?["'`]!/
 
-const indentOf = (line: string): number => line.search(/\S/)
-const isDash = (line: string): boolean => /^\s*-\s/.test(line)
-
 // The quoted texts, or else what is there without brackets and dashes.
 const entriesIn = (text: string): readonly string[] => {
   const quoted = [...text.matchAll(QUOTED)].map(([entry]) => entry.slice(1, -1))
@@ -27,32 +25,33 @@ const entriesIn = (text: string): readonly string[] => {
   return rest === '' ? [] : [rest]
 }
 
-// The line that opens the list of this one: the nearest one above that is indented less. In YAML it need not be.
-const openerOf = (lines: readonly Line[], at: number, line: string): string | undefined =>
-  lines
-    .slice(0, at)
-    .map((l) => l.text)
-    .findLast((l) => l.trim() !== '' && (indentOf(l) < indentOf(line) || (isDash(line) && !isDash(l) && indentOf(l) === indentOf(line))))
-
-// What this line adds to a list with one of the names.
-const added = (lines: readonly Line[], at: number, line: string, { names, isWholeFile }: ListRule): readonly string[] => {
+// What this line has in a list with one of the names.
+const listed = (line: string, opener: Line | undefined, { names, isWholeFile }: ListRule): readonly string[] => {
   const named = KEY.exec(line)
   // Also `coverage: { exclude: ['a'] }`.
   const inside = names.exec(line)
   if (inside !== null && /^["']?\s*[:=]/.test(line.slice(inside.index + inside[0].length)))
     return entriesIn(line.slice(inside.index + inside[0].length).replace(/^["']?\s*[:=]/, ''))
   if (named !== null && !isDash(line)) return []
-  const opener = openerOf(lines, at, line)
-  if (opener !== undefined) return names.test(opener) || (isWholeFile && NEGATED.test(line)) ? entriesIn(line) : []
+  if (opener !== undefined) return names.test(opener.text) || (isWholeFile && NEGATED.test(line)) ? entriesIn(line) : []
   return isWholeFile && BARE_ENTRY.test(line) ? entriesIn(line) : []
 }
 
-// The lines that add an entry which was in no removed line.
+// The entries of such lists that are in changed lines. If the name of a list changed, all of its entries did.
+const changedEntries = (lines: readonly Line[], rule: ListRule) => {
+  const openers = openersOf(lines)
+  return lines.flatMap(({ text, isChanged }, at) => {
+    const opener = openers[at]
+    return isChanged || opener?.isChanged === true ? [{ line: text.trim(), entries: listed(text, opener, rule) }] : []
+  })
+}
+
+// The lines with an entry that was in no such list before.
 export const addedEntries = (hunks: readonly Hunk[], rule: ListRule): readonly string[] => {
-  const removed = new Set(hunks.flatMap((h) => h.removed).flatMap((l) => [l.trim(), ...entriesIn(l)]))
+  const before = new Set(hunks.flatMap((h) => changedEntries(h.before, rule)).flatMap((l) => l.entries))
   return hunks
     .filter((h) => rule.only === null || h.after.some((l) => rule.only?.test(l.text)))
-    .flatMap(({ after }) =>
-      after.flatMap(({ text, isChanged }, at) =>
-        isChanged && added(after, at, text, rule).some((entry) => !removed.has(entry)) ? [text.trim()] : []))
+    .flatMap((h) => changedEntries(h.after, rule))
+    .filter(({ entries }) => entries.some((entry) => !before.has(entry)))
+    .map(({ line }) => line)
 }

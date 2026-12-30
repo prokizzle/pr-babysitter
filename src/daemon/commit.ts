@@ -2,6 +2,7 @@
 import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, normalize } from 'node:path'
 import { git, tryGit } from './git.js'
+import { guardWorktree } from './worktree-guard.js'
 
 export interface CommitPlan {
   readonly message: string
@@ -131,9 +132,11 @@ const unfinished = async (tree: string): Promise<'rebase' | 'merge' | null> => {
 
 /**
  * Commits the work, or goes on with the rebase or merge that stopped at conflicts. Rejects with WorkRejected if the
- * returned paths or messages are wrong. Run `guardWorktree` right before it.
+ * returned paths or messages are wrong, and with WorktreeTampered if git could be led to run something. All processes of
+ * the job must have ended. `expectedGitFile` is the content of `.git` from when the worktree was made.
  */
-export const commitWork = async (worktree: string, commits: readonly CommitPlan[]): Promise<Committed> => {
+export const commitWork = async (worktree: string, expectedGitFile: string, commits: readonly CommitPlan[]): Promise<Committed> => {
+  await guardWorktree(worktree, expectedGitFile, commits.flatMap((c) => c.paths))
   const how = await unfinished(worktree)
   return how === null ? makeCommits(worktree, commits) : goOn(worktree, how, commits)
 }

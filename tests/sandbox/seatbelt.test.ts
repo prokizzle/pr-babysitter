@@ -252,7 +252,7 @@ test('the credential paths are absolute and name the known stores', () => {
     [
       '.ssh', '.config/gh', 'Library/Keychains', '.aws', '.netrc', '.npmrc', '.docker/config.json', '.gnupg',
       '.git-credentials', '.codex/auth.json', '.claude/.credentials.json', '.config/babysit',
-      '.local/state/babysit', '.zshenv', '.zprofile', '.zshrc', '.zlogin', '.bash_profile', '.bashrc', '.profile', '.config/fish',
+      '.local/state/babysit', '.zshenv', '.zprofile', '.zshrc', '.zlogin', '.bash_profile', '.bash_login', '.bashrc', '.profile', '.config/fish',
     ].map((path) => join(home, path)),
   )
 })

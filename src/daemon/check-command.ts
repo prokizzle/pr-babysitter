@@ -1,4 +1,5 @@
-// Runs the repo's check command. It runs code of the PR, so it gets no login, and can write only in the worktree.
+// Runs the repo's check command. It runs code of the PR, so it gets no login, and can write only in the worktree and in
+// the folders for package caches.
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
@@ -6,6 +7,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { credentialPathsIn } from '../sandbox/credential-paths.js'
+import { endJob, markJob, type JobMark } from '../sandbox/end-job.js'
 import { seatbeltProfile } from '../sandbox/seatbelt.js'
 import { redact } from '../shared/redact.js'
 import { endGroup } from './process-group.js'
@@ -22,6 +24,8 @@ export interface CheckOptions {
   readonly command: string
   readonly cwd: string
   readonly sandbox: boolean
+  // Folders of package caches. A login inside one stays closed.
+  readonly extraWritable: readonly string[]
   readonly limitMs: number
 }
 
@@ -35,6 +39,7 @@ interface Folders {
   readonly temporary: string
   // zsh would read the owner's startup files, and export the owner's tokens again. The command cannot write here.
   readonly zsh: string
+  readonly mark: JobMark
 }
 
 const environment = ({ temporary, zsh }: Folders): Readonly<Record<string, string>> => ({
@@ -43,10 +48,10 @@ const environment = ({ temporary, zsh }: Folders): Readonly<Record<string, strin
   ZDOTDIR: zsh,
 })
 
-const commandLine = ({ command, cwd, sandbox }: CheckOptions, { temporary }: Folders): readonly [string, readonly string[]] => {
+const commandLine = ({ command, cwd, sandbox, extraWritable }: CheckOptions, { temporary, mark }: Folders): readonly [string, readonly string[]] => {
   const shell = ['/bin/sh', '-c', command] as const
   if (!sandbox) return [shell[0], shell.slice(1)]
-  const profile = seatbeltProfile({ writable: [cwd, temporary], denyRead: credentialPathsIn(homedir()) })
+  const profile = seatbeltProfile({ writable: [cwd, temporary, ...extraWritable], denyRead: [...credentialPathsIn(homedir()), mark.closed] })
   return ['/usr/bin/sandbox-exec', ['-p', profile, ...shell]]
 }
 
@@ -74,11 +79,16 @@ const runIn = async (o: CheckOptions, folders: Folders): Promise<CheckResult> =>
   const limit = new AbortController()
   const late = wait(o.limitMs, 'late' as const, { signal: limit.signal })
   late.catch(() => {})
+  // Also after a good end: what still runs could change the worktree after it was looked at. A process can leave its
+  // group, but not its sandbox. Without a sandbox there is nothing to know it by.
+  const endAll = async (): Promise<void> => {
+    await endGroup(child.pid, GRACE_MS)
+    if (o.sandbox) await endJob(folders.mark)
+  }
   try {
     const first = await Promise.race([exited, late])
-    // Also after a good end: what still runs could change the worktree after it was looked at.
-    await endGroup(child.pid, GRACE_MS)
-    // A process that left the group can hold the output open.
+    await endAll()
+    // Without a sandbox, a process that left the group can hold the output open.
     await Promise.race([closed, wait(LAST_OUTPUT_MS)])
     const text = lastLines(output())
     if (first !== 'late') return { passed: first[0] === 0, tail: text }
@@ -90,14 +100,15 @@ const runIn = async (o: CheckOptions, folders: Folders): Promise<CheckResult> =>
   }
 }
 
+// Rejects with JobNotEnded if something of the command may still run. Then its worktree must not be used.
 export const runCheck = async (o: CheckOptions): Promise<CheckResult> => {
   // Node would say that the shell is missing.
   if (!statSync(o.cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`There is no folder ${o.cwd}`)
   // A short name, because the path of a socket in it has a limit.
   const own = realpathSync(mkdtempSync(join(tmpdir(), 'bsc-')))
-  const folders = { temporary: join(own, 't'), zsh: join(own, 'z') }
+  const folders = { temporary: join(own, 't'), zsh: join(own, 'z'), mark: markJob(join(own, 'm')) }
   try {
-    for (const folder of Object.values(folders)) mkdirSync(folder)
+    for (const folder of [folders.temporary, folders.zsh]) mkdirSync(folder)
     return await runIn(o, folders)
   } finally {
     try {
