@@ -8,7 +8,14 @@ import {
   type Hello,
 } from '../protocol/messages.js'
 import { systemClock, type Clock } from './clock.js'
-import { PluginCalls, PluginError, quoted, type CallOptions, type PluginErrorCode } from './plugin-calls.js'
+import {
+  createQuoter,
+  logSafe,
+  PluginCalls,
+  PluginError,
+  type CallOptions,
+  type PluginErrorCode,
+} from './plugin-calls.js'
 import { endGroup } from './process-group.js'
 
 export { PluginError } from './plugin-calls.js'
@@ -139,7 +146,8 @@ class PluginHost implements PluginHandle {
     await this.#cleanUp
   }
 
-  readonly #report = (message: string): void => this.#log(`${this.name}: ${message}`)
+  // The only way to the log, so that no text of the plugin gets there as it is.
+  readonly #report = (message: string): void => this.#log(logSafe(`${this.name}: ${message}`))
 
   #error(code: PluginErrorCode, text: string): PluginError {
     return new PluginError(code, `${this.name}: ${text}`)
@@ -169,7 +177,11 @@ class PluginHost implements PluginHandle {
     child.stdout.on('data', (chunk: Buffer) => {
       if (this.#isRunning(child)) onOutput(chunk)
     })
-    const logLine = (line: string) => this.#report(`stderr: ${quoted(line)}`)
+    const quote = createQuoter()
+    const logLine = (line: string) => {
+      const text = quote(line)
+      if (text !== null) this.#report(`stderr: ${text}`)
+    }
     child.stderr.on('data', createLineReader({ onLine: logLine, onTooLong: logLine, maxBytes: MAX_LOG_LINE_BYTES }))
     child.stdin.on('error', (error) => this.#crashed(child, `takes no more messages (${error.message})`))
     child.on('error', (error) => this.#crashed(child, `could not be run (${error.message})`))

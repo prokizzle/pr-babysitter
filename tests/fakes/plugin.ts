@@ -45,6 +45,12 @@ const methods = (heard: () => readonly Message[]): Record<string, (m: Message) =
     process.stderr.write(`${JSON.stringify(params)}\n`)
     answer(id, 'after the noise')
   },
+  print: ({ id, params }) => {
+    const { stdout = '', stderr = '' } = params as { readonly stdout?: string; readonly stderr?: string }
+    process.stderr.write(stderr)
+    write(stdout)
+    answer(id, 'printed')
+  },
   error: ({ id, params }) => write(`${JSON.stringify({ id, error: params })}\n`),
   nothing: ({ id }) => write(`{"id":${id}}\n`),
   silent: () => {},

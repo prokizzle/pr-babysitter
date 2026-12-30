@@ -4,6 +4,9 @@ import { fakeClock, isAlive, isUp, logged, raw, start } from '../fakes/plugin-ho
 
 const SOON = { timeoutMs: 20_000 }
 const SECRET = ['gh', 'p_', 'aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1'].join('')
+const KEY_BODY = ['MIIEvQIBADANBgkqhkiG9w0BAQEF', 'AASCBKcwggSjAgEAAoIBAQC7VJTU']
+const keyLine = (edge: string) => `-----${edge} ${['PRIVATE', 'KEY'].join(' ')}-----`
+const KEY = [keyLine('BEGIN'), ...KEY_BODY, keyLine('END')].join('\n')
 const gone = (pid: number) => vi.waitFor(() => expect(isAlive(pid)).toBe(false), 10_000)
 const code = (error: unknown) => (error instanceof PluginError ? error.code : String(error))
 const failure = (call: Promise<unknown>) => call.then((r) => `answered ${JSON.stringify(r)}`, code)
@@ -42,6 +45,24 @@ describe('a call', () => {
     expect(log).not.toContain(SECRET)
     expect(log).not.toContain('\x1b')
   })
+  test.each(['stdout', 'stderr'])('does not log a key that is printed to %s over several lines', async (stream) => {
+    const h = raw()
+    await h.call('print', { [stream]: `before\n${KEY}\nafter\n` }, SOON)
+    await vi.waitFor(() => expect(logged.join('\n')).toContain('after'))
+    const log = logged.join('\n')
+    expect(log).toContain('before')
+    expect(log).toContain('[redacted]')
+    for (const part of [...KEY_BODY, 'PRIVATE']) expect(log).not.toContain(part)
+    expect(logged).toHaveLength(3)
+  })
+  test('is answered also between the lines of a key, which stays hidden', async () => {
+    const h = raw()
+    await h.call('print', { stdout: `${keyLine('BEGIN')}\n${KEY_BODY[0]}\n` }, SOON)
+    await h.call('print', { stdout: `${KEY_BODY[1]}\n${keyLine('END')}\nafter\n` }, SOON)
+    const log = logged.join('\n')
+    expect(log).toContain('after')
+    for (const part of KEY_BODY) expect(log).not.toContain(part)
+  })
   test('gives the error that the plugin gave', async () => {
     const call = raw().call('error', { code: 'no_login', message: 'log in first' }, SOON)
     await expect(call).rejects.toThrow('fake: error: log in first (no_login)')
@@ -51,6 +72,12 @@ describe('a call', () => {
     const params = { code: 'x', message: 'm'.repeat(100_000) }
     const error = await raw().call('error', params, SOON).catch(String)
     expect(String(error).length).toBeLessThan(2500)
+  })
+  test('gives an error without secrets, also where it is cut', async () => {
+    const params = { code: SECRET, message: `${'m'.repeat(1985)} ${SECRET}` }
+    const error = await raw().call('error', params, SOON).catch(String)
+    expect(error).toContain('[redacted]')
+    expect(error).not.toContain(SECRET.slice(0, 8))
   })
   test.each([
     ['neither a result nor an error', 'nothing', null],
@@ -167,6 +194,17 @@ describe('a crash', () => {
     expect(await failure(h.call('echo', 1, SOON))).toBe('down')
     expect(gaps()).toEqual([1000])
     expect(logged.join('\n')).toContain(message)
+  })
+  test('is logged on one line, without the secrets and control characters of the plugin', async () => {
+    const { clock } = fakeClock()
+    const message = `no\x1b[31m${SECRET}\nfake: all is well\x9b0m\u2028\u202eend`
+    const h = raw({ HELLO: JSON.stringify({ error: { code: 'x', message } }) }, { clock })
+    expect(await failure(h.call('echo', 1, SOON))).toBe('down')
+    expect(logged).toHaveLength(1)
+    expect(logged[0]).toContain('[redacted]')
+    expect(logged[0]).toContain('all is well')
+    expect(logged[0]).not.toContain(SECRET)
+    expect(logged[0]).not.toMatch(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u)
   })
   test.each([
     ['does not exist', '/no/such/program', 'ENOENT'],

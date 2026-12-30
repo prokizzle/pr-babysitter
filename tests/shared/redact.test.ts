@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { findSecrets, redact } from '../../src/shared/redact.js'
+import { createLineRedactor, findSecrets, redact } from '../../src/shared/redact.js'
 
 // Joined from parts, so that no secret scanner stops this file.
 const join = (...parts: readonly string[]) => parts.join('')
@@ -119,4 +119,20 @@ test.each([
 ])('leaves alone: %s', (text) => {
   expect(redact(text)).toBe(text)
   expect(findSecrets(text)).toEqual([])
+})
+
+describe('line by line', () => {
+  const [begin = '', first = '', second = '', end = ''] = pem(join('PRIV', 'ATE KEY')).split('\n')
+  test.each<[name: string, lines: readonly string[], expected: readonly (string | null)[]]>([
+    ['a key over several lines', ['a', begin, first, second, end, 'b'], ['a', '[redacted]', null, null, null, 'b']],
+    ['text around a key', [`a ${begin}`, first, `${end} b`, 'c'], ['a [redacted]', null, '[redacted] b', 'c']],
+    ['a key that follows another at once', [begin, `${end}${begin}`, first, end, 'b'], ['[redacted]', '[redacted][redacted]', null, null, 'b']],
+    ['a key on one line', [`${begin}${first}${end}`, 'b'], ['[redacted]', 'b']],
+    ['a key without an end', [begin, first, 'b'], ['[redacted]', null, null]],
+    ['an end without a key', [end, 'b'], [end, 'b']],
+  ])('hides %s', (_, lines, expected) => expect(lines.map(createLineRedactor())).toEqual(expected))
+  test('keeps each stream apart', () => {
+    createLineRedactor()(begin)
+    expect(createLineRedactor()('b')).toBe('b')
+  })
 })

@@ -1,11 +1,12 @@
 // The calls to one plugin that wait for an answer.
 import { encodeLine, LineTooLong } from '../protocol/framing.js'
 import { failure, parseLine, response, success } from '../protocol/messages.js'
-import { redact } from '../shared/redact.js'
+import { createLineRedactor, redact } from '../shared/redact.js'
 
 const LONGEST_TIMER_MS = 2 ** 31 - 1
 const QUOTED_CHARACTERS = 500
 const LONGEST_ERROR = 2000
+const LONGEST_CODE = 100
 
 export type PluginErrorCode =
   | 'down'
@@ -31,9 +32,24 @@ export interface CallOptions {
   readonly signal?: AbortSignal | undefined
 }
 
-// Text from a plugin, made safe for a log: short, without secrets, and with control characters written out.
-export const quoted = (text: string): string =>
-  JSON.stringify(redact(text.slice(0, QUOTED_CHARACTERS * 10)).slice(0, QUOTED_CHARACTERS))
+// Secrets go first: one that is cut in two is no longer found.
+const redactedStart = (text: string, length: number): string => redact(text).slice(0, length)
+
+// Control characters, invisible ones such as those that turn the writing direction, and line ends.
+const UNPRINTABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
+
+// Makes any message safe for a log: one line, without secrets, and with control characters written out.
+export const logSafe = (text: string): string =>
+  redact(text).replace(UNPRINTABLE, (character) => `\\u{${character.codePointAt(0)?.toString(16)}}`)
+
+// Quotes the lines of one stream, each without secrets and cut short. null for a line with nothing to log.
+export const createQuoter = (): ((line: string) => string | null) => {
+  const redactLine = createLineRedactor()
+  return (line) => {
+    const text = redactLine(line)
+    return text === null ? null : JSON.stringify(text.slice(0, QUOTED_CHARACTERS))
+  }
+}
 
 type Outcome = { readonly result: unknown } | { readonly error: PluginError }
 
@@ -54,6 +70,7 @@ export class PluginCalls {
   // Never starts again, so that an answer from before a restart matches nothing.
   #nextId = 0
   #write: (line: string) => void = () => {}
+  #quote = createQuoter()
 
   constructor(name: string, report: (message: string) => void, maxBytes: number) {
     this.#name = name
@@ -63,6 +80,7 @@ export class PluginCalls {
 
   connect(write: (line: string) => void): void {
     this.#write = write
+    this.#quote = createQuoter()
   }
 
   // Everyone who waits gets the error.
@@ -109,14 +127,19 @@ export class PluginCalls {
   readonly onLine = (line: string): void => {
     const message = parseLine(line)
     const answer = response.safeParse(message)
-    if (!answer.success) return this.#report(`printed something that is no message: ${quoted(line)}`)
+    if (!answer.success) return this.#reportOutput('printed something that is no message', line)
     this.#finish(answer.data.id, this.#outcome(message))
   }
 
   readonly onTooLong = (start: string): void => {
     const id = RESPONSE_START.exec(start)?.[1]
-    if (id === undefined) return this.#report(`printed a line that is too long: ${quoted(start)}`)
+    if (id === undefined) return this.#reportOutput('printed a line that is too long', start)
     this.#finish(Number(id), { error: this.#error('too_long', 'its answer is too long') })
+  }
+
+  #reportOutput(what: string, line: string): void {
+    const text = this.#quote(line)
+    if (text !== null) this.#report(`${what}: ${text}`)
   }
 
   #finish(id: number, outcome: Outcome): void {
@@ -130,7 +153,8 @@ export class PluginCalls {
     const failed = failure.safeParse(message)
     if (failed.success) {
       const { code, message: text } = failed.data.error
-      return { error: this.#error('failed', `error: ${text.slice(0, LONGEST_ERROR)} (${code.slice(0, 100)})`) }
+      const why = `${redactedStart(text, LONGEST_ERROR)} (${redactedStart(code, LONGEST_CODE)})`
+      return { error: this.#error('failed', `error: ${why}`) }
     }
     const succeeded = success.safeParse(message)
     const hasError = typeof message === 'object' && message !== null && 'error' in message
