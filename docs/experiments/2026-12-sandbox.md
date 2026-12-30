@@ -269,7 +269,9 @@ After a restart, `markJob` with the same folder gives the same mark, so a job th
 
 **Where it does not work: a job without a sandbox** (`sandbox = false`). Nothing tells its processes from others, and a
 profile that only holds the mark would stop the tools that need a sandbox of their own, which is why the owner turned it off.
-Only its process group is ended. Such a job can start programs outside a sandbox anyway.
+Only its process group is ended. Such a job can start programs outside a sandbox anyway. The same is true of an agent job
+that changes code: with `sandbox = false`, a program that left the group can still change the worktree while its work is
+checked and committed, and after a crash of babysit nothing of such a job is ended. Jobs that only read keep their sandbox.
 
 **Not chosen: moving the worktree** to a path that the profile does not allow. By the rules of the system, a file that a process already has open can
 still be written after the move, so what is committed could differ from what was checked. git also keeps the path of a worktree
