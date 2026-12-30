@@ -13,7 +13,6 @@ import {
 import type { GateFailure } from './merge-gate.js'
 import { blockingReviews, finishedThreads } from './people.js'
 import { isArmed, mayBeArmed } from './rows-access.js'
-import { openBotComments } from './work.js'
 
 // Row 15
 export const finishedThread: Row = ({ i }) => {
@@ -23,11 +22,11 @@ export const finishedThread: Row = ({ i }) => {
     : forge({ type: 'resolve', threadId: thread.id }, 'nothing is left to do in this thread')
 }
 
-// Row 16. Only after everything that a bot said was dealt with, also if row 14 was passed over.
+// Row 16. Only after every thread was dealt with, also if row 14 was passed over.
 export const botReview: Row = ({ i }) => {
   const { facts } = i
   if (!facts.reviews.ok || !facts.comments.ok || !facts.threads.ok) return null
-  if (facts.threads.value.some((t) => !t.resolved) || openBotComments(i).length > 0) return null
+  if (facts.threads.value.some((t) => !t.resolved)) return null
   const [review] = blockingReviews(facts, 'bot')
   return review === undefined
     ? null
@@ -74,9 +73,9 @@ export const approvalRequired: Row = ({ i: { settings, facts, now } }) =>
     ? wait('an approval that the repo requires', now + PERSON_RETRY_AFTER)
     : null
 
-// Armed without auto-merge is how a PR in the merge queue looks. Adding it there was the merge.
-const isQueued = ({ settings, profile, facts }: DecideInput): boolean =>
-  settings.merge === 'auto' && profile.mergeQueue && facts.armed && facts.autoMerge === null
+// Armed without auto-merge is how a PR in a merge queue looks. Adding it there was the merge, whatever the
+// settings. The profile is not asked, because it only knows the queue of the default branch.
+const isQueued = ({ facts }: DecideInput): boolean => facts.armed && facts.autoMerge === null
 
 // Row 22
 export const alreadyArmed: Row = ({ i }) =>

@@ -2,12 +2,13 @@
 import { z } from 'zod'
 import type { Clone, RepoProfile } from '../../protocol/forge.js'
 import { graphqlActor } from './actors.js'
-import { splitRepo, type Gh } from './gh.js'
-import { PROFILE } from './queries.js'
+import { allPages, pageOf, splitRepo, type Gh } from './gh.js'
+import { BRANCH_RULES, PROFILE } from './queries.js'
 
 const flag = z.boolean()
 
 const rule = z.object({ parameters: z.object({ allowedMergeMethods: z.array(z.string()).nullish() }).nullable() })
+const rulesOfBranch = z.object({ rules: pageOf(rule).nullable() })
 const recentPr = z.object({
   statusCheckRollup: z.object({ contexts: z.object({ totalCount: z.int() }) }).nullable(),
   reviews: z.object({ nodes: z.array(z.object({ author: graphqlActor })) }).nullable(),
@@ -24,15 +25,31 @@ const answer = z.object({
     rebaseMergeAllowed: flag,
     mergeCommitAllowed: flag,
     mergeQueue: z.object({ id: z.string() }).nullable(),
-    defaultBranchRef: z.object({ rules: z.object({ nodes: z.array(rule) }).nullable() }).nullable(),
+    defaultBranchRef: rulesOfBranch.nullable(),
     pullRequests: z.object({ nodes: z.array(recentPr) }),
     object: z.object({ entries: z.array(workflowFile) }).nullable(),
   }),
 })
 type Repo = z.output<typeof answer>['repository']
+type Rule = z.output<typeof rule>
 
-const methodsOf = (r: Repo): RepoProfile['methods'] => {
-  const limits = (r.defaultBranchRef?.rules?.nodes ?? []).flatMap((n) => {
+// Once there is a first page, one that is missing is an error.
+const nextRules = z.object({
+  repository: z.object({ defaultBranchRef: z.object({ rules: pageOf(rule) }) }),
+})
+
+// The profile brings the first page, so nearly every repo takes one request.
+const readRules = async (gh: Gh, repo: string, { defaultBranchRef }: Repo): Promise<readonly Rule[]> => {
+  const first = defaultBranchRef?.rules ?? null
+  if (first === null) return []
+  return allPages(async (after) =>
+    after === null
+      ? first
+      : (await gh.graphql(BRANCH_RULES, { ...splitRepo(repo), after }, nextRules)).repository.defaultBranchRef.rules)
+}
+
+const methodsOf = (r: Repo, rules: readonly Rule[]): RepoProfile['methods'] => {
+  const limits = rules.flatMap((n) => {
     const allowed = n.parameters?.allowedMergeMethods
     return allowed == null ? [] : [allowed]
   })
@@ -64,7 +81,7 @@ export const readProfile = async (gh: Gh, { repo }: Clone): Promise<RepoProfile>
   const reviewers = recent.flatMap((p) => p.reviews?.nodes.map((r) => r.author) ?? [])
   return {
     viewer: viewer.login,
-    methods: methodsOf(repository),
+    methods: methodsOf(repository, await readRules(gh, repo, repository)),
     reviewBots: [...new Set(reviewers.filter((a) => a.kind === 'bot').map((a) => a.login))],
     runsChecksOnPrs: (repository.object?.entries ?? []).some(mayRunOnPrs),
     recentPrsHadChecks: recent.some((p) => (p.statusCheckRollup?.contexts.totalCount ?? 0) > 0),

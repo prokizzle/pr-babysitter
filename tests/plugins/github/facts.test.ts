@@ -30,6 +30,11 @@ describe('the PR itself', () => {
     gh.pr({ state, autoMergeRequest: null })
     expect(await gh.facts()).toMatchObject({ state: expected, autoMerge: null, armed: false })
   })
+  test('in the merge queue without auto-merge', async () => {
+    const gh = fakeGitHub()
+    gh.pr({ isInMergeQueue: true, autoMergeRequest: null })
+    expect(await gh.facts()).toMatchObject({ armed: true, autoMerge: null })
+  })
   test('nobody knows who turned auto-merge on: that must not settle a hold as a person would', async () => {
     const gh = fakeGitHub()
     gh.pr({ autoMergeRequest: { enabledAt: '2026-12-14T18:40:51Z', enabledBy: null } })
@@ -94,6 +99,19 @@ describe('who can push', () => {
     const gh = fakeGitHub()
     gh.pr(over)
     expect((await gh.facts()).canPush).toBe(canPush)
+  })
+  test.each<[string, Json]>([
+    ['that lets maintainers edit', { ...fork, maintainerCanModify: true }],
+    ['of the viewer', { ...fork, headRepository: { ...fork.headRepository, viewerPermission: 'ADMIN' } }],
+  ])('not to a fork %s if the viewer cannot write to the base repo', async (_, over) => {
+    for (const viewerPermission of ['READ', 'TRIAGE', null]) {
+      const gh = fakeGitHub()
+      const response = fixture('pull-request')
+      Object.assign(prIn(response), over)
+      response.data.repository.viewerPermission = viewerPermission
+      gh.answer('graphql PullRequest', { json: response })
+      expect((await gh.facts()).canPush).toBe(false)
+    }
   })
 })
 
@@ -283,6 +301,14 @@ describe('a newer PR that replaces this one', () => {
   ])('not one %s', async (_, over) => expect(await supersededBy({ ...NEWER, ...over })).toBeNull())
   test.each(['Replaces: #7', 'Superseding\r\n\r\n#7', 'replaces : #7'])('written as %j', async (body) =>
     expect(await supersededBy({ ...NEWER, body })).toBe(12))
+  test('an issue that names this one is not one', async () =>
+    expect(await supersededBy({ __typename: 'Issue' })).toBeNull())
+  test.each<[string, Json]>([
+    ['without a text', { body: null }],
+    ['without a number', { number: undefined }],
+    ['without a state', { state: undefined }],
+  ])('an unexpected answer, a PR %s, is an error and not "no newer PR"', async (_, over) =>
+    await expect(supersededBy({ ...NEWER, ...over })).rejects.toThrow('unexpected answer'))
   test('a long run of spaces takes no time, also from an author with write access', () => {
     const start = performance.now()
     expect(replaces({ title: '', body: `replaces${' '.repeat(65_000)}` }, REPO, 7)).toBe(false)

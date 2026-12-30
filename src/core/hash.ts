@@ -81,10 +81,23 @@ export const sha256 = (text: string): string => {
   return state.map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('')
 }
 
-// The same text for the same value, whatever the order of its keys.
-export const canonical = (value: unknown): string =>
-  JSON.stringify([value], (_, item: unknown) =>
-    typeof item === 'object' && item !== null && !Array.isArray(item)
-      ? Object.fromEntries(Object.entries(item).toSorted(([a], [b]) => (a < b ? -1 : 1)))
-      : item,
-  )
+const isPlainObject = (value: unknown): value is object => {
+  if (typeof value !== 'object' || value === null) return false
+  const prototype: unknown = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+// JSON turns a Map into {} and NaN into null, so two different values would get the same text.
+const sorted = (value: unknown): unknown => {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  // Unlike `map`, this does not pass over gaps.
+  if (Array.isArray(value)) return Array.from(value, (item: unknown) => sorted(item))
+  if (!isPlainObject(value))
+    throw new TypeError(`not plain JSON: ${Object.prototype.toString.call(value)}`)
+  const entries = Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1))
+  return Object.fromEntries(entries.map(([key, item]) => [key, sorted(item)]))
+}
+
+// The same text for the same value, whatever the order of its keys. Throws if the value is not plain JSON.
+export const canonical = (value: unknown): string => JSON.stringify([sorted(value)])

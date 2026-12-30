@@ -31,6 +31,7 @@ export const summaryFields = {
   baseRefName: text,
   isDraft: z.boolean(),
   isCrossRepository: z.boolean(),
+  isInMergeQueue: z.boolean(),
   mergeable: text,
   reviewDecision: text.nullable(),
   updatedAt: text,
@@ -50,7 +51,8 @@ export const toSummary = (p: z.output<typeof summaryShape>): PrSummary => ({
   fromFork: p.isCrossRepository,
   mergeable: MERGEABLE.get(p.mergeable) ?? 'unknown',
   reviewDecision: REVIEW_DECISIONS.get(p.reviewDecision) ?? 'required',
-  armed: p.autoMergeRequest !== null,
+  // GitHub merges a PR in the merge queue by itself too, and shows no auto-merge for it.
+  armed: p.autoMergeRequest !== null || p.isInMergeQueue,
   ...countChecks(p.statusCheckRollup),
   updatedAt: p.updatedAt,
 })

@@ -2,7 +2,7 @@
 import type { DecideInput } from './decision.js'
 import type { Comment } from './facts.js'
 import type { PrHistory, Work } from './history.js'
-import { openChanges } from './people.js'
+import { openBotComments, openChanges } from './people.js'
 
 type Refreshed = NonNullable<PrHistory['refreshed']>
 
@@ -14,26 +14,12 @@ export const workId = (problem: string, job: Work['job'], attempt: number): stri
 export const changesToMake = ({ facts, known }: DecideInput): readonly Comment[] =>
   facts.threads.ok ? openChanges(facts, known).act : []
 
-// Comments by bots that were not dealt with in their current version.
-export const openBotComments = ({ facts, known }: DecideInput): readonly Comment[] => {
-  const { comments, threads } = facts
-  if (!comments.ok || !threads.ok) return []
-  const resolved = new Set(threads.value.filter((t) => t.resolved).map((t) => t.id))
-  return comments.value.filter(
-    (c) =>
-      c.author.kind === 'bot' &&
-      !(c.markerId !== null && known.ours.has(c.markerId)) &&
-      known.handled.get(c.id) !== c.version &&
-      !(c.threadId !== null && resolved.has(c.threadId)),
-  )
-}
-
 // The summary and the list are separate reads, so either one can show it.
 export const hasFailedCheck = ({ facts }: DecideInput): boolean =>
   facts.failed > 0 || (facts.checks.ok && facts.checks.value.some((c) => c.state === 'failed'))
 
 const needsCode = (i: DecideInput): boolean =>
-  hasFailedCheck(i) || changesToMake(i).length > 0 || openBotComments(i).length > 0
+  hasFailedCheck(i) || changesToMake(i).length > 0 || openBotComments(i.facts, i.known).length > 0
 
 // The last refresh, if it still says something about this head and base.
 export const lastRefresh = ({ facts, history }: DecideInput): Refreshed | null => {

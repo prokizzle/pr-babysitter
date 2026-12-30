@@ -11,13 +11,13 @@ import {
 } from './decision.js'
 import { assessedIrreversible } from './gate-input.js'
 import { touchesRiskyPlace } from './irreversible.js'
+import { openBotComments } from './people.js'
 import {
   changesToMake,
   hasConflict,
   hasFailedCheck,
   isStuckWithoutRebase,
   lastRefresh,
-  openBotComments,
   shouldRebase,
 } from './work.js'
 
@@ -71,17 +71,25 @@ export const behindBase: Row = ({ i }) => {
   return last.status === 'not_rebased' && isStuckWithoutRebase(i) ? block(last.detail) : null
 }
 
+// What there is to do on the branch. null: nothing.
+const workOnBranch = (i: DecideInput): string | null => {
+  if (hasConflict(i)) return `for conflicts with ${i.facts.baseBranch}`
+  const [change] = changesToMake(i)
+  if (change !== undefined) return `for a change by ${change.author.login}`
+  const [comment] = openBotComments(i.facts, i.known)
+  if (comment !== undefined) return `for a comment by ${comment.author.login}`
+  return hasFailedCheck(i) ? 'for a failed check' : null
+}
+
 // Row 14
 export const branchWork: AgentRow = (c) => {
-  const { i } = c
+  const { facts } = c.i
   // A change could be for a thread that is resolved. The gate stops the PR.
-  if (!i.facts.threads.ok) return null
-  if (hasConflict(i)) return needsAgent(c, `for conflicts with ${i.facts.baseBranch}`)
-  const [change] = changesToMake(i)
-  if (change !== undefined) return needsAgent(c, `for a change by ${change.author.login}`)
-  const [comment] = openBotComments(i)
-  if (comment !== undefined) return needsAgent(c, `for a comment by ${comment.author.login}`)
-  return hasFailedCheck(i) ? needsAgent(c, 'for a failed check') : null
+  if (!facts.threads.ok) return null
+  const what = workOnBranch(c.i)
+  if (what === null) return null
+  // The work of an agent would be lost.
+  return facts.canPush ? needsAgent(c, what) : block(`needs a commit ${what}, but its branch cannot be pushed to`)
 }
 
 const needsAssessment = ({ facts, settings, history, allowedIrreversible }: DecideInput): boolean =>

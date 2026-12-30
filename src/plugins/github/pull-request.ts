@@ -36,11 +36,11 @@ const pullRequest = z.object({
   baseRef: baseRef.nullable(),
   timelineItems: z.object({ nodes: z.array(z.object({ createdAt: time })) }),
 })
-export type PullRequest = z.output<typeof pullRequest>
+export type PullRequest = z.output<typeof pullRequest> & { readonly canWriteToBase: boolean }
 
 const answer = z.object({
   viewer: z.object({ login: text }),
-  repository: z.object({ pullRequest }),
+  repository: z.object({ viewerPermission: text.nullable(), pullRequest }),
 })
 
 export const readPullRequest = async (
@@ -49,7 +49,8 @@ export const readPullRequest = async (
   pr: number,
 ): Promise<{ readonly viewer: string; readonly pull: PullRequest }> => {
   const { viewer, repository } = await gh.graphql(PULL_REQUEST, { ...splitRepo(repo), number: pr }, answer)
-  return { viewer: viewer.login, pull: repository.pullRequest }
+  const canWriteToBase = CAN_WRITE.has(repository.viewerPermission)
+  return { viewer: viewer.login, pull: { ...repository.pullRequest, canWriteToBase } }
 }
 
 // Only a yes is known for sure. More rules than were read could hold one.
@@ -59,8 +60,14 @@ const mustBeCurrent = ({ mergeStateStatus, baseRef: base }: PullRequest): boolea
   base?.rules?.pageInfo.hasNextPage === true ||
   (base?.rules?.nodes.some((r) => r.parameters?.strictRequiredStatusChecksPolicy === true) ?? false)
 
-const canPush = ({ headRepository: head, isCrossRepository, maintainerCanModify }: PullRequest): boolean =>
-  head !== null && (CAN_WRITE.has(head.viewerPermission) || (isCrossRepository && maintainerCanModify))
+// On a fork, `maintainerCanModify` lets in only those who can write to the base repo. Without that right the
+// program has no business on a fork at all, also if it is the viewer's own.
+const canPush = (p: PullRequest): boolean => {
+  const { headRepository: head, isCrossRepository, maintainerCanModify, canWriteToBase } = p
+  if (head === null) return false
+  const canWriteToHead = CAN_WRITE.has(head.viewerPermission)
+  return isCrossRepository ? canWriteToBase && (canWriteToHead || maintainerCanModify) : canWriteToHead
+}
 
 export type OwnFacts = ReturnType<typeof ownFacts>
 

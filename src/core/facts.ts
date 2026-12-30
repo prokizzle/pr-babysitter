@@ -22,6 +22,7 @@ export interface PrSummary {
   readonly fromFork: boolean
   readonly mergeable: 'yes' | 'no' | 'unknown'
   readonly reviewDecision: 'approved' | 'changes_requested' | 'required' | 'none'
+  // The forge merges it by itself: auto-merge is on, or it is in a merge queue.
   readonly armed: boolean
   readonly failed: number
   readonly pending: number

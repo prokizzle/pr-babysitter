@@ -85,6 +85,10 @@ describe('open PRs', () => {
     await gh.overview()
     for (const { env } of gh.calls()) expect(env).toEqual({ NO_COLOR: '1', CLICOLOR_FORCE: '0' })
   })
+  test('a PR in the merge queue counts as armed, also without auto-merge', async () => {
+    expect(await only(fakeGitHub(), { isInMergeQueue: true, autoMergeRequest: null })).toMatchObject({ armed: true })
+    expect(await only(fakeGitHub(), { isInMergeQueue: false, autoMergeRequest: null })).toMatchObject({ armed: false })
+  })
   test('unknown words are never good news', async () => {
     const gh = fakeGitHub()
     expect(await only(gh, { mergeable: 'MAYBE', reviewDecision: 'PONDERING' }))

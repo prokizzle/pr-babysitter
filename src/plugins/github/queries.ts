@@ -9,7 +9,7 @@ const PAGE = 'pageInfo { hasNextPage endCursor }'
 // The counts come from GitHub, so that no list of checks has to be paged through for every open PR.
 const SUMMARY = `
 fragment Summary on PullRequest {
-  number title url headRefOid headRefName baseRefName isDraft isCrossRepository mergeable reviewDecision updatedAt
+  number title url headRefOid headRefName baseRefName isDraft isCrossRepository isInMergeQueue mergeable reviewDecision updatedAt
   autoMergeRequest { enabledAt enabledBy { ${ACTOR} } }
   statusCheckRollup { contexts {
     totalCount
@@ -19,6 +19,7 @@ fragment Summary on PullRequest {
 }`
 
 const REPO = 'repository(owner: $owner, name: $name)'
+const MERGE_RULES = `${PAGE} nodes { parameters { ... on PullRequestParameters { allowedMergeMethods } } }`
 const PR = `${REPO} { pullRequest(number: $number)`
 
 export const OVERVIEW = `
@@ -127,10 +128,7 @@ query Profile($owner: String!, $name: String!) {
   ${REPO} {
     squashMergeAllowed rebaseMergeAllowed mergeCommitAllowed
     mergeQueue { id }
-    defaultBranchRef { rules(first: 100) {
-      ${PAGE}
-      nodes { parameters { ... on PullRequestParameters { allowedMergeMethods } } }
-    } }
+    defaultBranchRef { rules(first: 100) { ${MERGE_RULES} } }
     pullRequests(first: 20, orderBy: { field: CREATED_AT, direction: DESC }) { nodes {
       statusCheckRollup { contexts { totalCount } }
       reviews(last: 50) { nodes { author { ${ACTOR} } } }
@@ -140,6 +138,12 @@ query Profile($owner: String!, $name: String!) {
       object { ... on Blob { text isTruncated } }
     } } }
   }
+}`
+
+// The pages of the rules after the first one.
+export const BRANCH_RULES = `
+query BranchRules($owner: String!, $name: String!, $after: String) {
+  ${REPO} { defaultBranchRef { rules(first: 100, after: $after) { ${MERGE_RULES} } } }
 }`
 
 export const READ_FILE = `

@@ -28,7 +28,9 @@ const saying = (kind: Reading['kind'], by = writer('rita')) => ({
   history: { readings: [aReading({ kind })] },
 })
 const HOLD = saying('hold')
-const BOT_COMMENT: Partial<PrFacts> = { comments: read([aComment({ author: bot('lint') })]) }
+const BOT_COMMENT: Partial<PrFacts> = {
+  threads: read([aThread()]), comments: read([aComment({ id: 'inline-1', threadId: 'thread-1', author: bot('lint') })]),
+}
 const BOT_REVIEW: Partial<PrFacts> = {
   reviews: read([aReview({ id: 'review-5', author: bot('lint'), vote: 'changes_requested' })]),
 }
@@ -54,6 +56,8 @@ const RISKY: Partial<PrFacts> = {
 }
 const armedAt = NOW - 30 * MINUTE
 const ARMED: Partial<PrFacts> = { armed: true, autoMerge: { at: armedAt, by: writer('owner') } }
+// In the merge queue.
+const QUEUED: Partial<PrFacts> = { armed: true, autoMerge: null }
 const OURS: Partial<PrHistory> = { ourArmings: new Set([armedAt]) }
 const ANYTIME: Partial<RepoSettings> = { mergeWhen: 'anytime' }
 const withoutStop = (item: keyof RepoSettings['alwaysStop']): Partial<RepoSettings> =>
@@ -86,6 +90,8 @@ describe('row 3: auto-merge must be off', () => {
     expect(on({ ...HOLD, facts })).toMatchObject({ row: 3, action: DISARM })
     expect(actionOn(armed({ ...HOLD, facts }))).toEqual(DISARM)
   })
+  test.each([{}, ANYTIME, { merge: 'admin' }] as const)('a new hold takes a PR out of the merge queue with %o', (settings) =>
+    expect(on({ ...HOLD, facts: { ...QUEUED, ...HOLD.facts }, settings })).toMatchObject({ row: 3, action: DISARM }))
   test('a hold does not count when the owner turned that stop off', () =>
     expect(actionOn({ ...HOLD, facts: { ...ARMED, ...HOLD.facts }, settings: withoutStop('human_hold') })).toEqual(merges('now')))
   test('ours is turned off when a person requests changes', () => {
@@ -95,7 +101,11 @@ describe('row 3: auto-merge must be off', () => {
   test('ours is turned off when a person asks for a change outside a review, which the gate does not know', () => {
     expect(actionOn(armed(saying('change')))).toEqual(DISARM)
     expect(actionOn({ ...saying('change'), facts: { ...ARMED, ...saying('change').facts } })).toEqual(needsAgent)
-    expect(actionOn(armed({ facts: BOT_COMMENT }))).toEqual(needsAgent)
+  })
+  test('ours is turned off for a bot comment in an unresolved thread, but not for one outside a thread', () => {
+    expect(actionOn(armed({ facts: BOT_COMMENT }))).toEqual(DISARM)
+    const report = { comments: read([aComment({ author: bot('lint') })]) }
+    expect(on(armed({ facts: report }))).toMatchObject({ row: 22, action: { outcome: 'merge-ready' } })
   })
   test.each([{ mergeWhen: 'awake' }, { merge: 'admin' }, { merge: 'never' }] as const)(
     'ours is turned off when the setting becomes %o', (settings) =>
@@ -218,7 +228,7 @@ describe('row 14: work for an agent', () => {
     ['a conflict', { facts: { mergeable: 'no' } }],
     ['a requested change', saying('change')],
     ['a change requested by the author', saying('change', stranger('olga'))],
-    ['a bot comment', { facts: BOT_COMMENT }],
+    ['a bot comment in an unresolved thread', { facts: BOT_COMMENT }],
     ['a failed check', { facts: FAILED }],
     ['a failed check that only the list shows', {
       facts: { checks: read([{ name: 'test', state: 'failed', runId: '1', attempt: 1, link: null }]) },
@@ -230,21 +240,10 @@ describe('row 14: work for an agent', () => {
   test('what was dealt with is no work', () => {
     const handled = new Map([['issue-1', 'v1']])
     expect(actionOn({ ...saying('change'), history: { ...saying('change').history, handled } })).toEqual(merges('now'))
-    expect(actionOn({ facts: BOT_COMMENT, history: { handled } })).toEqual(merges('now'))
-    const edited = { comments: read([aComment({ author: bot('lint'), version: 'v2' })]) }
-    expect(actionOn({ facts: edited, history: { handled } })).toEqual(needsAgent)
-  })
-  test('a bot comment in a resolved thread is no work', () => {
-    const inThread = (resolved: boolean) => ({
-      threads: read([aThread({ resolved })]),
-      comments: read([aComment({ id: 'inline-1', threadId: 'thread-1', author: bot('lint') })]),
-    })
-    expect(actionOn({ facts: inThread(true) })).toEqual(merges('now'))
-    expect(actionOn({ facts: inThread(false) })).toEqual(needsAgent)
-  })
-  test("the program's own comment is no work, also when it writes as a bot", () => {
-    const comments = read([aComment({ author: bot('babysitter'), markerId: 'm' })])
-    expect(actionOn({ facts: { comments }, history: { ours: new Set(['m']) } })).toEqual(merges('now'))
+    const inThread = new Map([['inline-1', 'v1']])
+    expect(actionOn({ facts: BOT_COMMENT, history: { handled: inThread } })).toEqual(RESOLVE)
+    const edited = read([aComment({ id: 'inline-1', threadId: 'thread-1', author: bot('lint'), version: 'v2' })])
+    expect(actionOn({ facts: { ...BOT_COMMENT, comments: edited }, history: { handled: inThread } })).toEqual(needsAgent)
   })
   test("a stranger's request on a trusted PR starts nothing", () => {
     const by = stranger('sam')
@@ -347,11 +346,12 @@ describe('rows 20 to 23: the merge', () => {
   })
   test('row 22: a PR in the merge queue is merging, but auto-merge alone does not count while awake', () => {
     const profile = { mergeQueue: true }
-    expect(on({ facts: { armed: true }, profile })).toMatchObject({ row: 22, action: ready })
+    for (const settings of [{}, ANYTIME, { merge: 'admin' }] as const) {
+      expect(on({ facts: QUEUED, profile, settings })).toMatchObject({ row: 22, action: ready })
+      // The profile only knows the queue of the default branch. Another base branch can have one too.
+      expect(on({ facts: QUEUED, settings })).toMatchObject({ row: 22, action: ready })
+    }
     expect(on({ facts: ARMED, profile })).toMatchObject({ row: 23, action: merges('now') })
-    expect(on({ facts: { armed: true } })).toMatchObject({ row: 23, action: merges('now') })
-    expect(on({ facts: { armed: true }, profile, settings: { merge: 'admin' } }))
-      .toMatchObject({ row: 23, action: merges('admin') })
   })
   test('row 23: who merges', () => {
     expect(on()).toMatchObject({ row: 23, action: merges('now') })

@@ -53,6 +53,8 @@ test('different targets have different IDs', () => {
     forge({ type: 'resolve', threadId: 'thread-2' }),
     forge({ type: 'reply', commentId: 'issue-1', text: 'Fixed', resolve: true }),
     forge({ type: 'reply', commentId: 'issue-2', text: 'Fixed', resolve: true }),
+    forge({ type: 'close', text: 'replaced' }),
+    forge({ type: 'note_scope', text: 'also the menu' }),
     work(1, 'verify'), work(1, 'review'), work(1, 'push'), work(1, 'answer'),
     job(), job({ kind: 'refactor' }), job({ problem: 'ci' }),
     ask(), ask({ problem: 'ci' }), ask({ situation: 'irreversible_change' }), ask({ subject: '4 to 5' }), ask({ patchId: 'patch-2' }),
@@ -67,6 +69,14 @@ test('the wording is not part of the ID', () => {
   expect(idOf({ type: 'ask', question: aQuestion({ text: 'other words', proposal: 'b' }) })).toBe(
     idOf({ type: 'ask', question: aQuestion() }))
 })
+test.each<[string, (text: string) => Action]>([
+  ['reply', (text) => forge({ type: 'reply', commentId: 'issue-1', text, resolve: true })],
+  ['close', (text) => forge({ type: 'close', text })],
+  ['note_scope', (text) => forge({ type: 'note_scope', text })],
+])('other words for the same %s give the same ID', (_, action) =>
+  expect(idOf(action('one'))).toBe(idOf(action('two'))))
+test('an input that is not plain JSON has no ID, because two of them would share one', () =>
+  expect(() => idOf(job({ input: { seen: new Map([['a', 1]]) } }))).toThrow('plain JSON'))
 
 test('a second attempt at one head has new IDs for its job, verify and review', () => {
   expect(idOf(job({ attempt: 2 }))).not.toBe(idOf(job()))

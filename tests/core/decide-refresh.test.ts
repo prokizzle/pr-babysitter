@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest'
 import type { PrFacts } from '../../src/core/facts.js'
 import type { PrHistory } from '../../src/core/history.js'
 import { actionOn, aRefresh, aWorkspace, on, type Situation } from '../fakes/decide.js'
-import { aComment, aReading, bot, HEAD, MINUTE, NOW, OLD_HEAD, read, unreadable, writer } from '../fakes/facts.js'
+import { aComment, aReading, aThread, bot, HEAD, MINUTE, NOW, OLD_HEAD, read, unreadable, writer } from '../fakes/facts.js'
 
 const REFRESH = { type: 'refresh' }
 const MERGE = { type: 'forge', action: { type: 'merge' } }
@@ -18,12 +18,16 @@ const change = {
 
 describe('reasons to rebase', () => {
   test('being behind alone is none', () => expect(actionOn(behind())).toMatchObject(MERGE))
+  test('a bot comment outside a thread is none', () =>
+    expect(actionOn(behind({ comments: read([aComment({ author: bot('lint') })]) }))).toMatchObject(MERGE))
   test.each<[string, Situation]>([
     ['it is new to the program', behind({}, NEW)],
     ['it conflicts', behind(CONFLICT)],
     ['it has a failed check', behind({ failed: 1 })],
     ['a person requested a change', behind(change.facts, change.history)],
-    ['a bot commented', behind({ comments: read([aComment({ author: bot('lint') })]) })],
+    ['a bot commented in a thread', behind({
+      comments: read([aComment({ id: 'inline-1', threadId: 'thread-1', author: bot('lint') })]), threads: read([aThread()]),
+    })],
     ['it must be current', behind({ mustBeCurrent: true })],
   ])('%s', (_, s) => {
     expect(on(s)).toMatchObject({ row: 13, action: REFRESH })

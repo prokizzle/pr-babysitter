@@ -17,5 +17,23 @@ test('hashes any text as the standard does', () =>
 test('the order of keys does not matter, that of a list does', () => {
   expect(canonical({ a: 1, b: { d: [1, 2], c: null } })).toBe(canonical({ b: { c: null, d: [1, 2] }, a: 1 }))
   expect(canonical([1, 2])).not.toBe(canonical([2, 1]))
-  expect(canonical(undefined)).toBe('[null]')
+})
+class Point { readonly x = 1 }
+test.each<[string, unknown]>([
+  ['a Map', new Map([['a', 1]])],
+  ['a Set', new Set([1])],
+  ['a Date', new Date(0)],
+  ['an instance of a class', new Point()],
+  ['undefined', undefined],
+  ['NaN', Number.NaN],
+  ['a function', () => 1],
+  ['a bigint', 1n],
+])('%s is not plain JSON, so it has no text', (_, value) => {
+  for (const place of [value, [value], { a: { b: value } }]) expect(() => canonical(place)).toThrow('plain JSON')
+})
+test('a list with a gap has no text', () => expect(() => canonical(new Array(1))).toThrow('plain JSON'))
+test('all of JSON has a text', () => {
+  const value = { b: [null, true, 'x', 1.5], a: {}, ['__proto__x']: [] }
+  expect(canonical(value)).toBe('[{"__proto__x":[],"a":{},"b":[null,true,"x",1.5]}]')
+  expect(canonical(Object.assign(Object.create(null), { a: 1 }))).toBe('[{"a":1}]')
 })

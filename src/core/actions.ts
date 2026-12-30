@@ -47,11 +47,23 @@ export type Action =
   | { readonly type: 'ask'; readonly question: NewQuestion }
   | { readonly type: 'clean_up'; readonly discard: boolean; readonly why: string }
 
+const targetOfForge = (action: ForgeAction): unknown => {
+  switch (action.type) {
+    case 'reply':
+      return [action.type, action.commentId]
+    case 'close':
+    case 'note_scope':
+      return [action.type]
+    default:
+      return action
+  }
+}
+
 // What the action is about, without its wording, which can change while the action stays the same.
 const targetOf = (a: Action): unknown => {
   switch (a.type) {
     case 'forge':
-      return a.action
+      return targetOfForge(a.action)
     case 'job':
       return [a.job.kind, a.job.problem]
     case 'work':

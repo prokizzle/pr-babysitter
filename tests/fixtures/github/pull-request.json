@@ -14,6 +14,7 @@
     "baseRefName": "main",
     "isDraft": false,
     "isCrossRepository": false,
+    "isInMergeQueue": false,
     "mergeable": "MERGEABLE",
     "reviewDecision": "CHANGES_REQUESTED",
     "updatedAt": "2026-12-22T20:26:37Z",

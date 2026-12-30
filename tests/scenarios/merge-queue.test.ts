@@ -7,8 +7,10 @@ import type { PrHistory } from '../../src/core/history.js'
 import type { RepoSettings } from '../../src/core/settings-schema.js'
 import type { Gh } from '../../src/plugins/github/gh.js'
 import { disarm, merge } from '../../src/plugins/github/merge.js'
+import { DEQUEUE } from '../../src/plugins/github/queries.js'
 import { aDecideInput, aHistory } from '../fakes/decide.js'
-import { HEAD, NOW, writer } from '../fakes/facts.js'
+import { aComment, aReading, HEAD, NOW, read, writer } from '../fakes/facts.js'
+import { fakeGitHub } from '../fakes/github.js'
 
 const REF = { repo: 'octo/app', path: '/clone', pr: 7 }
 const VIEWER = 'owner'
@@ -24,7 +26,11 @@ const aQueueRepo = () => {
     else armedAt = NOW + ++armings
     return ''
   }
-  const graphql = async () => ({
+  const graphql = async (query: string) => {
+    if (query === DEQUEUE) isQueued = false
+    return answer()
+  }
+  const answer = () => ({
     viewer: { login: VIEWER },
     repository: {
       pullRequest: {
@@ -36,6 +42,7 @@ const aQueueRepo = () => {
   return {
     gh: { command, graphql } as unknown as Gh,
     armedAt: () => armedAt,
+    isQueued: () => isQueued,
     allow: () => { isAllowed = true },
   }
 }
@@ -74,5 +81,31 @@ test.each<Partial<RepoSettings>>([{ mergeWhen: 'awake' }, { merge: 'admin' }])(
     repo.allow()
     const third = await pass(repo, second.history, settings)
     expect(third).toMatchObject({ type: 'merge', id: first.id, result: { done: true, armedAt: null } })
+  },
+)
+
+test.each<Partial<RepoSettings>>([{ mergeWhen: 'awake' }, { mergeWhen: 'anytime' }, { merge: 'admin' }])(
+  '%o: a PR in the queue is left to GitHub, and a new hold takes it out',
+  async (settings) => {
+    const repo = aQueueRepo()
+    repo.allow()
+    const { history } = await pass(repo, aHistory(), settings)
+    expect(repo.isQueued()).toBe(true)
+
+    // What the plugin says about such a PR.
+    const gh = fakeGitHub()
+    gh.pr({ isInMergeQueue: true, autoMergeRequest: null })
+    const { armed, autoMerge } = await gh.facts()
+    const queued = { facts: { armed, autoMerge }, history, settings, profile: { mergeQueue: true } }
+    expect(decide(aDecideInput(queued)).action).toMatchObject({ type: 'none', outcome: 'merge-ready' })
+
+    const held = aDecideInput({
+      ...queued,
+      facts: { ...queued.facts, comments: read([aComment()]) },
+      history: { ...history, readings: [aReading({ kind: 'hold' })] },
+    })
+    expect(decide(held).action).toEqual({ type: 'forge', action: { type: 'disarm' } })
+    expect(await disarm(repo.gh, REF)).toMatchObject({ done: true })
+    expect(repo.isQueued()).toBe(false)
   },
 )

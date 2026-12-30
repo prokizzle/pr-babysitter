@@ -14,7 +14,9 @@ const pull = z.object({
   author: graphqlAccount,
   repository: z.object({ nameWithOwner: z.string() }),
 })
-const reference = z.object({ source: z.union([pull, z.object({ __typename: z.string() })]) })
+// Only an issue may lack the fields of a PR. A PR without them is an error, or it would count as "no newer PR".
+const issue = z.object({ __typename: z.literal('Issue') })
+const reference = z.object({ source: z.discriminatedUnion('__typename', [pull, issue]) })
 type Pull = z.output<typeof pull>
 
 const referencesOfPr = z.object({
@@ -42,7 +44,7 @@ export const readSupersededBy = async (
         .timelineItems,
   )
   const newer = references
-    .flatMap(({ source }) => ('number' in source ? [source] : []))
+    .flatMap(({ source }) => (source.__typename === 'PullRequest' ? [source] : []))
     .filter(
       (p) =>
         p.repository.nameWithOwner.toLowerCase() === repo.toLowerCase() &&

@@ -142,6 +142,16 @@ export const resolutionKey = (t: Thread, f: PrFacts, k: Known): string => {
   return JSON.stringify([t.id, others])
 }
 
+// Comments by bots in unresolved threads that were not dealt with in their current version. Outside a thread
+// they are often status reports that change after every push, so those are never open.
+export const openBotComments = (f: PrFacts, k: Known): readonly Comment[] => {
+  if (!f.threads.ok || !f.comments.ok) return []
+  const inOpenThread = new Set(f.threads.value.filter((t) => !t.resolved).flatMap((t) => t.comments))
+  return f.comments.value.filter(
+    (c) => c.author.kind === 'bot' && inOpenThread.has(c.id) && !isOurs(c, k) && !isHandled(c, k),
+  )
+}
+
 // Unresolved, with nothing left to do in them.
 export const finishedThreads = (f: PrFacts, k: Known): readonly Thread[] => {
   if (!f.threads.ok || !f.comments.ok) return []
@@ -150,13 +160,12 @@ export const finishedThreads = (f: PrFacts, k: Known): readonly Thread[] => {
   const stillOpen = new Set([
     ...unreadComments(f, k).map((c) => c.id),
     ...[...openHolds(f, k), ...openQuestions(f, k)].map((w) => w.commentId),
-    ...[...act, ...listOnly].map((c) => c.id),
+    ...[...act, ...listOnly, ...openBotComments(f, k)].map((c) => c.id),
   ])
   const isDone = (id: string): boolean => {
     const comment = byId.get(id)
     if (comment === undefined) return false
-    if (isOurs(comment, k) || isHandled(comment, k)) return true
-    return comment.author.kind === 'person' && !stillOpen.has(id)
+    return isOurs(comment, k) || isHandled(comment, k) || !stillOpen.has(id)
   }
   return f.threads.value.filter(
     (t) =>

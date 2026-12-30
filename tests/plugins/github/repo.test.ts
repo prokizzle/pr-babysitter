@@ -27,6 +27,25 @@ describe('the profile', () => {
     const rules = { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ parameters: {} }, { parameters: { allowedMergeMethods: ['MERGE'] } }] }
     expect((await profile({ defaultBranchRef: { rules } }).profile).methods).toEqual(['merge'])
   })
+  describe('with branch rules on more than one page', () => {
+    const rules = (allowed: string, endCursor: string | null) =>
+      ({ rules: { pageInfo: { hasNextPage: endCursor !== null, endCursor }, nodes: [{ parameters: { allowedMergeMethods: allowed.split(' ') } }] } })
+    const next = (defaultBranchRef: Json) => ({ json: { data: { repository: { defaultBranchRef } } } })
+    test('every page counts', async () => {
+      const { gh, profile: asked } = profile({ defaultBranchRef: rules('SQUASH REBASE MERGE', 'p2') })
+      gh.answer('graphql BranchRules after=p2', next(rules('REBASE MERGE', 'p3')))
+      gh.answer('graphql BranchRules after=p3', next(rules('MERGE SQUASH', null)))
+      expect((await asked).methods).toEqual(['merge'])
+    })
+    test.each<[string, Json]>([
+      ['fails', { error: 'HTTP 502' }],
+      ['is gone', next(null)],
+    ])('a page that %s fails the read', async (_, answer) => {
+      const { gh, profile: asked } = profile({ defaultBranchRef: rules('MERGE', 'p2') })
+      gh.answer('graphql BranchRules after=p2', answer)
+      await expect(asked).rejects.toThrow()
+    })
+  })
   test('a merge queue', async () => expect((await profile({ mergeQueue: { id: 'MQ_1' } }).profile).mergeQueue).toBe(true))
   test('a repo without checks', async () =>
     expect(await profile({ ...noChecks, ...workflow('on: push\n# not for pull_request\n') }).profile)

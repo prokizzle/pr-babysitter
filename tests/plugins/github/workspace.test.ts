@@ -156,14 +156,44 @@ describe('push', () => {
     g.git(g.clone, 'config', 'core.hooksPath', '.husky')
     const hook = `#!/bin/sh\ntouch '${mark}'\n`
     const head = g.commit(BRANCH, Object.fromEntries(['pre-push', 'post-checkout', 'pre-rebase', 'post-rewrite'].map((h) => [`.husky/${h}`, hook])))
-    const { path } = await g.ask('start', head)
+    const { path, status } = await g.ask('start', head)
+    expect([status, existsSync(mark)]).toEqual(['ok', false])
     g.change(path ?? '', 'fix.txt', 'x')
     g.commit('main', { 'app.txt': 'two\n' })
+    // The test's own commits run the hooks.
     rmSync(mark, { force: true })
     expect((await g.ask('rebase', head)).status).toBe('ok')
     expect((await g.ask('push', head)).status).toBe('ok')
     expect(existsSync(mark)).toBe(false)
   })
+})
+
+test('a file watcher that the clone names never runs', async () => {
+  const g = githubClone()
+  const mark = join(g.gh.folder, 'watcher-ran')
+  const watcher = join(g.gh.folder, 'watcher')
+  writeFileSync(watcher, `#!/bin/sh\ntouch '${mark}'\n`, { mode: 0o755 })
+  g.git(g.clone, 'config', 'core.fsmonitor', watcher)
+  // The test's own commands run it, so it is a real one.
+  const wasRun = () => {
+    const ran = existsSync(mark)
+    rmSync(mark, { force: true })
+    return ran
+  }
+  g.git(g.clone, 'status')
+  expect(wasRun()).toBe(true)
+
+  const path = await started(g)
+  expect(wasRun()).toBe(false)
+  g.change(path, 'fix.txt', 'x')
+  g.commit('main', { 'list.txt': 'b\n' })
+  expect(wasRun()).toBe(true)
+  expect((await g.ask('rebase', g.head)).status).toBe('ok')
+  expect(wasRun()).toBe(false)
+  const { status, headSha } = await g.ask('push', g.head)
+  expect([status, wasRun()]).toEqual(['ok', false])
+  expect((await g.ask('leave', headSha ?? '')).status).toBe('ok')
+  expect(wasRun()).toBe(false)
 })
 
 describe('rebase and push', () => {
