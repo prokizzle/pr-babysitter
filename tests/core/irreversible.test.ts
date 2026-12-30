@@ -133,6 +133,7 @@ const RISKY = [
   'db/schema.rb',
   'infra/main.tf',
   'infra/main.tf.json',
+  'migrations/meta/data.json',
 ]
 const HARMLESS = [
   'src/app.ts',
@@ -141,6 +142,7 @@ const HARMLESS = [
   'migrations/README.md',
   'docs/migrations/notes.txt',
   'docs/drop.sql.md',
+  'drizzle/migrations/meta/0042_snapshot.json',
 ]
 
 describe('risky places', () => {
@@ -247,4 +249,15 @@ describe('an unclear undo part is matched', () => {
     const patch = '@@ -1,2 +1,2 @@\n--- +goose Down\n+DROP TABLE b;'
     expect(findIrreversible([file(SQL, patch)])).toHaveLength(1)
   })
+})
+
+test('a DELETE whose WHERE is very far away counts as one without', () => {
+  const far = (gap: number) => findIrreversible([file(SQL, added(`DELETE FROM users ${' '.repeat(gap)} WHERE id = 1;`))])
+  expect(far(1000)).toEqual([])
+  expect(far(3000)).toHaveLength(1)
+})
+test.each(['-- DELETE FROM x ', '/*DELETE FROM a*/ ', 'DELETE FROM x '])('a long line of many %j is read in no time', (part) => {
+  const started = performance.now()
+  expect(findIrreversible([file(SQL, added(part.repeat(300_000 / part.length)))]).length).toBeGreaterThan(0)
+  expect(performance.now() - started).toBeLessThan(3000)
 })

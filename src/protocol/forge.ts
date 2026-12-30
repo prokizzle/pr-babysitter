@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { Forge, ForgeAction } from '../core/ports.js'
 import { CHECK, type MethodsOf } from './messages.js'
 
+export { isRiskyPlace } from '../core/irreversible.js'
 export type * from '../core/facts.js'
 export type {
   ActResult,

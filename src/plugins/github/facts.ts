@@ -7,6 +7,7 @@ import { readConversation } from './conversation.js'
 import { dependencyUpdate } from './dependency-bots.js'
 import { readFiles, readPatchId } from './diff.js'
 import { attempt, createGh, GhError } from './gh.js'
+import { withMissingPatches } from './missing-patches.js'
 import type { Environment } from './process.js'
 import { ownFacts, readFreshness, readPullRequest } from './pull-request.js'
 import { readPushes } from './pushes.js'
@@ -31,7 +32,8 @@ const withRights = async <T extends Review | Comment>(
 const pushesWithRights = async (pushes: readonly Push[], canWrite: Rights): Promise<Read<readonly Push[]>> =>
   attempt(Promise.all(pushes.map(async (p) => ({ ...p, by: await personWithRights(p.by, canWrite) }))))
 
-export const readFacts = async (env: Environment, { repo, pr }: PrRef, signal: AbortSignal): Promise<PrFacts> => {
+export const readFacts = async (env: Environment, ref: PrRef, signal: AbortSignal): Promise<PrFacts> => {
+  const { repo, pr } = ref
   const gh = createGh(env, signal)
   const canWrite = createRights(gh, repo)
   const { viewer, pull } = await readPullRequest(gh, repo, pr)
@@ -40,7 +42,7 @@ export const readFacts = async (env: Environment, { repo, pr }: PrRef, signal: A
     attempt(readChecks(gh, repo, pr)),
     readConversation(gh, repo, pr, viewer),
     attempt(readRequests(gh, repo, pr, Date.parse(own.updatedAt))),
-    attempt(readFiles(gh, repo, pr, pull.changedFiles)),
+    attempt(readFiles(gh, repo, pr, pull.changedFiles).then((files) => withMissingPatches(env, ref, own, files, signal))),
     attempt(readPushes(gh, pull.headRepository?.nameWithOwner ?? null, own.headBranch, own.headSha)),
     readPatchId(gh, repo, pr, env, signal),
     readSupersededBy(gh, repo, pr, canWrite),

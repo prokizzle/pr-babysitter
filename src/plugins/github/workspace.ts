@@ -3,35 +3,19 @@
 import { fileURLToPath } from 'node:url'
 import type { WorkspaceRequest, WorkspaceResult } from '../../protocol/forge.js'
 import { GhError } from './gh.js'
-import { run, type Environment } from './process.js'
+import { gitEnvironment, run, type Environment } from './process.js'
 import { findWorktree, isUnder, type Worktree } from './worktree-records.js'
 
 const SCRIPT = fileURLToPath(new URL('../../../vendor/babysit-prs/references/pr-branch.sh', import.meta.url))
 const CONFLICTS = 2
 
-// Hooks are code of the PR, and would run outside the sandbox. So would a file watcher that the clone names.
-const GIT_CONFIG = [
-  ['core.hooksPath', '/dev/null'],
-  ['core.fsmonitor', 'false'],
-] as const
-
 const scriptEnvironment = (env: Environment, { repo, folder }: WorkspaceRequest): Environment => ({
-  ...env,
+  ...gitEnvironment(env),
   NO_COLOR: '1',
   CLICOLOR_FORCE: '0',
   GH_PROMPT_DISABLED: '1',
   GH_REPO: repo,
   PR_WORKTREES: folder,
-  // Nobody is there to answer.
-  GIT_TERMINAL_PROMPT: '0',
-  GIT_EDITOR: 'true',
-  GIT_CONFIG_COUNT: String(GIT_CONFIG.length),
-  ...Object.fromEntries(
-    GIT_CONFIG.flatMap(([key, value], i) => [
-      [`GIT_CONFIG_KEY_${i}`, key],
-      [`GIT_CONFIG_VALUE_${i}`, value],
-    ]),
-  ),
 })
 
 const stopped = (detail: string, path: string | null = null, headSha: string | null = null): WorkspaceResult =>

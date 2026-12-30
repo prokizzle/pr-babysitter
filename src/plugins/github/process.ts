@@ -6,6 +6,26 @@ import { promisify } from 'node:util'
 
 export type Environment = Readonly<Record<string, string | undefined>>
 
+// Hooks are code of the PR, and would run outside the sandbox. So would a file watcher that the clone names.
+const GIT_CONFIG = [
+  ['core.hooksPath', '/dev/null'],
+  ['core.fsmonitor', 'false'],
+] as const
+
+export const gitEnvironment = (env: Environment): Environment => ({
+  ...env,
+  // Nobody is there to answer.
+  GIT_TERMINAL_PROMPT: '0',
+  GIT_EDITOR: 'true',
+  GIT_CONFIG_COUNT: String(GIT_CONFIG.length),
+  ...Object.fromEntries(
+    GIT_CONFIG.flatMap(([key, value], i) => [
+      [`GIT_CONFIG_KEY_${i}`, key],
+      [`GIT_CONFIG_VALUE_${i}`, value],
+    ]),
+  ),
+})
+
 export interface RunOptions {
   readonly env: Environment
   readonly signal: AbortSignal

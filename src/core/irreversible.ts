@@ -35,8 +35,12 @@ const STATEMENT_END =
 // Not `x.where(...)` and not `{ where: ... }`.
 const WHERE = /(?<!\.)\bWHERE\b(?!\s*:)/i
 
-const isRisky = ({ path }: ChangedFile): boolean =>
-  !PROSE.test(path) && RISKY_PLACES.some((place) => place.test(path))
+// A picture of the schema that a tool wrote beside its migrations. It is only compared, and never runs.
+const SNAPSHOT = /(?:^|\/)meta\/\d+_snapshot\.json$/i
+
+export const isRiskyPlace = (path: string): boolean =>
+  !PROSE.test(path) && !SNAPSHOT.test(path) && RISKY_PLACES.some((place) => place.test(path))
+const isRisky = ({ path }: ChangedFile): boolean => isRiskyPlace(path)
 
 // Runs of added lines, without the undo part of a migration. No statement goes on from one to the next.
 const addedBlocks = (path: string, patch: string): readonly string[] => {
@@ -55,6 +59,9 @@ const addedBlocks = (path: string, patch: string): readonly string[] => {
 const withoutComments = (text: string): string =>
   text.replace(SQL_COMMENT, (comment) => comment.replace(/[^\n]/g, ' '))
 
+// A WHERE that comes later than this is not looked for. Without a limit, a long line full of deletions takes minutes.
+const LONGEST_STATEMENT = 2000
+
 const hasWhere = (afterDelete: string): boolean => {
   const code = afterDelete.replace(TABLE, '')
   const end = code.search(STATEMENT_END)
@@ -67,8 +74,9 @@ const destructivePositions = (block: string): readonly number[] => {
   const isWholeTable = (m: RegExpExecArray): boolean => {
     const end = m.index + m[0].length
     const isInComment = code.charAt(m.index) === ' '
-    const restOfLine = () => withoutComments(block.slice(end).split('\n', 1).join(''))
-    return !hasWhere(isInComment ? restOfLine() : code.slice(end))
+    const after = (text: string) => text.slice(end, end + LONGEST_STATEMENT)
+    const restOfLine = () => withoutComments(after(block).split('\n', 1).join(''))
+    return !hasWhere(isInComment ? restOfLine() : after(code))
   }
   return [block, code].flatMap((text) => [
     ...DESTROYS.flatMap((pattern) => [...text.matchAll(pattern)]),

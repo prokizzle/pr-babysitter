@@ -6,7 +6,14 @@ import { run, type Environment } from './process.js'
 
 const TOO_LARGE = 406
 
-const file = z.object({ filename: z.string().min(1), status: z.string(), patch: z.string().optional() })
+const file = z.object({
+  filename: z.string().min(1), status: z.string(), patch: z.string().optional(), previous_filename: z.string().min(1).optional(),
+})
+
+export interface ListedFile extends ChangedFile {
+  // The path before it was renamed.
+  readonly former: string | null
+}
 
 // GitHub lists at most 3000 files and does not say that there are more.
 export const readFiles = async (
@@ -14,11 +21,11 @@ export const readFiles = async (
   repo: string,
   pr: number,
   expected: number,
-): Promise<readonly ChangedFile[]> => {
+): Promise<readonly ListedFile[]> => {
   const files = await gh.list(`repos/${repo}/pulls/${pr}/files?per_page=100`, file)
   if (files.length !== expected)
     throw new GhError(`GitHub listed ${files.length} of ${expected} changed files`)
-  return files.map((f) => ({ path: f.filename, status: f.status, patch: f.patch ?? null }))
+  return files.map((f) => ({ path: f.filename, status: f.status, patch: f.patch ?? null, former: f.previous_filename ?? null }))
 }
 
 // Stays the same when the PR is rebased without a change of its own. null: there is none.

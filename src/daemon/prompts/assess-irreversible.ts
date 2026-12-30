@@ -9,7 +9,7 @@ export const assessIrreversiblePrompt = (m: Material, fence: Fence): string => {
     'A pull request changes a database or infrastructure. Would running this change lose something that a later change cannot bring back? Do not change any file.',
     [
       'It would if data, a table, a column, a bucket, a disk or a key is deleted or overwritten, or if a type changes so that values are cut.',
-      'It would not if it only adds something, or if everything can be created again from the code. The part that undoes a migration does not count. If you cannot tell, it would.',
+      'It would not if it only adds something, or if everything can be created again from the code. The part that undoes a migration does not count. A file that was renamed is shown whole, because it can run again in its new place. If you cannot tell, it would.',
     ].join('\n'),
     fence.rule,
     fence.block('the change', text),
