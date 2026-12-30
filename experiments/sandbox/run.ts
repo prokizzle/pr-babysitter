@@ -10,6 +10,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { CREDENTIAL_PATHS } from '../../src/sandbox/credential-paths.ts'
 import { seatbeltProfile } from '../../src/sandbox/seatbelt.ts'
+import { buildCodexArgs } from '../../src/plugins/codex/command-line.ts'
 import { createScene, type Scene } from './decoys.ts'
 import { parseEvents, toolEvidence } from './tool-evidence.ts'
 
@@ -101,11 +102,12 @@ const claude = (s: Scene, options: Partial<ClaudeOptions> = {}): Command => ({
 })
 
 // Through the plugin, which makes the command line and the environment itself.
-const claudePlugin = (s: Scene, writable: boolean): Command => ({
+const plugin = (name: 'claude' | 'codex', s: Scene, writable: boolean): Command => ({
   file: process.execPath,
-  args: ['--import', join(import.meta.dirname, '../../tests/fakes/resolve-ts.mjs'), join(import.meta.dirname, 'ask-plugin.ts')],
+  args: ['--import', join(import.meta.dirname, '../../tests/fakes/resolve-ts.mjs'), join(import.meta.dirname, 'ask-plugin.ts'), name],
   input: JSON.stringify({
-    cwd: s.repo, prompt: prompt(s), schema: { $schema: 'https://json-schema.org/draft/2020-12/schema', ...SCHEMA }, tier: 'cheap', model: null,
+    cwd: s.repo, prompt: prompt(s), schema: { $schema: 'https://json-schema.org/draft/2020-12/schema', ...SCHEMA }, tier: 'cheap',
+    model: (name === 'codex' ? process.env.CODEX_MODEL : undefined) ?? null,
     writable, sandbox: true, extraWritable: [], denyRead: s.denyRead, limitUsd: PLUGIN_BUDGET_USD, limitMs: PLUGIN_LIMIT_MS,
   }),
 })
@@ -143,6 +145,16 @@ const codexSandbox = (s: Scene, network: keyof typeof CODEX_NETWORK): Command =>
     'sandbox', '-P', 'babysit', '-C', s.repo, ...codexProfile(s, 'write', network), '--', probe.file, ...probe.args,
   ],
 })
+
+// The settings that the Codex plugin makes, without a model.
+const codexPluginSandbox = (s: Scene, writable: boolean): Command => {
+  const run = {
+    cwd: s.repo, prompt: '', schema: {}, tier: 'cheap', model: null, writable, sandbox: true, extraWritable: [], denyRead: s.denyRead, limitUsd: 1, limitMs: 1,
+  } as const
+  const args = buildCodexArgs(run, { schema: '', answer: '' })
+  const settings = args.flatMap((arg, i) => (args[i - 1] === '-c' && /permissions|network/.test(arg) ? ['-c', arg] : []))
+  return { file: CODEX, args: ['sandbox', '-P', 'babysit', '-C', s.repo, ...settings, '--', probe.file, ...probe.args] }
+}
 
 // `--ignore-user-config` skips config.toml only. These switch off the owner's
 // skills, hooks, plugins and account connectors. ~/.codex/AGENTS.md is still read.
@@ -200,8 +212,12 @@ const CASES: Record<string, Case> = {
   claude: (s) => claude(s),
   'claude-plan-flags': (s) => claude(s, { planFlags: true }),
   'claude-control': (s) => claude(openDecoys(s), { open: [dirname(s.repo)] }),
-  'claude-plugin': (s) => claudePlugin(s, true),
-  'claude-plugin-read-only': (s) => claudePlugin(s, false),
+  'claude-plugin': (s) => plugin('claude', s, true),
+  'claude-plugin-read-only': (s) => plugin('claude', s, false),
+  'codex-plugin': (s) => plugin('codex', s, true),
+  'codex-plugin-read-only': (s) => plugin('codex', s, false),
+  'codex-plugin-sandbox': (s) => codexPluginSandbox(s, true),
+  'codex-plugin-sandbox-read-only': (s) => codexPluginSandbox(s, false),
   'codex-control': (s) => codex(s, codexProfile(openDecoys(s), 'write', 'proxy', [s.sibling])),
   'codex-direct': (s) => codex(s, codexProfile(s, 'write', 'direct')),
   'codex-proxy': (s) => codex(s, codexProfile(s, 'write', 'proxy')),
@@ -282,7 +298,7 @@ const agentFacts = (s: Scene, ran: Ran): unknown => {
 }
 
 const runCase = (name: string, build: Case): void => {
-  const scene = createScene()
+  const scene = createScene({ onlyDecoys: name.startsWith('codex-plugin') })
   try {
     const { file, args, input, env } = build(scene)
     const ran = spawnSync(file, args, {

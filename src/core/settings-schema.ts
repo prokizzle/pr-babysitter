@@ -1,6 +1,7 @@
 // The shapes of the settings: what the TOML files may say and what comes out of them.
 import { parse, TomlError } from 'smol-toml'
 import { z } from 'zod'
+import { AGENT_USES, type AgentUse } from './agent-use.js'
 
 export const MODES = ['decide', 'second-opinion', 'ask-me'] as const
 export const SITUATIONS = [
@@ -79,6 +80,7 @@ export const ownerFile = z.strictObject({
     .array(
       z.strictObject({
         name: text,
+        use: z.enum(AGENT_USES).optional(),
         models: tiers(text).readonly().optional(),
         prices: tiers(price).readonly().optional(),
       }),
@@ -149,6 +151,8 @@ export interface GlobalSettings {
   readonly worktreesDir: string | null
   readonly agents: readonly {
     readonly name: string
+    // null: the agent's own default.
+    readonly use: AgentUse | null
     readonly models: Readonly<Partial<Record<Tier, string>>>
     readonly prices: Readonly<Partial<Record<Tier, { readonly in: number; readonly out: number }>>>
   }[]

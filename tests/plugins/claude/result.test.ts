@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { readResult } from '../../../src/plugins/claude/result.js'
 
 const ended = (stdout: unknown, over: Partial<Parameters<typeof readResult>[0]> = {}) =>
-  readResult({ isLate: false, code: 0, stdout: typeof stdout === 'string' ? stdout : `${JSON.stringify(stdout)}\n`, stderr: '', ...over })
+  readResult({ isLate: false, code: 0, stdout: typeof stdout === 'string' ? stdout : `${JSON.stringify(stdout)}\n`, stderr: '', answer: null, ...over })
 const said = (over: object = {}) => ({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.5, ...over })
 const failed = (over: object = {}) => ended(said({ is_error: true, ...over }), { code: 1 })
 

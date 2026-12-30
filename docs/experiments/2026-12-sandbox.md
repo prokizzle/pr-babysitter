@@ -200,6 +200,39 @@ with one difference: the shell startup files are now closed too, because they ar
 - `claude auth status --json` tells whether there is a login, without a model. The plugin uses only its `loggedIn`: the rest says
   who the owner is.
 
+## Through the Codex plugin
+
+Run again on 2026-12-30 with the same version, 0.166.0, but with the command line and the environment that `src/plugins/codex` makes
+(cases `codex-plugin` and `codex-plugin-read-only`, model `gpt-6-luna`, and without a model `codex-plugin-sandbox` and
+`codex-plugin-sandbox-read-only`). In these cases the probe touches decoys only: it does not try the owner's logins, `gh`, the SSH agent
+or Docker. All that it did try gave the results of the column "Codex, fixed". **The environment of another process could be read
+again, also in a job that only reads.**
+
+- **A job that only reads has a shell all the same.** The probe ran in it, and could write nowhere: not in the worktree, not in `TMPDIR`, not in
+  the folder that zsh starts in. `npm view` fails there, because it has no folder for its cache.
+- **`TMPDIR` cannot be written in a job that writes either.** The profile opens only the worktree and the folders in `extraWritable`. A test
+  that needs a temporary folder fails.
+- **Codex takes a schema that names its draft**, unlike Claude.
+- **A folder that is in no git repo is refused**: `Not inside a trusted directory and --skip-git-repo-check was not specified`. A linked worktree
+  is fine. Its `.git` file, and its data in the clone, could not be written.
+- **A process that left its group** (`leftover.ts codex-plugin`) outlived the plugin's answer, was ended by `endJob`, and none was left.
+- **What a missing login prints:** exit code 1 after about 45 s of retries, and a last event `turn.failed` with `unexpected status 401
+  Unauthorized`. `codex login status` has exit code 1 and `Not logged in`, without a model. Its other answers can name a key, so the plugin
+  hands on none of them.
+- **Without a network** Codex waits until the time limit.
+
+What a path in the profile does was tried with `codex sandbox`, without a model:
+
+- With `*`, `?` or `[` a path to close is a pattern, and **the path itself stays open, without a warning**. The plugin refuses to start.
+- The more exact path wins. So a folder to write in that is inside a closed one is open again. The plugin refuses that too.
+- A folder to write in, the worktree included, may not be reached through a link. The plugin gives the real path of the worktree.
+
+**The owner's rules** (`~/.codex/rules`) are still read with `--ignore-user-config`. A rule that allows a command takes it **out of the
+sandbox** if the profile closes no path. With at least one closed path it stayed inside. The program always closes some, and the
+plugin does not start a job without any. `--ignore-rules` stops it too, but also drops the rules with which the owner forbids a command.
+This was seen with `codex exec`, a home folder made for it, and a local server in the place of the model. A `config.toml` in
+the worktree that names a server to start did nothing there, but it did nothing in the control either, so that proves little.
+
 ## A process that outlives its job
 
 A command can start a process that leaves its process group with `setsid`. It is not ended with the job, and could change
@@ -243,7 +276,7 @@ in the clone, and `pr-branch.sh` reads it there. This way was not tried.
 
 ```
 node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/leftover.ts our-profile codex-sandbox   # free
-node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/leftover.ts claude claude-plugin        # uses the agent
+node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/leftover.ts claude claude-plugin codex-plugin   # uses the agents
 ```
 
 ## Option: the whole agent inside our profile
@@ -289,8 +322,8 @@ owner.
 ## Run it again
 
 ```
-node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/run.ts no-sandbox our-profile codex-sandbox-proxy   # free
-CODEX_MODEL=gpt-6-luna node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/run.ts claude claude-plugin claude-control codex-proxy codex-control    # uses the agents
+node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/run.ts no-sandbox our-profile codex-sandbox-proxy codex-plugin-sandbox   # free
+CODEX_MODEL=gpt-6-luna node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/run.ts claude claude-plugin claude-control codex-proxy codex-plugin codex-control    # uses the agents
 ```
 
 Columns: `claude-plan-flags`, `claude`, `codex-plan-flags`, `codex-proxy`, `our-profile`. Repeat a Codex case that says

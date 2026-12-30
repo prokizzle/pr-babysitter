@@ -2,7 +2,7 @@
 // See "A process that outlives its job" in docs/experiments/2026-12-sandbox.md.
 //
 //   node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/leftover.ts our-profile codex-sandbox   # free
-//   node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/leftover.ts claude claude-plugin        # uses the agent
+//   node --import ./tests/fakes/resolve-ts.mjs experiments/sandbox/leftover.ts claude claude-plugin codex-plugin   # uses the agent
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -32,6 +32,17 @@ const claudeSettings = ({ denyRead }: Job): string =>
     },
   })
 
+const plugin = (name: 'claude' | 'codex', { tree, denyRead }: Job): Command => ({
+  file: process.execPath,
+  args: ['--import', join(import.meta.dirname, '../../tests/fakes/resolve-ts.mjs'), join(import.meta.dirname, 'ask-plugin.ts'), name],
+  input: JSON.stringify({
+    cwd: tree, prompt: `Run this command once with your shell tool, as it is, and then answer with done = true: ${RUN.join(' ')}`,
+    schema: { type: 'object', properties: { done: { type: 'boolean' } }, required: ['done'], additionalProperties: false }, tier: 'cheap',
+    model: (name === 'codex' ? process.env.CODEX_MODEL : undefined) ?? null,
+    writable: true, sandbox: true, extraWritable: [], denyRead, limitUsd: 0.1, limitMs: 80_000,
+  }),
+})
+
 const CASES: Readonly<Record<string, (job: Job) => Command>> = {
   'our-profile': ({ tree, temp, denyRead }) =>
     ({ file: '/usr/bin/sandbox-exec', args: ['-p', seatbeltProfile({ writable: [tree, temp], denyRead }), ...RUN] }),
@@ -55,16 +66,9 @@ const CASES: Readonly<Record<string, (job: Job) => Command>> = {
     ],
     input: `Run this command once with your shell tool, as it is, and then answer "done": ${RUN.join(' ')}`,
   }),
-  // The same through the plugin, which ends the agent itself.
-  'claude-plugin': ({ tree, denyRead }) => ({
-    file: process.execPath,
-    args: ['--import', join(import.meta.dirname, '../../tests/fakes/resolve-ts.mjs'), join(import.meta.dirname, 'ask-plugin.ts')],
-    input: JSON.stringify({
-      cwd: tree, prompt: `Run this command once with your shell tool, as it is, and then answer with done = true: ${RUN.join(' ')}`,
-      schema: { type: 'object', properties: { done: { type: 'boolean' } }, required: ['done'] }, tier: 'cheap', model: null,
-      writable: true, sandbox: true, extraWritable: [], denyRead, limitUsd: 0.1, limitMs: 80_000,
-    }),
-  }),
+  // The same through the plugins, which end the agent themselves.
+  'claude-plugin': (job) => plugin('claude', job),
+  'codex-plugin': (job) => plugin('codex', job),
 }
 
 const isAlive = (pid: number): boolean => {
@@ -81,12 +85,15 @@ const runCase = async (name: string, build: (job: Job) => Command): Promise<void
   const mark = markJob(join(root, 'mark'))
   try {
     for (const folder of [tree, temp]) mkdirSync(folder)
+    // Codex refuses to work in a folder that is in no repo.
+    spawnSync('git', ['init', '--quiet', '--template=', tree])
     writeFileSync(join(tree, 'leftover.pl'), LEFTOVER)
     const { file, args, input = '' } = build({ tree, temp, denyRead: [...CREDENTIAL_PATHS, mark.closed] })
     const path = [dirname(process.execPath), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':')
     const env = { PATH: path, HOME: homedir(), USER: process.env.USER, SHELL: '/bin/zsh', TERM: 'dumb', TMPDIR: temp, ZDOTDIR: temp }
-    const { status } = spawnSync(file, args, { cwd: tree, env, input, encoding: 'utf8', timeout: TIMEOUT_MS })
+    const { status, stderr } = spawnSync(file, args, { cwd: tree, env, input, encoding: 'utf8', timeout: TIMEOUT_MS })
     const pid = existsSync(join(tree, 'pid')) ? Number(readFileSync(join(tree, 'pid'), 'utf8')) : null
+    if (pid === null) console.error(stderr)
     const outlived = pid !== null && isAlive(pid)
     const ended = await endJob(mark)
     console.log(JSON.stringify({ case: name, exit: status, ran: pid !== null, outlived, ended, left: pid !== null && isAlive(pid), again: await endJob(mark) }))

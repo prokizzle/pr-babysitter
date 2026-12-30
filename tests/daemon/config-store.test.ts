@@ -278,3 +278,10 @@ describe('the notifiers in the config', () => {
     expect(targetsOf(store.current().owner.global)).toMatchObject([{ plugin: 'mine', command: ['/x/mine'], events: null }])
   })
 })
+
+test('an agent in the config that does not exist is a mistake that is told', async () => {
+  const store = open()
+  write('config', '[[agent]]\nname = "cladue"\n')
+  await edited()
+  expect(store.problem()).toContain('config.toml: agent: there is no agent cladue')
+})

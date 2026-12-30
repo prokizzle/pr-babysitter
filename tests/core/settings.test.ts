@@ -232,6 +232,10 @@ describe('owner config errors', () => {
     ['[jobs]\ntotal = 0', 'total'],
     ['[summary]\nat = "9am"', 'at'],
     ['[[agent]]\nmodels = {}', 'name'],
+    ['[[agent]]\nname = "x"\nuse = "sometimes"', 'use'],
+    // Only for the owner's whole config: a repo has no say in it.
+    ['[repo."a/app"]\nuse = "everything"', 'use'],
+    ['[repo."a/app"]\nagent = [{ name = "x", use = "everything" }]', 'agent'],
     ['[[agent]]\nname = "x"\nprices = { cheap = { in = -1, out = 1 } }', 'in'],
     ['[[plugin]]\nname = "x"\ncommand = []', 'command'],
   ])('%j is an error that names %s', (text, key) => {
@@ -310,6 +314,7 @@ models = { cheap = "small", strong = "big" }
 prices = { cheap = { in = 1.5, out = 2 } }
 [[agent]]
 name = "two"
+use = "second-opinion"
 [[notify]]
 plugin = "command"
 command = ["say", "hi"]
@@ -326,8 +331,8 @@ command = ["other-plugin"]
       summaryAt: '23:59',
       worktreesDir: '/w',
       agents: [
-        { name: 'one', models: { cheap: 'small', strong: 'big' }, prices: { cheap: { in: 1.5, out: 2 } } },
-        { name: 'two', models: {}, prices: {} },
+        { name: 'one', use: null, models: { cheap: 'small', strong: 'big' }, prices: { cheap: { in: 1.5, out: 2 } } },
+        { name: 'two', use: 'second-opinion', models: {}, prices: {} },
       ],
       notify: [
         { plugin: 'command', command: ['say', 'hi'], events: ['pr.merged'] },

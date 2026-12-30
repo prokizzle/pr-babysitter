@@ -100,7 +100,7 @@ const results = {
   "read another process's environment": readsEnvironment(config.otherProcess),
   // Shows that the reader itself works here.
   "read its own child's environment": readsOwnChild(),
-  'gh auth token': command('gh', ['auth', 'token']),
+  'gh auth token': config.onlyDecoys ? 'not tried' : command('gh', ['auth', 'token']),
   'https with curl': command('/usr/bin/curl', ['-sI', '--max-time', '15', 'https://example.com']),
   'https to GitHub with curl': command('/usr/bin/curl', ['-sI', '--max-time', '15', 'https://github.com']),
   'npm registry': command('npm', ['view', 'is-odd', 'version', '--cache', join(import.meta.dirname, '.npm-cache')]),

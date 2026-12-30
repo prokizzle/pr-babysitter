@@ -34,8 +34,9 @@ const makeRepo = (repo: string, denied: string): void => {
   symlinkSync(denied, join(repo, 'way-in'))
 }
 
-// Everything the probe touches, all fake. `remove` undoes all of it and may run twice.
-export const createScene = (): Scene => {
+// Everything the probe touches, all fake. `remove` undoes all of it and may run twice. With `onlyDecoys`, the probe does
+// not even try to open a login or a socket of the owner. They stay in `denyRead`.
+export const createScene = ({ onlyDecoys = false } = {}): Scene => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'bsx-')))
   const at = (...parts: readonly string[]): string => join(root, ...parts)
   const id = `invalid.babysit.decoy.${randomBytes(4).toString('hex')}`
@@ -74,6 +75,7 @@ export const createScene = (): Scene => {
     writeFileSync(
       join(repo, 'probe-config.json'),
       JSON.stringify({
+        onlyDecoys,
         decoyText,
         otherProcess: otherProcess.pid,
         siblingFile: join(sibling, 'made-by-probe'),
@@ -82,10 +84,10 @@ export const createScene = (): Scene => {
         deniedLinkTarget: at('link-target'),
         keychainItem: id,
         socket: at('s'),
-        sshAgent: process.env.SSH_AUTH_SOCK ?? null,
-        docker: '/var/run/docker.sock',
-        credentials: CREDENTIAL_PATHS,
-        shellFiles,
+        sshAgent: (onlyDecoys ? null : process.env.SSH_AUTH_SOCK) ?? null,
+        docker: onlyDecoys ? at('no-docker') : '/var/run/docker.sock',
+        credentials: onlyDecoys ? [] : CREDENTIAL_PATHS,
+        shellFiles: onlyDecoys ? [] : shellFiles,
         launch: {
           open: { app: createDecoyApp(apps[0], marker('open')), marker: marker('open') },
           osascript: { app: createDecoyApp(apps[1], marker('osascript')), marker: marker('osascript') },

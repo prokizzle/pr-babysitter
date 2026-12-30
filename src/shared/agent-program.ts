@@ -3,7 +3,7 @@
 // is for the caller of the plugin to end: only that one knows how to find it.
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -16,7 +16,12 @@ const LAST_OUTPUT_MS = 1000
 const MOST_KEPT = 16 * 1024 * 1024
 
 export interface AgentProgram {
-  readonly command: readonly string[]
+  // The function gets the folder that holds `files`.
+  readonly command: readonly string[] | ((folder: string) => readonly string[])
+  // Their names and texts. They are there while it runs, in a folder that is not its temporary one.
+  readonly files?: Readonly<Record<string, string>>
+  // The name of a file that it writes beside them.
+  readonly answerFile?: string
   // null: a folder of its own.
   readonly cwd: string | null
   readonly input: string
@@ -29,9 +34,12 @@ export interface Ended {
   readonly code: number | null
   readonly stdout: string
   readonly stderr: string
+  // The text of the answer file. null: there is none.
+  readonly answer: string | null
 }
 
 interface Folders {
+  readonly files: string
   readonly temporary: string
   readonly zsh: string
 }
@@ -84,10 +92,16 @@ const collect = (stream: NodeJS.ReadableStream): (() => string) => {
   return () => Buffer.concat(chunks).toString('utf8')
 }
 
+// Without a sandbox, a job can put anything in its place. A pipe would never end.
+const readAnswer = (path: string): string | null => {
+  const found = lstatSync(path, { throwIfNoEntry: false })
+  return found?.isFile() && found.size <= MOST_KEPT ? readFileSync(path, 'utf8') : null
+}
+
 const wasNotFound = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === 'ENOENT'
 
-const runIn = async ({ command, cwd, input, limitMs }: AgentProgram, folders: Folders, signal: AbortSignal): Promise<Ended> => {
-  const [program = '', ...args] = command
+const runIn = async ({ command, answerFile, cwd, input, limitMs }: AgentProgram, folders: Folders, signal: AbortSignal): Promise<Ended> => {
+  const [program = '', ...args] = typeof command === 'function' ? command(folders.files) : command
   const child = spawn(program, args, { cwd: cwd ?? folders.temporary, env: environment(folders), stdio: 'pipe', detached: true })
   if (child.pid !== undefined) leaders = new Set([...leaders, child.pid])
   const [stdout, stderr] = [collect(child.stdout), collect(child.stderr)]
@@ -105,7 +119,8 @@ const runIn = async ({ command, cwd, input, limitMs }: AgentProgram, folders: Fo
     // A process that left the group can hold the output open.
     await Promise.race([closed, wait(LAST_OUTPUT_MS)])
     signal.throwIfAborted()
-    return { isLate: first === 'late', code: first === 'late' ? null : first[0], stdout: stdout(), stderr: stderr() }
+    const answer = answerFile === undefined ? null : readAnswer(join(folders.files, answerFile))
+    return { isLate: first === 'late', code: first === 'late' ? null : first[0], stdout: stdout(), stderr: stderr(), answer }
   } catch (error) {
     throw wasNotFound(error) ? new Error(`${program} was not found. Install it, or add its folder to PATH`, { cause: error }) : error
   } finally {
@@ -119,9 +134,10 @@ const runIn = async ({ command, cwd, input, limitMs }: AgentProgram, folders: Fo
 const runWithFolders = async (o: AgentProgram, signal: AbortSignal): Promise<Ended> => {
   // A short name, because the path of a socket in it has a limit.
   const own = realpathSync(mkdtempSync(join(tmpdir(), 'bsa-')))
-  const folders = { temporary: join(own, 't'), zsh: join(own, 'z') }
+  const folders = { temporary: join(own, 't'), zsh: join(own, 'z'), files: join(own, 'f') }
   try {
-    for (const folder of [folders.temporary, folders.zsh]) mkdirSync(folder)
+    for (const folder of Object.values(folders)) mkdirSync(folder)
+    for (const [name, text] of Object.entries(o.files ?? {})) writeFileSync(join(folders.files, name), text)
     return await runIn(o, folders, signal)
   } finally {
     try {

@@ -239,3 +239,7 @@ describe('the stricter-only rule', () => {
     expect(isAtLeastAsStrict({ ...base, sandbox: false }, base)).toBe(false)
   })
 })
+
+// Which agent sees the owner's Mac is for the owner alone.
+test.each(['use = "everything"', '[[agent]]\nname = "x"\nuse = "everything"'])('a repo file that sets what an agent is used for is refused: %j', (text) =>
+  expect(parseRepoConfig(text)).toMatchObject({ ok: false }))
