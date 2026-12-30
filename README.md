@@ -27,7 +27,7 @@ the Mac sleeps, nothing happens. It goes on when the Mac wakes up.
 ## What you need
 
 - macOS, and Node 24
-- `git`, `jq`, and `gh` with a login (`gh auth login`)
+- `git`, `jq`, and `gh` with a login (`gh auth login`) that has write access to your repos
 - Claude Code with a login (`claude auth login`). An API key in the environment does not work, because babysit gives
   agents almost nothing of the environment.
 - a local clone of each repo

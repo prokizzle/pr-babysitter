@@ -23,14 +23,13 @@ const withRights = async <T extends Review | Comment>(
   canWrite: Rights,
 ): Promise<Read<readonly T[]>> => {
   if (!read.ok) return read
-  const value = await Promise.all(
+  return attempt(Promise.all(
     read.value.map(async (item) => ({ ...item, author: await personWithRights(item.author, canWrite) })),
-  )
-  return { ok: true, value }
+  ))
 }
 
-const pushesWithRights = async (pushes: readonly Push[], canWrite: Rights): Promise<readonly Push[]> =>
-  Promise.all(pushes.map(async (p) => ({ ...p, by: await personWithRights(p.by, canWrite) })))
+const pushesWithRights = async (pushes: readonly Push[], canWrite: Rights): Promise<Read<readonly Push[]>> =>
+  attempt(Promise.all(pushes.map(async (p) => ({ ...p, by: await personWithRights(p.by, canWrite) }))))
 
 export const readFacts = async (env: Environment, { repo, pr }: PrRef, signal: AbortSignal): Promise<PrFacts> => {
   const gh = createGh(env, signal)
@@ -57,7 +56,7 @@ export const readFacts = async (env: Environment, { repo, pr }: PrRef, signal: A
     comments: await withRights(said.comments, canWrite),
     requested,
     files,
-    pushes: pushed.ok ? { ok: true, value: await pushesWithRights(pushed.value.pushes, canWrite) } as const : pushed,
+    pushes: pushed.ok ? await pushesWithRights(pushed.value.pushes, canWrite) : pushed,
     lastPushAt: pushed.ok ? pushed.value.lastPushAt : null,
     patchId,
     supersededBy,

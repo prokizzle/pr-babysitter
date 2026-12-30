@@ -122,12 +122,54 @@ describe('write access', () => {
     gh.answer(permission('olga'), { json: { permission: level } })
     expect((await gh.facts()).author.canWrite).toBe(canWrite)
   })
-  test('an error means no', async () => {
+  test('an account that GitHub does not find has none', async () => {
     const gh = fakeGitHub()
-    gh.answer(permission('olga'), { status: 403, error: 'Must have push access' })
+    gh.answer(permission('olga'), { status: 404, error: 'Not Found' })
     const facts = await gh.facts()
     expect(facts.author.canWrite).toBe(false)
     expect(valueOf(facts.comments).filter((c) => c.author.login === 'olga').every((c) => !c.author.canWrite)).toBe(true)
+  })
+  const DOWN = { status: 502, error: 'Bad gateway' }
+  test('what cannot be read is not a no: the comments and reviews of that person were not read', async () => {
+    const gh = fakeGitHub()
+    gh.answer(permission('rita'), DOWN)
+    const failed = { ok: false, reason: expect.stringMatching(/rita.*502/) }
+    expect(await gh.facts()).toMatchObject({ author: { login: 'olga', canWrite: true }, comments: failed, reviews: failed, pushes: { ok: true } })
+  })
+  test('nor were the pushes', async () => {
+    const gh = fakeGitHub()
+    gh.answer(ACTIVITY, { pages: [fixture('activity').map((e: Json) => ({ ...e, actor: { ...e.actor, login: 'paul' } }))] })
+    gh.answer(permission('paul'), DOWN)
+    expect(await gh.facts()).toMatchObject({ comments: { ok: true }, pushes: { ok: false, reason: expect.stringMatching(/paul.*502/) } })
+  })
+  test('one person who cannot be read says nothing about the next, however many there are', async () => {
+    const gh = fakeGitHub()
+    const [first]: Json[] = fixture('issue-comments')
+    const people = Array.from({ length: 8 }, (_, n) => `p${n}`)
+    gh.rest('issues/7/comments', people.map((login, n) => ({ ...first, id: 900 + n, user: { ...first.user, login } })))
+    gh.answer(ACTIVITY, { pages: [fixture('activity').map((e: Json) => ({ ...e, actor: { ...e.actor, login: 'paul' } }))] })
+    people.forEach((login) => gh.answer(permission(login), DOWN))
+    gh.answer(permission('paul'), { json: { permission: 'write' } })
+    expect(await gh.facts()).toMatchObject({ comments: { ok: false }, pushes: { ok: true } })
+  })
+  test.each<[string, Json]>([
+    ['the author', {}],
+    ['who turned auto-merge on', { author: null }],
+  ])('without the rights of %s, nothing is known', async (_, over) => {
+    const gh = fakeGitHub()
+    gh.pr(over)
+    gh.answer(permission('olga'), DOWN)
+    await expect(gh.facts()).rejects.toThrow('502')
+  })
+  test('a login that may not ask who can write is told what to do', async () => {
+    const gh = fakeGitHub()
+    gh.answer(permission('olga'), { status: 403, error: 'Must have push access to view collaborator permission.' })
+    await expect(gh.facts()).rejects.toThrow(/no write access to octo\/app.*Get write access.*babysit remove/)
+  })
+  test('a rate limit is not taken for that', async () => {
+    const gh = fakeGitHub()
+    gh.answer(permission('olga'), { status: 403, error: 'API rate limit exceeded' })
+    await expect(gh.facts()).rejects.toThrow('rate limit')
   })
   test('each person is asked about once, and a bot only as the author', async () => {
     const gh = fakeGitHub()
@@ -315,6 +357,12 @@ describe('a newer PR that replaces this one', () => {
     expect(replaces({ title: '', body: `replaces${' '.repeat(65_000)}` }, REPO, 7)).toBe(false)
     expect(replaces({ title: '', body: 'replaces  '.repeat(6_500) }, REPO, 7)).toBe(false)
     expect(performance.now() - start).toBeLessThan(1000)
+  })
+  test('is not "none" if the rights of its author cannot be read', async () => {
+    const gh = fakeGitHub()
+    gh.answer('graphql References', { json: fixture('references') })
+    gh.answer(permission(NEWER.author.login), { status: 502, error: 'Bad gateway' })
+    await expect(gh.facts()).rejects.toThrow('502')
   })
   test('on any page', async () => {
     const gh = fakeGitHub()

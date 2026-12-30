@@ -5,9 +5,9 @@ import { actorOf, graphqlAccount } from './actors.js'
 import { splitRepo, type Gh, type GraphqlError } from './gh.js'
 import { summaryFields, time, toSummary } from './overview.js'
 import { FRESHNESS, PULL_REQUEST } from './queries.js'
+import { isWriter } from './rights.js'
 
 const text = z.string()
-const CAN_WRITE: ReadonlySet<string | null> = new Set(['WRITE', 'MAINTAIN', 'ADMIN'])
 const STATES = { OPEN: 'open', MERGED: 'merged', CLOSED: 'closed' } as const
 
 const rule = z.object({
@@ -68,7 +68,7 @@ export const readPullRequest = async (
   pr: number,
 ): Promise<{ readonly viewer: string; readonly pull: PullRequest }> => {
   const { viewer, repository } = await gh.graphql(PULL_REQUEST, { ...splitRepo(repo), number: pr }, answer, isOfRuleset)
-  const canWriteToBase = CAN_WRITE.has(repository.viewerPermission)
+  const canWriteToBase = isWriter(repository.viewerPermission)
   const defaultBranch = repository.defaultBranchRef?.name ?? null
   return { viewer: viewer.login, pull: { ...repository.pullRequest, canWriteToBase, defaultBranch } }
 }
@@ -85,7 +85,7 @@ const mustBeCurrent = ({ mergeStateStatus, baseRef: base }: PullRequest): boolea
 const canPush = (p: PullRequest): boolean => {
   const { headRepository: head, isCrossRepository, maintainerCanModify, canWriteToBase } = p
   if (head === null) return false
-  const canWriteToHead = CAN_WRITE.has(head.viewerPermission)
+  const canWriteToHead = isWriter(head.viewerPermission)
   return isCrossRepository ? canWriteToBase && (canWriteToHead || maintainerCanModify) : canWriteToHead
 }
 

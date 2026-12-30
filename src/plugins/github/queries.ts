@@ -140,7 +140,7 @@ export const PROFILE = `
 query Profile($owner: String!, $name: String!) {
   viewer { login }
   ${REPO} {
-    squashMergeAllowed rebaseMergeAllowed mergeCommitAllowed
+    viewerPermission squashMergeAllowed rebaseMergeAllowed mergeCommitAllowed
     mergeQueue { id }
     defaultBranchRef { rules(first: 100) { ${MERGE_RULES} } }
     pullRequests(first: 20, orderBy: { field: CREATED_AT, direction: DESC }) { nodes {

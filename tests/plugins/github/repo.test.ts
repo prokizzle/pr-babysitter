@@ -22,6 +22,8 @@ describe('the profile', () => {
     })
     expect(gh.keys()).toEqual(['graphql Profile'])
   })
+  test.each(['READ', 'TRIAGE', null])('without write access (%s) says what to do, for the whole repo at once', async (viewerPermission) =>
+    await expect(profile({ viewerPermission }).profile).rejects.toThrow(/no write access to octo\/app.*Get write access.*babysit remove/))
   test('merge methods are those of the repo that no rule forbids', async () => {
     expect((await profile({ squashMergeAllowed: false }).profile).methods).toEqual(['rebase', 'merge'])
     const rules = { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ parameters: {} }, { parameters: { allowedMergeMethods: ['MERGE'] } }] }

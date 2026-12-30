@@ -4,6 +4,7 @@ import type { Clone, RepoProfile } from '../../protocol/forge.js'
 import { graphqlActor } from './actors.js'
 import { allPages, pageOf, splitRepo, type Gh } from './gh.js'
 import { BRANCH_RULES, PROFILE } from './queries.js'
+import { isWriter, noAccess } from './rights.js'
 
 const flag = z.boolean()
 
@@ -21,6 +22,7 @@ const workflowFile = z.object({
 const answer = z.object({
   viewer: z.object({ login: z.string() }),
   repository: z.object({
+    viewerPermission: z.string().nullable(),
     squashMergeAllowed: flag,
     rebaseMergeAllowed: flag,
     mergeCommitAllowed: flag,
@@ -77,6 +79,8 @@ const mayRunOnPrs = (file: z.output<typeof workflowFile>): boolean => {
 
 export const readProfile = async (gh: Gh, { repo }: Clone): Promise<RepoProfile> => {
   const { viewer, repository } = await gh.graphql(PROFILE, splitRepo(repo), answer)
+  // Here and not only for each PR, so that the gaps between two tries grow.
+  if (!isWriter(repository.viewerPermission)) throw noAccess(repo)
   const recent = repository.pullRequests.nodes
   const reviewers = recent.flatMap((p) => p.reviews?.nodes.map((r) => r.author) ?? [])
   return {

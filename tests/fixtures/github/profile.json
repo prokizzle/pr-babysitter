@@ -4,6 +4,7 @@
    "login": "owner"
   },
   "repository": {
+   "viewerPermission": "WRITE",
    "squashMergeAllowed": true,
    "rebaseMergeAllowed": true,
    "mergeCommitAllowed": true,
