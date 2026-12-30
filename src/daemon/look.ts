@@ -72,7 +72,7 @@ export const lookAt = async (ctx: RepoContext, pr: number, path: 'fast' | 'full'
   const task = ctx.crew?.taskOn(repo, pr) ?? null
   // A job begins in the journal only when its agent does, and a check command is no job there.
   const seen = task === null ? stored : { ...stored, runningJob: stored.runningJob ?? { kind: task.kind, jobId: '' } }
-  const view = { profile: ctx.profile, openHeads: ctx.openHeads, mergedPrs: await mergedPrs(ctx, seen) }
+  const view = { profile: ctx.profile, mergedPrs: await mergedPrs(ctx, seen) }
   const { settings, paused, watchOnly } = ctx.current()
   const input = toGateInput(facts, seen, settings, view, ctx.clock.now())
   const decision = decide({ ...input, history: seen, paused, watchOnly, path, jobs: ctx.crew?.mayStart(repo, pr, settings) ?? NO_AGENTS })

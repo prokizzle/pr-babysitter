@@ -30,6 +30,7 @@ export type GateCode =
   | 'bot_changes_requested'
   | 'reviewer_pending'
   | 'waits_for_pr'
+  | 'dead_base'
   | 'needs_trust'
   | 'dependency_approval'
   | 'irreversible'
@@ -50,8 +51,6 @@ export interface GateInput {
   readonly known: Known
   // When the program first saw this head. Used when the forge gives no push time.
   readonly headSeenAt: number
-  // Head branch to number, for open PRs of the same repo only, never forks.
-  readonly openHeads: ReadonlyMap<string, number>
   readonly irreversible: boolean
   readonly allowedIrreversible: boolean
   readonly allowedMajorUpdate: boolean
@@ -116,9 +115,13 @@ const state = ({ facts: f, now }: GateInput): Failures => [
   ),
 ]
 
-const waitsForPr = ({ facts, openHeads }: GateInput): Failures => {
-  const parent = openHeads.get(facts.baseBranch)
-  return parent === undefined ? [] : [failure('waits_for_pr', 'pr', `waits for #${parent}`)]
+// The branch of a PR that has ended leads nowhere, and the forge would still merge into it.
+const waitsForPr = ({ facts: { basePr, baseBranch } }: GateInput): Failures => {
+  if (basePr === null) return []
+  if (basePr.isOpen) return [failure('waits_for_pr', 'pr', `waits for #${basePr.number}`)]
+  const why = `waits for a new base: ${baseBranch} is the branch of #${basePr.number}, which has ended.`
+  const what = `Change the base of this PR on the forge, or protect ${baseBranch} if it is meant to stay`
+  return [failure('dead_base', 'person', `${why} ${what}`)]
 }
 
 // The summary and the list are separate reads, so either one can stop the merge.

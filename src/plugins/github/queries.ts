@@ -37,7 +37,7 @@ query Overview($owner: String!, $name: String!, $size: Int!, $after: String) {
 export const PULL_REQUEST = `
 query PullRequest($owner: String!, $name: String!, $number: Int!) {
   viewer { login }
-  ${REPO} { viewerPermission pullRequest(number: $number) {
+  ${REPO} { viewerPermission defaultBranchRef { name } pullRequest(number: $number) {
     ...Summary
     state createdAt body changedFiles baseRefOid mergeStateStatus maintainerCanModify
     author { ${ACTOR} }
@@ -45,9 +45,14 @@ query PullRequest($owner: String!, $name: String!, $number: Int!) {
     baseRef {
       target { oid }
       branchProtectionRule { requiresStrictStatusChecks }
+      refUpdateRule { pattern requiredApprovingReviewCount requiredStatusCheckContexts }
       rules(first: 100) {
         ${PAGE}
-        nodes { parameters { ... on RequiredStatusChecksParameters { strictRequiredStatusChecksPolicy } } }
+        nodes {
+          type
+          repositoryRuleset { conditions { refName { include } } }
+          parameters { ... on RequiredStatusChecksParameters { strictRequiredStatusChecksPolicy } }
+        }
       }
     }
     timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT, REOPENED_EVENT]) {
@@ -55,6 +60,15 @@ query PullRequest($owner: String!, $name: String!, $number: Int!) {
     }
   } }
 }${SUMMARY}`
+
+// The PRs that have this branch as their head. Forks can use the same name.
+export const PRS_OF_BRANCH = `
+query PrsOfBranch($owner: String!, $name: String!, $branch: String!, $after: String) {
+  ${REPO} { pullRequests(headRefName: $branch, first: 100, after: $after, orderBy: { field: CREATED_AT, direction: DESC }) {
+    ${PAGE}
+    nodes { number state isCrossRepository }
+  } }
+}`
 
 export const CHECKS = `
 query Checks($owner: String!, $name: String!, $number: Int!, $after: String) {

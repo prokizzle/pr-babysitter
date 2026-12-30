@@ -1,6 +1,6 @@
 // Puts together what the merge gate looks at: facts, memory and settings.
 import { z } from 'zod'
-import type { PrFacts, PrSummary, RepoProfile } from './facts.js'
+import type { PrFacts, RepoProfile } from './facts.js'
 import { majorSubject } from './hard-calls.js'
 import type { PrHistory } from './history.js'
 import { findIrreversible } from './irreversible.js'
@@ -11,15 +11,9 @@ import type { RepoSettings } from './settings-schema.js'
 
 export interface RepoView {
   readonly profile: RepoProfile
-  // From openHeadsOf.
-  readonly openHeads: ReadonlyMap<string, number>
   // Those of the PRs that somebody waits for which have merged.
   readonly mergedPrs: ReadonlySet<number>
 }
-
-// A fork can give its branch any name, also that of a base branch, so forks are left out.
-export const openHeadsOf = (prs: readonly PrSummary[]): ReadonlyMap<string, number> =>
-  new Map(prs.filter((p) => !p.fromFork).map((p) => [p.headBranch, p.number]))
 
 export const knownFrom = (h: PrHistory, mergedPrs: ReadonlySet<number>): Known => ({
   readings: h.readings,
@@ -75,7 +69,6 @@ export const toGateInput = (
   profile: repo.profile,
   known: knownFrom(h, repo.mergedPrs),
   headSeenAt: h.headSeen?.sha === f.headSha ? h.headSeen.at : now,
-  openHeads: repo.openHeads,
   irreversible:
     irreversibleLines(f).length > 0 || assessedIrreversible(f, h) === true,
   allowedIrreversible: answerTo(h, IRREVERSIBLE, f)?.choice === 'approve',

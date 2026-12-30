@@ -1,6 +1,7 @@
 // Everything about one PR. What the merge gate reads piece by piece carries its own failure. A failure of
 // anything else is an error, so that no fact is a guess.
 import type { Actor, Comment, PrFacts, PrRef, Push, Read, Review } from '../../protocol/forge.js'
+import { readBasePr } from './base-branch.js'
 import { readChecks } from './checks.js'
 import { readConversation } from './conversation.js'
 import { dependencyUpdate } from './dependency-bots.js'
@@ -36,7 +37,7 @@ export const readFacts = async (env: Environment, { repo, pr }: PrRef, signal: A
   const canWrite = createRights(gh, repo)
   const { viewer, pull } = await readPullRequest(gh, repo, pr)
   const own = ownFacts(pull)
-  const [checks, said, requested, files, pushed, patchId, supersededBy] = await Promise.all([
+  const [checks, said, requested, files, pushed, patchId, supersededBy, basePr] = await Promise.all([
     attempt(readChecks(gh, repo, pr)),
     readConversation(gh, repo, pr, viewer),
     attempt(readRequests(gh, repo, pr, Date.parse(own.updatedAt))),
@@ -44,6 +45,7 @@ export const readFacts = async (env: Environment, { repo, pr }: PrRef, signal: A
     attempt(readPushes(gh, pull.headRepository?.nameWithOwner ?? null, own.headBranch, own.headSha)),
     readPatchId(gh, repo, pr, env, signal),
     readSupersededBy(gh, repo, pr, canWrite),
+    readBasePr(gh, repo, pull),
   ])
   const facts = {
     ...own,
@@ -59,6 +61,7 @@ export const readFacts = async (env: Environment, { repo, pr }: PrRef, signal: A
     lastPushAt: pushed.ok ? pushed.value.lastPushAt : null,
     patchId,
     supersededBy,
+    basePr,
     dependencyUpdate: { ok: true, value: dependencyUpdate(pull) } as const,
   }
   const { headSha, behindBase } = await readFreshness(gh, repo, pr, own.headSha)

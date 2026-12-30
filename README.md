@@ -174,6 +174,10 @@ Agents and your check command run code from PRs on your Mac. A sandbox limits th
 
 - **Repos with thousands of open PRs.** Each look reads the list of all open PRs, 100 at a time, and gives up after three
   minutes. Nobody has tried it with so many.
+- **PRs that build on another PR.** One whose base is the branch of another PR waits until that PR has ended. Then it waits
+  for you: change its base on GitHub, or delete the branch of the PR that merged, and GitHub changes the base. babysit does not
+  do that by itself. A branch that is meant to stay, such as `develop`, has to be the default branch or protected by a rule
+  that names it, or that asks for reviews, checks or a pull request. Otherwise it counts as the branch of a PR too.
 - **git-lfs.** The upload to git-lfs is a git hook, and hooks are off. A change to a file in git-lfs would be pushed without
   its content, so do not use babysit on such a repo.
 - **Reviewers that GitHub hides.** If GitHub does not show your login who one of the requested reviewers is, that PR never

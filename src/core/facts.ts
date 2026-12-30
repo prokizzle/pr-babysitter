@@ -98,6 +98,9 @@ export interface PrFacts extends PrSummary {
   readonly state: 'open' | 'merged' | 'closed'
   readonly author: Actor
   readonly baseSha: string
+  // The PR of this repo that has the base branch as its head: the open one, or else the newest that merged or was
+  // closed. null if there is none, and for a branch that stays: the default branch and the protected ones.
+  readonly basePr: { readonly number: number; readonly isOpen: boolean } | null
   readonly behindBase: boolean
   readonly mustBeCurrent: boolean
   readonly canPush: boolean

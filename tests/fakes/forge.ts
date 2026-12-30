@@ -23,6 +23,8 @@ interface FakeRepo {
   readonly profile: RepoProfile
   readonly health: Overview['health']
   readonly file: string | null
+  // The default branch and the protected ones.
+  readonly lasting: readonly string[]
 }
 interface Tree {
   readonly path: string
@@ -70,6 +72,15 @@ export const fakeForge = (clock: Clock) => {
     const found = repoOf(repo).prs.get(pr)
     if (found === undefined) throw new PluginError('failed', `there is no PR ${pr}`)
     return found
+  }
+  // As the real one: the open PR that has the base branch as its head, or else the newest one that has ended.
+  const factsOf = (repo: string, pr: number): PrFacts => {
+    const { facts } = prOf(repo, pr)
+    const { prs, lasting } = repoOf(repo)
+    if (lasting.includes(facts.baseBranch)) return facts
+    const ofBase = [...prs.values()].map((p) => p.facts).filter((f) => !f.fromFork && f.headBranch === facts.baseBranch)
+    const parent = ofBase.find((f) => f.state === 'open') ?? ofBase.toSorted((a, b) => b.number - a.number)[0]
+    return { ...facts, basePr: parent === undefined ? null : { number: parent.number, isOpen: parent.state === 'open' } }
   }
   const setRepo = (repo: string, over: Partial<FakeRepo>) => { repos = new Map([...repos, [repo, { ...repoOf(repo), ...over }]]) }
   const setPr = (repo: string, pr: number, over: Partial<FakePr>) =>
@@ -258,7 +269,7 @@ export const fakeForge = (clock: Clock) => {
       const { prs, health } = repoOf(repo)
       return { prs: [...prs.values()].filter((p) => p.facts.state === 'open').map((p) => summaryOf(p.facts)), health, rate }
     }),
-    facts: answering('facts', ({ repo, pr }) => prOf(repo, pr).facts),
+    facts: answering('facts', ({ repo, pr }) => factsOf(repo, pr)),
     merged: answering('merged', ({ repo, prs }) => prs.filter((pr) => repoOf(repo).prs.get(pr)?.facts.state === 'merged')),
     readFile: answering('readFile', ({ repo, file }) => ({ text: file === '.babysit.toml' ? repoOf(repo).file : null })),
     saveLog: answering('saveLog', ({ dest }) => {
@@ -282,7 +293,7 @@ export const fakeForge = (clock: Clock) => {
     factsOf: (repo: string, pr: number) => prOf(repo, pr).facts,
     addRepo: (repo: string) => {
       const health = { branch: 'main', sha: newSha(), red: [] }
-      repos = new Map([...repos, [repo, { prs: new Map(), profile: aProfile({ viewer: VIEWER }), health, file: null }]])
+      repos = new Map([...repos, [repo, { prs: new Map(), profile: aProfile({ viewer: VIEWER }), health, file: null, lasting: ['main'] }]])
     },
     addPr: (repo: string, over: Partial<PrFacts> = {}, rest: Partial<Omit<FakePr, 'facts'>> = {}) => {
       const facts = aPr({ headBranch: `branch-${over.number ?? 7}`, ...over })
@@ -296,6 +307,7 @@ export const fakeForge = (clock: Clock) => {
       return headSha
     },
     profile: (repo: string, over: Partial<RepoProfile>) => setRepo(repo, { profile: { ...repoOf(repo).profile, ...over } }),
+    setLasting: (repo: string, lasting: readonly string[]) => setRepo(repo, { lasting }),
     // On the default branch, so its head moves.
     putFile: (repo: string, file: string | null) => setRepo(repo, { file, health: { branch: 'main', sha: newSha(), red: [] } }),
     setHealth: (repo: string, health: Overview['health']) => setRepo(repo, { health }),

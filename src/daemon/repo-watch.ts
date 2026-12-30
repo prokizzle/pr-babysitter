@@ -1,7 +1,6 @@
 // One watched repo: what a check of it does, and what the program remembers between two checks.
 import { existsSync } from 'node:fs'
 import type { PrSummary, RepoProfile } from '../core/facts.js'
-import { openHeadsOf } from '../core/gate-input.js'
 import type { Overview } from '../core/ports.js'
 import { isExhausted, isMoving, nextCheck } from '../core/schedule.js'
 import { resolveSettings } from '../core/settings.js'
@@ -266,20 +265,19 @@ export class RepoWatch {
 
   async #passAll(overview: Overview, signal: AbortSignal): Promise<void> {
     // Without a pass, nothing more is asked of the forge.
-    const ctx = this.#needsPass(overview) ? await this.#context(overview.prs, signal) : null
+    const ctx = this.#needsPass(overview) ? await this.#context(signal) : null
     // First, because the others may have waited for one of them.
     for (const pr of this.#gone(overview)) await this.#guarded(pr, signal, () => this.#passGone(ctx, pr))
     for (const summary of this.#prs) await this.#guarded(summary.number, signal, () => this.#passOpen(ctx, summary))
   }
 
-  async #context(prs: readonly PrSummary[], signal: AbortSignal): Promise<RepoContext> {
+  async #context(signal: AbortSignal): Promise<RepoContext> {
     const { forge, journal, clock, log, config } = this.#deps
     const clone = { repo: this.repo, path: this.#path }
     const profile = await this.#freshProfile()
     return {
       forge, journal, clock, log, clone, signal, profile, crew: this.#crew,
       folder: worktreesFolder(config.current().owner.global.worktreesDir, this.repo),
-      openHeads: openHeadsOf(prs),
       problems: this.#problems,
       current: () => {
         const { paused, mode } = this.#watched()

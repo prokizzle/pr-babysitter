@@ -62,6 +62,8 @@ export const SPOILERS: readonly (readonly [string, Spoil])[] = [
   ['an unresolved thread', change({ threads: read([aThread()]) })],
   ['a pending check', change({ checks: read([failing('pending')]) })],
   ['a failed check', change({ checks: read([failing('failed')]) })],
+  ['a base that waits for its own PR', change({ basePr: { number: 5, isOpen: true } })],
+  ['a base whose PR has ended', change({ basePr: { number: 5, isOpen: false } })],
   ['a pending count', change({ pending: 1 })],
   ['a failed count', change({ failed: 1 })],
   ...(['pushes', 'checks', 'reviews', 'threads', 'comments', 'requested', 'files', 'dependencyUpdate'] as const).map(

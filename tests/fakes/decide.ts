@@ -21,7 +21,7 @@ export const aHistory = (over: Partial<PrHistory> = {}): PrHistory => ({ ...empt
 
 export const aDecideInput = (s: Situation = {}): DecideInput => {
   const history = aHistory(s.history)
-  const repo = { profile: aProfile(s.profile), openHeads: new Map(), mergedPrs: new Set<number>() }
+  const repo = { profile: aProfile(s.profile), mergedPrs: new Set<number>() }
   return {
     ...toGateInput(aPr(s.facts), history, someSettings(s.settings), repo, NOW),
     history,

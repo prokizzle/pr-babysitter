@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import type { PrFacts } from '../../protocol/forge.js'
 import { actorOf, graphqlAccount } from './actors.js'
-import { splitRepo, type Gh } from './gh.js'
+import { splitRepo, type Gh, type GraphqlError } from './gh.js'
 import { summaryFields, time, toSummary } from './overview.js'
 import { FRESHNESS, PULL_REQUEST } from './queries.js'
 
@@ -11,12 +11,21 @@ const CAN_WRITE: ReadonlySet<string | null> = new Set(['WRITE', 'MAINTAIN', 'ADM
 const STATES = { OPEN: 'open', MERGED: 'merged', CLOSED: 'closed' } as const
 
 const rule = z.object({
+  type: text,
+  // null as well if the viewer may not see it.
+  repositoryRuleset: z.object({ conditions: z.object({ refName: z.object({ include: z.array(text) }).nullable() }) }).nullable(),
   parameters: z.object({ strictRequiredStatusChecksPolicy: z.boolean().optional() }).nullable(),
 })
 const baseRef = z.object({
   target: z.object({ oid: text }),
   // null as well if the viewer may not see it.
   branchProtectionRule: z.object({ requiresStrictStatusChecks: z.boolean() }).nullable(),
+  // The same for everybody who can read the repo.
+  refUpdateRule: z.object({
+    pattern: text,
+    requiredApprovingReviewCount: z.int().nullable(),
+    requiredStatusCheckContexts: z.array(text.nullable()).nullable(),
+  }).nullable(),
   rules: z.object({ pageInfo: z.object({ hasNextPage: z.boolean() }), nodes: z.array(rule) }).nullable(),
 })
 
@@ -36,21 +45,32 @@ const pullRequest = z.object({
   baseRef: baseRef.nullable(),
   timelineItems: z.object({ nodes: z.array(z.object({ createdAt: time })) }),
 })
-export type PullRequest = z.output<typeof pullRequest> & { readonly canWriteToBase: boolean }
+export type PullRequest = z.output<typeof pullRequest> & {
+  readonly canWriteToBase: boolean
+  readonly defaultBranch: string | null
+}
 
 const answer = z.object({
   viewer: z.object({ login: text }),
-  repository: z.object({ viewerPermission: text.nullable(), pullRequest }),
+  repository: z.object({
+    viewerPermission: text.nullable(),
+    defaultBranchRef: z.object({ name: text }).nullable(),
+    pullRequest,
+  }),
 })
+
+// An organization can keep its rulesets to itself. Then only less is known about the branch.
+const isOfRuleset = ({ path }: GraphqlError): boolean => path?.includes('repositoryRuleset') === true
 
 export const readPullRequest = async (
   gh: Gh,
   repo: string,
   pr: number,
 ): Promise<{ readonly viewer: string; readonly pull: PullRequest }> => {
-  const { viewer, repository } = await gh.graphql(PULL_REQUEST, { ...splitRepo(repo), number: pr }, answer)
+  const { viewer, repository } = await gh.graphql(PULL_REQUEST, { ...splitRepo(repo), number: pr }, answer, isOfRuleset)
   const canWriteToBase = CAN_WRITE.has(repository.viewerPermission)
-  return { viewer: viewer.login, pull: { ...repository.pullRequest, canWriteToBase } }
+  const defaultBranch = repository.defaultBranchRef?.name ?? null
+  return { viewer: viewer.login, pull: { ...repository.pullRequest, canWriteToBase, defaultBranch } }
 }
 
 // Only a yes is known for sure. More rules than were read could hold one.

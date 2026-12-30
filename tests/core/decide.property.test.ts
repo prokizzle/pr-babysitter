@@ -8,7 +8,7 @@ import { openDecision } from '../../src/core/rows-calls.js'
 import { trust } from '../../src/core/trust.js'
 import { aHardCall, aHistory, aQuestion, aRefresh, aRound, aWork, aWorkspace } from '../fakes/decide.js'
 import { NOW } from '../fakes/facts.js'
-import { gateInputs, SPOILERS } from '../fakes/random.js'
+import { gateInputs, SPOILERS, type Spoil } from '../fakes/random.js'
 
 const REFUSED = aQuestion({ state: 'answered', answer: { choice: 'reject', text: null, scope: 'once', mode: null } })
 // Mostly null, so that many random PRs get past the rows about work in progress.
@@ -28,10 +28,12 @@ const history: fc.Arbitrary<PrHistory> = fc
   })
   .map(aHistory)
 
+// Its share does not depend on how many ways there are to spoil a PR, or else none would merge.
+const UNSPOILED: Spoil = (i) => i
 const inputs: fc.Arbitrary<DecideInput> = fc
   .record({
     gate: gateInputs,
-    spoil: fc.constantFrom<(typeof SPOILERS)[number][1]>((i) => i, ...SPOILERS.map(([, spoil]) => spoil)),
+    spoil: fc.oneof({ weight: 1, arbitrary: fc.constant(UNSPOILED) }, { weight: 2, arbitrary: fc.constantFrom(...SPOILERS.map(([, spoil]) => spoil)) }),
     behindBase: fc.boolean(),
     mustBeCurrent: fc.boolean(),
     rest: fc.record({

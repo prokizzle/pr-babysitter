@@ -29,7 +29,6 @@ export interface RepoContext extends Omit<EngineDeps, 'config' | 'zone' | 'agent
   // For worktrees.
   readonly folder: string
   readonly profile: RepoProfile
-  readonly openHeads: ReadonlyMap<string, number>
   readonly problems: Problems
   readonly signal: AbortSignal
   // As they are now: the owner can change them during a pass.

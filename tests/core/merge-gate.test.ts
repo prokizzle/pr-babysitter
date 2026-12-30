@@ -64,7 +64,8 @@ describe('one failure for one change', () => {
     ['changes_requested', 'person', { reviewDecision: 'changes_requested' }],
     ['bot_changes_requested', 'program', { reviews: block(bot('lint')) }],
     ['reviewer_pending', 'person', { requested: read([request]) }],
-    ['waits_for_pr', 'pr', {}, { openHeads: new Map([['main', 5]]) }],
+    ['waits_for_pr', 'pr', { basePr: { number: 5, isOpen: true } }],
+    ['dead_base', 'person', { basePr: { number: 5, isOpen: false } }],
     ['needs_trust', 'person', { fromFork: true }],
     ['needs_trust', 'person', { author: stranger('sam') }],
     ['dependency_approval', 'person', update('4.2.0'), withSettings({ dependencyUpdates: 'approve' })],
@@ -76,7 +77,7 @@ describe('one failure for one change', () => {
   test('details name what is wrong', () => {
     const detail = (facts: Partial<PrFacts>, over?: Partial<GateInput>) => gate(facts, over).map((f) => f.detail)
     expect(detail({ comments }, saying('hold'))).toEqual(['rita asked to wait: "text"'])
-    expect(detail({}, { openHeads: new Map([['main', 5]]) })).toEqual(['waits for #5'])
+    expect(detail({ basePr: { number: 5, isOpen: true } })).toEqual(['waits for #5'])
     expect(detail({ checks: check('failed') })).toEqual(['failed: lint'])
     expect(detail({ failed: 2 })).toEqual(['failed: 2 checks'])
     expect(detail({ threads: read([aThread(), aThread({ id: 'thread-2' })]) })).toEqual(['2 unresolved threads'])

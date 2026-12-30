@@ -5,6 +5,9 @@
   },
   "repository": {
    "viewerPermission": "WRITE",
+   "defaultBranchRef": {
+    "name": "main"
+   },
    "pullRequest": {
     "number": 7,
     "title": "feat: add a button",
@@ -130,6 +133,7 @@
       "oid": "e6eeb34eaa99932865db8a7595d2a15af41d5741"
      },
      "branchProtectionRule": null,
+     "refUpdateRule": null,
      "rules": {
       "pageInfo": {
        "hasNextPage": false,
@@ -137,30 +141,120 @@
       },
       "nodes": [
        {
+        "type": "DELETION",
+        "repositoryRuleset": {
+         "conditions": {
+          "refName": {
+           "include": [
+            "~DEFAULT_BRANCH"
+           ]
+          }
+         }
+        },
         "parameters": null
        },
        {
+        "type": "NON_FAST_FORWARD",
+        "repositoryRuleset": {
+         "conditions": {
+          "refName": {
+           "include": [
+            "~DEFAULT_BRANCH"
+           ]
+          }
+         }
+        },
         "parameters": null
        },
        {
+        "type": "PULL_REQUEST",
+        "repositoryRuleset": {
+         "conditions": {
+          "refName": {
+           "include": [
+            "~DEFAULT_BRANCH"
+           ]
+          }
+         }
+        },
         "parameters": {}
        },
        {
+        "type": "REQUIRED_STATUS_CHECKS",
+        "repositoryRuleset": {
+         "conditions": {
+          "refName": {
+           "include": [
+            "~DEFAULT_BRANCH"
+           ]
+          }
+         }
+        },
         "parameters": {}
        },
        {
+        "type": "COPILOT_CODE_REVIEW",
+        "repositoryRuleset": {
+         "conditions": {
+          "refName": {
+           "include": [
+            "~DEFAULT_BRANCH"
+           ]
+          }
+         }
+        },
         "parameters": {}
        },
        {
+        "type": "REQUIRED_LINEAR_HISTORY",
+        "repositoryRuleset": {
+         "conditions": {
+          "refName": {
+           "include": [
+            "~DEFAULT_BRANCH"
+           ]
+          }
+         }
+        },
         "parameters": null
        },
        {
+        "type": "CODE_SCANNING",
+        "repositoryRuleset": {
+         "conditions": {
+          "refName": {
+           "include": [
+            "~DEFAULT_BRANCH"
+           ]
+          }
+         }
+        },
         "parameters": {}
        },
        {
+        "type": "DELETION",
+        "repositoryRuleset": {
+         "conditions": {
+          "refName": {
+           "include": [
+            "~DEFAULT_BRANCH"
+           ]
+          }
+         }
+        },
         "parameters": null
        },
        {
+        "type": "NON_FAST_FORWARD",
+        "repositoryRuleset": {
+         "conditions": {
+          "refName": {
+           "include": [
+            "~DEFAULT_BRANCH"
+           ]
+          }
+         }
+        },
         "parameters": null
        }
       ]

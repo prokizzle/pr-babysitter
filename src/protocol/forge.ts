@@ -107,6 +107,7 @@ const prFacts = z.object({
   state: z.enum(['open', 'merged', 'closed']),
   author: actor,
   baseSha: sha,
+  basePr: z.object({ number: prNumber, isOpen: flag }).nullable(),
   behindBase: flag,
   mustBeCurrent: flag,
   canPush: flag,

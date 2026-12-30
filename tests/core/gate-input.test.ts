@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest'
 import type { PrFacts } from '../../src/core/facts.js'
-import { assessmentKey, assessmentReason, openHeadsOf, toGateInput } from '../../src/core/gate-input.js'
+import { assessmentKey, assessmentReason, toGateInput } from '../../src/core/gate-input.js'
 import { majorSubject } from '../../src/core/hard-calls.js'
 import type { Answer, HardCall, PrHistory } from '../../src/core/history.js'
 import { aHardCall, aHistory, aQuestion, aRound } from '../fakes/decide.js'
 import { aPr, aProfile, aReading, HEAD, MINUTE, NOW, OLD_HEAD, read, someSettings, unreadable } from '../fakes/facts.js'
 
-const REPO = { profile: aProfile(), openHeads: new Map([['parent', 3]]), mergedPrs: new Set([4]) }
+const REPO = { profile: aProfile(), mergedPrs: new Set([4]) }
 const input = (facts: Partial<PrFacts> = {}, history: Partial<PrHistory> = {}) =>
   toGateInput(aPr(facts), aHistory(history), someSettings(), REPO, NOW)
 const migration = (sql: string) =>
@@ -21,7 +21,7 @@ test('what the program remembers reaches the gate', () => {
   })
   const { readings, ours, handled, settledByProgram, resolvedOnce, ourArmings, armingUnfinished, ourPushes } = history
   expect(toGateInput(aPr(), history, someSettings(), REPO, NOW)).toMatchObject({
-    facts: aPr(), profile: REPO.profile, openHeads: REPO.openHeads, now: NOW,
+    facts: aPr(), profile: REPO.profile, now: NOW,
     allowedIrreversible: false, allowedMajorUpdate: false,
     known: {
       readings, ours, handled, settledByProgram, resolvedOnce, ourArmings, armingUnfinished, ourPushes,
@@ -36,12 +36,6 @@ test('a head that was not seen before counts as seen now', () => {
   expect(input({}, { headSeen: { sha: OLD_HEAD, at } }).headSeenAt).toBe(NOW)
   expect(input().headSeenAt).toBe(NOW)
 })
-
-test('open heads leave out forks', () =>
-  expect(openHeadsOf([
-    aPr({ number: 1, headBranch: 'main', fromFork: true }),
-    aPr({ number: 2, headBranch: 'parent' }),
-  ])).toEqual(new Map([['parent', 2]])))
 
 test('a change is irreversible if the patterns find something', () => {
   expect(input({ files: migration('DROP TABLE users;') }).irreversible).toBe(true)

@@ -65,12 +65,13 @@ describe('the base branch', () => {
     expect((await gh.facts()).behindBase).toBe(true)
   })
   const rules = (over: Json) => ({ baseRef: { ...prIn(fixture('pull-request')).baseRef, ...over } })
+  const rule = (over: Json) => ({ type: 'REQUIRED_STATUS_CHECKS', repositoryRuleset: null, parameters: null, ...over })
   const NO_MORE = { hasNextPage: false, endCursor: null }
   test.each<[string, Json]>([
     ['GitHub says so', { mergeStateStatus: 'BEHIND' }],
     ['a branch rule asks for it', rules({ branchProtectionRule: { requiresStrictStatusChecks: true } })],
-    ['a ruleset asks for it', rules({ rules: { pageInfo: NO_MORE, nodes: [{ parameters: null },
-      { parameters: { strictRequiredStatusChecksPolicy: true } }] } })],
+    ['a ruleset asks for it', rules({ rules: { pageInfo: NO_MORE, nodes: [rule({}),
+      rule({ parameters: { strictRequiredStatusChecksPolicy: true } })] } })],
     ['there are more rules than were read', rules({ rules: { pageInfo: { hasNextPage: true, endCursor: 'x' }, nodes: [] } })],
   ])('must be current if %s', async (_, over) => {
     const gh = fakeGitHub()
