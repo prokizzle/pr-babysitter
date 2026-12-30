@@ -303,7 +303,7 @@ touchesRiskyPlace(files): boolean                    // migrations, *.sql, schem
   - `merge = "admin"` changes nothing in this gate. A required approval (`reviewDecision: 'required'`) is not a gate failure; Task 9 handles it.
   - A fork needs trust even with `admin`.
 - [ ] **Step 3: Property tests.** For random facts and settings with default `alwaysStop`: an open hold, unresolved thread, unread comment, `ok: false` read, or pending or failed check always gives at least one failure.
-- [ ] **Step 4: Irreversible tests.** Added lines in a migration or SQL file match `DROP TABLE|COLUMN|SCHEMA|DATABASE`, `TRUNCATE`, `DELETE FROM` without `WHERE`, `ALTER … TYPE`, `drop_table`, `remove_column`, `dropTable`, `dropColumn`, `removeColumn`, in any case. Removed lines and prose files do not. A missing patch in a risky place counts as irreversible.
+- [ ] **Step 4: Irreversible tests.** Added lines in a migration or SQL file match `DROP TABLE|COLUMN|SCHEMA|DATABASE`, `TRUNCATE`, `DELETE FROM` without `WHERE`, `ALTER … TYPE`, `drop_table`, `remove_column`, `dropTable`, `dropColumn`, `removeColumn`, in any case. Removed lines and prose files do not. A missing patch in a risky place counts as irreversible. Lines in the undo part of a migration (`down`, `-- +goose Down`, `-- migrate:down`, a `.down.sql` file) are not matched, because nearly every migration drops there what it created; the `assess_irreversible` job still looks at the file. If it is not clear where the undo part starts or ends, the lines are matched.
 - [ ] **Step 5: Run, see FAIL, implement, run again.** Expected: PASS.
 - [ ] **Step 6: Commit** `feat: add the skip gate and merge gate`
 
@@ -431,6 +431,7 @@ PluginHandle: { call(method, params, o: { timeoutMs: number; signal?: AbortSigna
   - A dismissed review becomes `commented`. A pending one is left out.
   - `autoMerge` comes from `enabledAt` and `enabledBy`.
   - Checks, both in `checks` and in the counts: `SUCCESS`, `NEUTRAL` and `SKIPPED` passed; not completed, `PENDING` or `EXPECTED` pending; everything else, unknown values included, failed.
+  - Bot names have one spelling everywhere: a review's author, a requested reviewer and `profile.reviewBots` compare equal for the same bot, with or without a `[bot]` ending.
   - `supersededBy` is set only from an open or merged newer PR by an author with write access.
   - `dependencyUpdate` is non-null only for `dependabot[bot]` or `renovate[bot]`, by account ID, on a same-repo branch. A person named `dependabot-fan` is null.
   - `patchId` is `git patch-id --stable` of the PR diff, or `null` if the diff is too large.
@@ -522,6 +523,7 @@ Outcomes: a `none` that waits is `blocked`, with a `retryAt` when it waits on ti
   - `admin`, `awake` and armed by a person: `merge` `admin`.
   - At the daily limit, pushed work is answered, and a PR with an unhandled change request does not merge.
   - A second attempt at the same head has new IDs for its job, verify and review. A second arming on one head has a new `disarm` ID. Two conflict rounds with one attempt number, and two comment readings at one head, have different IDs.
+- [ ] **Gate-input tests.** `irreversible` is true when `findIrreversible` finds something or the `assess_irreversible` result for this patch says so. `openHeads` leaves out forks.
 - [ ] **Step 2: Property test.** `decide` never returns a merge when `mergeGate` returns a failure.
 - [ ] **Step 3: Schedule tests.** Moving: 60 s. Quiet: 1, 2, 4, 8, 15, 15 minutes. Rate limit under 20%: doubled. Under 5%: wait until `resetsAt`. A change in the last 10 minutes counts as moving.
 - [ ] **Step 4: Run, see FAIL, implement one small function per row, run again.** Until Stage B, rows 8, 10 to 12, 14 and 17 return `block` with "needs an agent". Expected: PASS.
