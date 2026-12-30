@@ -105,6 +105,13 @@ const causeOfForge = (action: ForgeAction, f: PrFacts, h: PrHistory): string => 
       const thread = threads.find((t) => t.id === action.threadId)
       return thread === undefined ? '' : resolutionKey(thread, f, knownFrom(h, new Set()))
     }
+    case 'reply': {
+      // An edited comment needs a new answer.
+      const comments = f.comments.ok ? f.comments.value : []
+      return comments.find((c) => c.id === action.commentId)?.version ?? ''
+    }
+    case 'note_scope':
+      return h.work?.id ?? ''
     default:
       return ''
   }

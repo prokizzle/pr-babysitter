@@ -104,7 +104,7 @@ const toReviews = ({ reviews, inline }: Said, viewer: string): readonly Review[]
 const idOfInline = (c: Inline): string => `inline-${c.id}`
 const rootOf = (c: Inline): number => c.in_reply_to_id ?? c.id
 
-const toThreads = (raw: readonly RawThread[], inline: readonly Inline[]): readonly Thread[] =>
+const groupThreads = (raw: readonly RawThread[], inline: readonly Inline[]): readonly Thread[] =>
   raw
     .filter((t) => t.comments.nodes[0]?.state !== 'PENDING')
     .map((t) => {
@@ -115,6 +115,15 @@ const toThreads = (raw: readonly RawThread[], inline: readonly Inline[]): readon
         .toSorted((a, b) => a.created_at - b.created_at || a.id - b.id)
       return { id: t.id, resolved: t.isResolved, path: t.path, line: t.line, comments: comments.map(idOfInline) }
     })
+
+// The two come from separate reads. A comment that no thread has could be in one that is still open.
+const toThreads = (raw: readonly RawThread[], inline: readonly Inline[]): readonly Thread[] => {
+  const threads = groupThreads(raw, inline)
+  const inThread = new Set(threads.flatMap((t) => t.comments))
+  const alone = inline.map(idOfInline).find((id) => !inThread.has(id))
+  if (alone !== undefined) throw new GhError(`the thread of comment ${alone} is missing`)
+  return threads
+}
 
 const toComments = (
   { reviews, inline }: Said,

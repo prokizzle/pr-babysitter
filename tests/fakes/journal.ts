@@ -67,6 +67,7 @@ export const FULL: PrHistory = {
   ourArmings: new Set([NOW, NOW + 1]),
   armingUnfinished: true,
   lastDisarmId: 'd1',
+  queuedHead: 'h',
   ourPushes: new Set(['h']),
   attempts: new Map([['ci:test', 2]]),
   results: new Map([['r1', { kind: 'diagnose_ci', output: { fix: ['a', null, 1.5] } }]]),

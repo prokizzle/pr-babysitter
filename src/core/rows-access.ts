@@ -32,6 +32,13 @@ const isArmedByUs = ({ facts: { autoMerge }, known, profile }: DecideInput): boo
   autoMerge !== null &&
   (known.ourArmings.has(autoMerge.at) ||
     (known.armingUnfinished && autoMerge.by.login === profile.viewer))
+// Armed without auto-merge is how a PR in a merge queue looks. The profile is not asked, because it only knows
+// the queue of the default branch.
+export const isQueued = ({ facts }: DecideInput): boolean => facts.armed && facts.autoMerge === null
+const isQueuedByUs = (i: DecideInput): boolean => isQueued(i) && i.history.queuedHead === i.facts.headSha
+// Adding a PR to the queue is the merge itself, so only an owner who wants no merge takes it out again.
+const settingsAllow = (i: DecideInput): boolean =>
+  isQueued(i) ? i.settings.merge !== 'never' : mayBeArmed(i)
 // The forge waits for the first two by itself. The next row about comments settles the last one.
 const FINE_WHILE_ARMED: readonly GateCode[] = [
   'checks_pending',
@@ -47,8 +54,8 @@ export const mustDisarm: Row = (c) => {
   const disarm = (why: string) => forge({ type: 'disarm' }, `turns auto-merge off: ${why}`)
   const hold = failureOf(c, 'hold')
   if (hold !== undefined) return disarm(hold.detail)
-  if (!isArmedByUs(i)) return null
-  if (!mayBeArmed(i)) return disarm('the settings no longer allow it')
+  if (!isArmedByUs(i) && !isQueuedByUs(i)) return null
+  if (!settingsAllow(i)) return disarm('the settings no longer allow it')
   // The gate does not know a request outside a thread, so the forge would merge without the change.
   const [change] = changesToMake(i)
   if (change !== undefined) return disarm(`${change.author.login} asked for a change`)

@@ -145,6 +145,7 @@ export const historyShape = (leaves: Leaves): z.ZodType<PrHistory> => {
     ourArmings: setOf(time),
     armingUnfinished: flag,
     lastDisarmId: id.nullable(),
+    queuedHead: id.nullable(),
     ourPushes: setOf(id),
     attempts: mapOf(id, count),
     results: mapOf(id, z.strictObject({ kind: jobKind, output: data })),

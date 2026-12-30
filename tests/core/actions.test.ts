@@ -3,7 +3,7 @@ import { actionId, causeOf, type Action, type JobRequest } from '../../src/core/
 import type { PrFacts } from '../../src/core/facts.js'
 import type { PrHistory } from '../../src/core/history.js'
 import { workId } from '../../src/core/work.js'
-import { aHistory, aQuestion, aWorkspace } from '../fakes/decide.js'
+import { aHistory, aQuestion, aWork, aWorkspace } from '../fakes/decide.js'
 import { aComment, aPr, aThread, HEAD, NOW, OLD_HEAD, read, unreadable, writer } from '../fakes/facts.js'
 
 const idOf = (a: Action, facts: Partial<PrFacts> = {}, history: Partial<PrHistory> = {}) => {
@@ -113,4 +113,19 @@ test('actions that name their target need no cause', () => {
   const none = (a: Action) => causeOf(a, aPr({ threads: read([]) }), aHistory())
   expect(causeOf(RESOLVE, aPr({ threads: unreadable() }), aHistory())).toBe('')
   expect([RESOLVE, work(1, 'push'), forge({ type: 'close', text: 'replaced' }), CLEAN_UP, MERGE].map(none)).toEqual(['', '', '', '', ''])
+})
+
+test('a reply to an edited comment is a new one, whatever the wording', () => {
+  const reply = (text: string) => forge({ type: 'reply', commentId: 'issue-1', text, resolve: true })
+  const at = (version: string): Partial<PrFacts> => ({ comments: read([aComment({ version })]) })
+  expect(idOf(reply('one'), at('v2'))).not.toBe(idOf(reply('one'), at('v1')))
+  expect(idOf(reply('two'), at('v1'))).toBe(idOf(reply('one'), at('v1')))
+  expect(causeOf(reply('one'), aPr({ comments: unreadable() }), aHistory())).toBe('')
+  expect(causeOf(reply('one'), aPr(), aHistory())).toBe('')
+})
+test('a scope note for new work is a new one', () => {
+  const note = forge({ type: 'note_scope', text: 'also the menu' })
+  const of = (id: string) => idOf(note, {}, { work: aWork({ id }) })
+  expect(of('work-2')).not.toBe(of('work-1'))
+  expect(causeOf(note, aPr(), aHistory())).toBe('')
 })

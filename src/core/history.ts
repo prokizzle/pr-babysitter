@@ -100,6 +100,8 @@ export interface PrHistory {
   readonly ourArmings: ReadonlySet<number>
   readonly armingUnfinished: boolean
   readonly lastDisarmId: string | null
+  // The head for which our merge was done. The forge can still have the PR in its merge queue.
+  readonly queuedHead: string | null
   readonly ourPushes: ReadonlySet<string>
   readonly attempts: ReadonlyMap<string, number>
   // diagnose_ci, review_change and assess_irreversible.
@@ -135,6 +137,7 @@ export const emptyHistory = (): PrHistory => ({
   ourArmings: new Set(),
   armingUnfinished: false,
   lastDisarmId: null,
+  queuedHead: null,
   ourPushes: new Set(),
   attempts: new Map(),
   results: new Map(),

@@ -57,6 +57,7 @@ export interface Thread {
 }
 
 // A PR comment, a non-empty review text or an inline comment. IDs start with their source, so they are unique.
+// A review text has the ID of its review.
 export interface Comment {
   readonly id: string
   readonly author: Actor

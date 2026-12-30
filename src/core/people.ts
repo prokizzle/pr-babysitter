@@ -143,12 +143,16 @@ export const resolutionKey = (t: Thread, f: PrFacts, k: Known): string => {
 }
 
 // Comments by bots in unresolved threads that were not dealt with in their current version. Outside a thread
-// they are often status reports that change after every push, so those are never open.
+// they are often status reports that change after every push, so those are never open. The exception is the
+// text of a review that asks for changes. It has the ID of its review.
 export const openBotComments = (f: PrFacts, k: Known): readonly Comment[] => {
   if (!f.threads.ok || !f.comments.ok) return []
-  const inOpenThread = new Set(f.threads.value.filter((t) => !t.resolved).flatMap((t) => t.comments))
+  const asking = new Set([
+    ...f.threads.value.filter((t) => !t.resolved).flatMap((t) => t.comments),
+    ...blockingReviews(f, 'bot').map((r) => r.id),
+  ])
   return f.comments.value.filter(
-    (c) => c.author.kind === 'bot' && inOpenThread.has(c.id) && !isOurs(c, k) && !isHandled(c, k),
+    (c) => c.author.kind === 'bot' && asking.has(c.id) && !isOurs(c, k) && !isHandled(c, k),
   )
 }
 

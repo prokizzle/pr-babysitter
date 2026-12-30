@@ -198,6 +198,7 @@ describe('threads', () => {
   })
   test('one that the viewer has only drafted is left out', async () => {
     const gh = fakeGitHub()
+    gh.rest(INLINE)
     threads(gh, [{ ...FIRST, comments: { nodes: [{ fullDatabaseId: '1', state: 'PENDING' }] } }])
     expect(valueOf((await gh.facts()).threads)).toEqual([])
   })
@@ -205,6 +206,13 @@ describe('threads', () => {
     const gh = fakeGitHub()
     threads(gh, [{ ...FIRST, comments: { nodes: [{ fullDatabaseId: '1', state: 'SUBMITTED' }] } }])
     expect((await gh.facts()).threads.ok).toBe(false)
+  })
+  test('an inline comment that belongs to none of them is a failed read', async () => {
+    const gh = fakeGitHub()
+    threads(gh, [FIRST])
+    const facts = await gh.facts()
+    expect(facts.threads).toMatchObject({ ok: false, reason: expect.stringContaining(`inline-${EDITED.id}`) })
+    expect(facts.comments.ok).toBe(true)
   })
   test('comments are still read if the threads are not', async () => {
     const gh = fakeGitHub()
