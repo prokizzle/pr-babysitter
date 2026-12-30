@@ -6,8 +6,9 @@ const REPO = resolve(import.meta.dirname, '..')
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/
 // `import x from 'y'`, `export ... from 'y'` and `import 'y'`, also across lines.
 const STATIC_IMPORT = /^[ \t]*(?:import|export)\b(?:[^'"`;=()]*?\bfrom)?\s*['"]([^'"]+)['"]/gm
-// `import('y')` and `require('y')`. A computed argument is captured as written.
-const CALLED_IMPORT = /\b(?:import|require)\s*\(\s*(?:['"]([^'"]+)['"]|([^)]*))/g
+// `import('y')` and `require('y')`. A computed argument is captured as written,
+// also one that only starts with a literal, such as `'./' + name`.
+const CALLED_IMPORT = /\b(?:import|require)\s*\(\s*(?:['"]([^'"]+)['"](?=\s*[),])|([^)]*))/g
 
 type SourceFile = { readonly path: string; readonly text: string }
 
@@ -46,9 +47,13 @@ const crossPluginImports = (root: string): readonly string[] =>
   sourceFiles(root).flatMap(({ path, text }) => {
     const plugin = relative(root, path).split(sep)[0] ?? ''
     const reachable = [join(root, plugin), 'src/protocol', 'src/shared']
+    // A computed import is never resolved: its target is unknown.
     return imports(text)
-      .filter((s) => s.startsWith('.') || s.startsWith('computed '))
-      .filter((s) => !reachable.some((folder) => resolvesInside(path, s, folder)))
+      .filter(
+        (s) =>
+          s.startsWith('computed ') ||
+          (s.startsWith('.') && !reachable.some((folder) => resolvesInside(path, s, folder))),
+      )
       .map((s) => `${path}: ${s}`)
   })
 
@@ -71,6 +76,8 @@ test('the checker finds a plugin reaching outside itself', () =>
   expect(crossPluginImports('tests/fixtures/bad-plugins')).toEqual([
     'tests/fixtures/bad-plugins/one/index.ts: ../two/index.js',
     'tests/fixtures/bad-plugins/one/index.ts: ../../../../src/core/decide.js',
+    'tests/fixtures/bad-plugins/one/index.ts: computed `../${name}/index.js`',
+    "tests/fixtures/bad-plugins/one/index.ts: computed './sub/' + name",
   ]))
 test('a folder that does not exist is an error, not a pass', () =>
   expect(() => badImports('src/no-such-folder', [])).toThrow('ENOENT'))
