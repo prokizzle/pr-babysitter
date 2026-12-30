@@ -115,7 +115,6 @@ export class RepoWatch {
     try {
       const wait = await this.#check(signal)
       this.#failures = 0
-      this.#checkedAt = this.#deps.clock.now()
       this.#problems.isOver('forge')
       await this.#trouble.mayBeOver()
       return wait
@@ -202,6 +201,8 @@ export class RepoWatch {
     this.#problem = problem === null ? null : { kind: 'repo_file', what: problem }
     await this.#passAll(overview, signal)
     this.#neverRead = false
+    // Otherwise it left out some of the PRs.
+    if (!signal.aborted && !this.#watched().paused) this.#checkedAt = clock.now()
     return this.#wait(overview)
   }
 

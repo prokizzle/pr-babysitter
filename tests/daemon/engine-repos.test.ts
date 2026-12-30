@@ -357,6 +357,35 @@ describe('the engine itself', () => {
     expect(w.fake.effects()).toEqual(['merge a/app#7'])
     expect(w.types()).toContain('merge.done')
   })
+  // `doctor` reads it as "all is well until then".
+  test.each<[string, (w: World) => unknown]>([
+    ['its clone was gone', (w) => rmSync(w.watched(APP).path, { recursive: true })],
+    ['the rate limit was used up', (w) => w.fake.setRate({ remaining: 1, limit: 5000, resetsAt: NOW + 600 * MINUTE })],
+    ['it was paused', (w) => w.config.saveRepos([w.watched(APP, { paused: true })])],
+    ['the forge gave no answer', (w) => w.fake.beforeCall(() => { throw new Error('no answer') })],
+  ])('a check that ended early because %s does not count as one', async (_, happens) => {
+    const w = aWorld()
+    const e = await w.start()
+    const before = e.status().repos[0]?.checkedAt
+    expect(before).toBe(NOW)
+    happens(w)
+    await w.time.pass(5 * MINUTE)
+    expect(e.status().repos[0]?.checkedAt).toBe(before)
+  })
+  test('a check in the middle of which it was paused does not count as one', async () => {
+    const w = aWorld()
+    for (const number of [7, 8]) w.fake.addPr(APP, { number })
+    let release = () => {}
+    w.fake.beforeCall(async ({ method }) => {
+      if (method === 'facts') await new Promise<void>((resolve) => { release = resolve })
+    })
+    const e = await w.start()
+    w.config.saveRepos([w.watched(APP, { paused: true })])
+    release()
+    await settle()
+    expect(factsOf(w)).toBe(1)
+    expect(e.status().repos[0]?.checkedAt).toBeNull()
+  })
   test('has a status', async () => {
     const w = aWorld('[repo."b/other"]\nmerge = "never"\n', BOTH)
     w.fake.addPr(APP)

@@ -28,7 +28,7 @@ export interface RepoStatus {
   readonly quietSince: number | null
   readonly problem: string | null
   readonly problemKind: RepoProblem['kind'] | null
-  // The end of the last check that went well. null: there was none since the program began.
+  // The end of the last check that looked at every PR. null: there was none since the program began.
   readonly checkedAt: number | null
   // No check since the program began has come to its end, so `prs` can be empty or say too little.
   readonly neverRead: boolean
