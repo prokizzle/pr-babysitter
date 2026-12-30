@@ -94,7 +94,7 @@ class RunningEngine implements Engine {
   wake(repo: string, prs: readonly number[] | 'all'): void {
     const found = this.#watching.get(repo)
     if (found === undefined) return
-    found.watch.forget(prs)
+    found.watch.forgetSafely(prs)
     void found.loop.request()
   }
 
@@ -127,7 +127,8 @@ class RunningEngine implements Engine {
     this.#watching = new Map([...this.#watching].filter(([name]) => name !== repo))
   }
 
-  // Its first check waits for the former loop of the repo, because the actions in one repo run one at a time.
+  // Its first check waits for the former loop of the repo, because the actions in one repo run one at a time. That
+  // check forgets the last passes, so also one that the former loop recorded meanwhile.
   #startLoop(watch: RepoWatch): Loop {
     let former = this.#ending.get(watch.repo)
     return startLoop(this.#deps.clock, async (signal) => {
@@ -135,8 +136,6 @@ class RunningEngine implements Engine {
         await former
         former = undefined
         if (signal.aborted) return 0
-        // The former loop can have recorded a pass since this one was made.
-        watch.forget('all')
       }
       return watch.check(signal)
     })

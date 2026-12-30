@@ -11,6 +11,8 @@ import type { Problems } from './problems.js'
 
 const FILE = '.babysit.toml'
 const EVENT = 'repo.config'
+// While nobody knows the head of the default branch, and no PR needs a pass.
+const READ_AGAIN_AFTER = 60 * 60_000
 const stored = z.object({ text: z.string().nullable() })
 
 interface Valid {
@@ -32,16 +34,16 @@ export class RepoFile {
   readonly #deps: Deps
   readonly #clone: Clone
   readonly #problems: Problems
-  #readAt: string | null = null
+  // The head of the default branch at the last read, and the time of that read.
+  #read: { readonly sha: string | null; readonly at: number } | null = null
   // The last valid version. null: there was none yet, so nobody knows how strict the repo wants it.
-  #valid: Valid | null
+  #valid: Valid | null = null
   #problem: string | null = null
 
   constructor(deps: Deps, clone: Clone, problems: Problems) {
     this.#deps = deps
     this.#clone = clone
     this.#problems = problems
-    this.#valid = this.#lastValid()
   }
 
   get valid(): Valid | null {
@@ -52,14 +54,25 @@ export class RepoFile {
     return this.#problem
   }
 
-  // `sha` is the head of the default branch. null: not known.
-  async refresh(sha: string | null): Promise<void> {
-    if (sha !== null && sha === this.#readAt) return
+  // Finds the last valid version after a restart. Until then nothing merges.
+  restore(): void {
+    this.#valid ??= this.#lastValid()
+  }
+
+  // `sha` is the head of the default branch. null: not known. `isNeeded`: a PR is about to get a pass.
+  async refresh(sha: string | null, isNeeded: boolean): Promise<void> {
+    if (this.#isFresh(sha, isNeeded)) return
     const { text } = await asked(this.#deps.forge.readFile({ ...this.#clone, file: FILE }))
     const parsed = parse(text)
     if (parsed.ok) this.#use({ text, config: parsed.value })
     else this.#refuse(parsed.errors.join('\n'))
-    this.#readAt = sha
+    this.#read = { sha, at: this.#deps.clock.now() }
+  }
+
+  #isFresh(sha: string | null, isNeeded: boolean): boolean {
+    if (this.#read === null) return false
+    if (sha !== null) return sha === this.#read.sha
+    return !isNeeded && this.#deps.clock.now() - this.#read.at < READ_AGAIN_AFTER
   }
 
   #use(next: Valid): void {
@@ -84,7 +97,6 @@ export class RepoFile {
     this.#problems.report(FILE, null, this.#problem)
   }
 
-  // Also after a restart.
   #lastValid(): Valid | null {
     const event = this.#deps.journal.since(0, [EVENT]).findLast((e) => e.repo === this.#clone.repo)
     const data = stored.safeParse(event?.data)

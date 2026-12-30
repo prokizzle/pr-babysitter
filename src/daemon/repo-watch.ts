@@ -6,7 +6,7 @@ import type { Overview } from '../core/ports.js'
 import { isExhausted, isMoving, nextCheck } from '../core/schedule.js'
 import { resolveSettings } from '../core/settings.js'
 import type { RepoSettings } from '../core/settings-schema.js'
-import { signature, skipGate } from '../core/skip-gate.js'
+import { signature, skipGate, type LastPass, type Path } from '../core/skip-gate.js'
 import type { RepoStatus } from '../core/status.js'
 import type { WatchedRepo } from './config-store.js'
 import { asked, ForgeError, reasonOf, type Ended, type EngineDeps, type RepoContext } from './context.js'
@@ -38,6 +38,8 @@ export class RepoWatch {
   #prs: readonly PrSummary[] = []
   #views: ReadonlyMap<number, View> = new Map()
   #forgotten: ReadonlySet<number> = new Set()
+  // Settings, rules and the program itself can have changed while it was not running.
+  #mustForgetAll = true
   #profile: { readonly value: RepoProfile; readonly at: number } | null = null
   #rules = ''
   #problem: string | null = null
@@ -53,8 +55,6 @@ export class RepoWatch {
     this.#problems = createProblems(repo, deps.journal, deps.clock, deps.log)
     this.#file = new RepoFile(deps, { repo, path }, this.#problems)
     this.#lastChangeAt = deps.clock.now()
-    // Settings, rules and the program itself can have changed while it was not running.
-    this.forget('all')
   }
 
   // Whether something that a decision depends on, and that the forge does not show, is new since the last call.
@@ -77,6 +77,16 @@ export class RepoWatch {
       } catch {
         // Its history is damaged. The next check says so.
       }
+    }
+  }
+
+  // The same for a caller that cannot handle a journal that fails: then the next check forgets all PRs.
+  forgetSafely(prs: readonly number[] | 'all'): void {
+    try {
+      this.forget(prs)
+    } catch (error) {
+      this.#mustForgetAll = true
+      this.#problem = `The repo could not be checked: ${reasonOf(error)}`
     }
   }
 
@@ -134,6 +144,7 @@ export class RepoWatch {
   async #check(signal: AbortSignal): Promise<number> {
     const { forge, clock } = this.#deps
     const clone = { repo: this.repo, path: this.#path }
+    this.#prepare()
     if (!existsSync(this.#path)) return this.#cloneIsGone()
     this.#problems.isOver('clone')
     const overview = await asked(forge.overview(clone))
@@ -148,10 +159,18 @@ export class RepoWatch {
       return this.#wait(overview)
     }
     this.#noteHealth(overview.health)
-    await this.#readFile(overview.health?.sha ?? null)
+    await this.#readFile(overview.health?.sha ?? null, this.#needsPass(overview))
     this.#problem = this.#file.problem
     await this.#passAll(overview, signal)
     return this.#wait(overview)
+  }
+
+  // Here and not in the constructor, so that a journal that fails is shown and tried again.
+  #prepare(): void {
+    this.#file.restore()
+    if (!this.#mustForgetAll) return
+    this.forget('all')
+    this.#mustForgetAll = false
   }
 
   #cloneIsGone(): number {
@@ -182,9 +201,9 @@ export class RepoWatch {
     journal.append({ at: clock.now(), repo: this.repo, pr: null, type, actionId: null, reason, data: health })
   }
 
-  async #readFile(sha: string | null): Promise<void> {
+  async #readFile(sha: string | null, isNeeded: boolean): Promise<void> {
     const textBefore = this.#file.valid?.text
-    await this.#file.refresh(sha)
+    await this.#file.refresh(sha, isNeeded)
     if (this.hasNewRules()) this.forget('all')
     if (this.#file.valid?.text === textBefore) return
     const { owner, rules } = this.#deps.config.current()
@@ -192,12 +211,32 @@ export class RepoWatch {
     for (const { key, reason } of ignored) this.#deps.log(`${this.repo}: .babysit.toml: ${key} is ignored: ${reason}`)
   }
 
-  async #passAll({ prs }: Overview, signal: AbortSignal): Promise<void> {
-    const ctx = await this.#context(prs, signal)
+  // In the journal as open or with a worktree, but no longer in the list.
+  #gone({ prs }: Overview): readonly number[] {
     const open = new Set(prs.map((p) => p.number))
+    return this.#deps.journal.unsettledPrs(this.repo).filter((pr) => !open.has(pr))
+  }
+
+  #needsPass(overview: Overview): boolean {
+    const isDue = (path: () => Path['path']): boolean => {
+      try {
+        return path() !== 'skip'
+      } catch {
+        // Its history is damaged. It gets no pass, and is reported below.
+        return false
+      }
+    }
+    return (
+      this.#gone(overview).some((pr) => isDue(() => this.#pathOfGone(pr))) ||
+      this.#prs.some((summary) => isDue(() => this.#pathOf(summary)))
+    )
+  }
+
+  async #passAll(overview: Overview, signal: AbortSignal): Promise<void> {
+    // Without a pass, nothing more is asked of the forge.
+    const ctx = this.#needsPass(overview) ? await this.#context(overview.prs, signal) : null
     // First, because the others may have waited for one of them.
-    for (const pr of this.#deps.journal.unsettledPrs(this.repo))
-      if (!open.has(pr)) await this.#guarded(pr, signal, () => this.#passGone(ctx, pr))
+    for (const pr of this.#gone(overview)) await this.#guarded(pr, signal, () => this.#passGone(ctx, pr))
     for (const summary of this.#prs) await this.#guarded(summary.number, signal, () => this.#passOpen(ctx, summary))
   }
 
@@ -249,20 +288,36 @@ export class RepoWatch {
     if (view !== null) this.#views = new Map([...this.#views, [pr, view]])
   }
 
-  async #passOpen(ctx: RepoContext, summary: PrSummary): Promise<View | null> {
-    const pr = summary.number
-    if (!noteOpen(ctx, pr)) return null
+  // Also null if the journal could not take that the PR was forgotten.
+  #lastOf(pr: number): LastPass | null {
     const { last } = this.#deps.journal.history(this.repo, pr)
-    const { path } = skipGate(summary, last, this.#deps.clock.now())
-    if (path !== 'skip') return this.#pass(ctx, pr, path)
+    return this.#forgotten.has(pr) ? null : last
+  }
+
+  #pathOf(summary: PrSummary): Path['path'] {
+    return skipGate(summary, this.#lastOf(summary.number), this.#deps.clock.now()).path
+  }
+
+  // It has ended, and may have left a worktree.
+  #pathOfGone(pr: number): 'skip' | 'full' {
+    const last = this.#lastOf(pr)
+    const isDue = last === null || (last.retryAt !== null && last.retryAt <= this.#deps.clock.now())
+    return isDue || isNotedOpen(this.#deps.journal, this.repo, pr) ? 'full' : 'skip'
+  }
+
+  // Without a context no PR needed a pass a moment ago. One that needs it by now gets it in the next check.
+  async #passOpen(ctx: RepoContext | null, summary: PrSummary): Promise<View | null> {
+    const { journal, clock } = this.#deps
+    const pr = summary.number
+    if (!noteOpen(journal, clock, this.repo, pr)) return null
+    const path = this.#pathOf(summary)
+    if (path !== 'skip') return ctx === null ? null : this.#pass(ctx, pr, path)
     return summary.draft ? DRAFT : null
   }
 
-  // It is no longer in the list: it has ended, and may have left a worktree.
-  async #passGone(ctx: RepoContext, pr: number): Promise<View | null> {
-    const { last } = this.#deps.journal.history(this.repo, pr)
-    const isDue = last === null || (last.retryAt !== null && last.retryAt <= this.#deps.clock.now())
-    return isDue || isNotedOpen(ctx, pr) ? this.#pass(ctx, pr, 'full') : null
+  async #passGone(ctx: RepoContext | null, pr: number): Promise<View | null> {
+    const path = this.#pathOfGone(pr)
+    return path === 'skip' || ctx === null ? null : this.#pass(ctx, pr, path)
   }
 
   async #pass(ctx: RepoContext, pr: number, path: 'fast' | 'full'): Promise<View | null> {

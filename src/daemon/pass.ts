@@ -1,7 +1,9 @@
 // One pass over one PR: look, decide, act, and look again, until there is nothing more to do now.
 import { signature } from '../core/skip-gate.js'
 import { nameOf, statusLine } from '../core/status.js'
+import type { Journal } from '../journal/journal.js'
 import type { Next } from './attempts.js'
+import type { Clock } from './clock.js'
 import type { Ended, RepoContext } from './context.js'
 import { execute } from './executor.js'
 import { lookAt, type Look } from './look.js'
@@ -14,20 +16,27 @@ const LIFE = ['pr.seen', 'pr.merged', 'pr.closed']
 
 type Tell = (type: string, reason: string, data?: unknown) => void
 
-const teller = ({ journal, clock, clone: { repo } }: RepoContext, pr: number): Tell =>
+interface Place {
+  readonly journal: Journal
+  readonly clock: Clock
+  readonly repo: string
+}
+
+const teller = ({ journal, clock, repo }: Place, pr: number): Tell =>
   (type, reason, data = null) =>
     void journal.append({ at: clock.now(), repo, pr, type, actionId: null, reason, data })
 
-const lifeOf = ({ journal, clone: { repo } }: RepoContext, pr: number): string | undefined =>
+const lifeOf = (journal: Journal, repo: string, pr: number): string | undefined =>
   journal.timeline(repo, pr).findLast((e) => LIFE.includes(e.type))?.type
 
 // Whether the journal has it as open.
-export const isNotedOpen = (ctx: RepoContext, pr: number): boolean => lifeOf(ctx, pr) === 'pr.seen'
+export const isNotedOpen = (journal: Journal, repo: string, pr: number): boolean =>
+  lifeOf(journal, repo, pr) === 'pr.seen'
 
 // Notes that the PR is open. false: it has merged, and the list of open PRs is behind.
-export const noteOpen = (ctx: RepoContext, pr: number): boolean => {
-  const life = lifeOf(ctx, pr)
-  if (life !== 'pr.seen' && life !== 'pr.merged') teller(ctx, pr)('pr.seen', 'the PR is open')
+export const noteOpen = (journal: Journal, clock: Clock, repo: string, pr: number): boolean => {
+  const life = lifeOf(journal, repo, pr)
+  if (life !== 'pr.seen' && life !== 'pr.merged') teller({ journal, clock, repo }, pr)('pr.seen', 'the PR is open')
   return life !== 'pr.merged'
 }
 
@@ -37,7 +46,7 @@ const noteDecision = (ctx: RepoContext, { facts, decision, id }: Look): void => 
   const last = ctx.journal.timeline(ctx.clone.repo, facts.number).findLast((e) => e.type === 'pr.decided')
   const data = { row, action: nameOf(action), actionId: id }
   if (last?.reason === reason && JSON.stringify(last.data) === JSON.stringify(data)) return
-  const tell = teller(ctx, facts.number)
+  const tell = teller({ ...ctx, repo: ctx.clone.repo }, facts.number)
   tell('pr.decided', reason, data)
   if (action.type === 'block') tell('pr.blocked', action.why)
 }
@@ -46,15 +55,18 @@ const closed = (look: Look): Ended => ({
   outcome: 'skipped', retryAt: null, line: `the PR is ${look.facts.state}`, needsOwner: false,
 })
 
-// The end of a PR. Only then is it known how an action ended that a crash interrupted.
+// The end of a PR. Only then is it known how an action ended that a crash interrupted. In one transaction: once the
+// end is noted, nobody looks at the PR again.
 const noteEnd = (ctx: RepoContext, { facts: { number: pr, state } }: Look): void => {
-  if (!isNotedOpen(ctx, pr)) return
   const { journal, clone: { repo } } = ctx
+  if (!isNotedOpen(journal, repo, pr)) return
   const type = state === 'merged' ? 'pr.merged' : 'pr.closed'
-  teller(ctx, pr)(type, `the PR is ${state}`)
-  for (const { actionId, type: name } of journal.unfinished().filter((e) => e.repo === repo && e.pr === pr))
-    if (actionId !== null && name !== 'refresh')
-      journal.complete(actionId, { ok: name === 'merge' && state === 'merged', detail: `the PR is ${state}` })
+  journal.transaction(() => {
+    teller({ ...ctx, repo }, pr)(type, `the PR is ${state}`)
+    for (const { actionId, type: name } of journal.unfinished().filter((e) => e.repo === repo && e.pr === pr))
+      if (actionId !== null && name !== 'refresh')
+        journal.complete(actionId, { ok: name === 'merge' && state === 'merged', detail: `the PR is ${state}` })
+  })
   ctx.onEnd(pr)
 }
 
