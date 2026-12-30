@@ -143,3 +143,16 @@ test('tests of the PR in a file that the base branch renamed are not lost', asyn
   expect(s.question()).toBeUndefined()
   expect(s.happened()).toEqual(['push a rebase', 'merge'])
 })
+
+test('a secret in a resolution stops the rebase at once, also if a later commit would take it out again', async () => {
+  const SECRET = ['ghp', 'a1B2'.repeat(9)].join('_')
+  const s = await aStory({ files: { [A]: 'first\n' } })
+  await s.pushes('olga', { [A]: 'second\n' }, 'feat: second')
+  await s.git.mainGets({ [A]: 'of main\n' }, 'feat: other', [7])
+  s.agents.willDo('change', changing({ files: { [A]: `first ${SECRET}\n` } }), changing({ files: { [A]: 'both\n' } }))
+  await s.start()
+  await s.passes(5)
+  expect(s.happened()).toEqual([])
+  expect(s.jobs()).toEqual(['change'])
+  expect(s.line()).toMatch(/^blocked: .*secret.*GitHub token/)
+})

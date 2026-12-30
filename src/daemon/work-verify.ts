@@ -13,8 +13,9 @@ import type { RepoContext } from './context.js'
 import { pathsOf } from './diff.js'
 import { git } from './git.js'
 import { brokeTest, inWords } from './job-results.js'
-import { newLinesOf, outgoingProblems } from './outgoing.js'
+import { outgoingProblems } from './outgoing.js'
 import { ownDiff, type OwnDiff } from './work-diff.js'
+import { secretsToPublish } from './work-secrets.js'
 import { weakenedIn } from './work-weakened.js'
 import { guardWorktree } from './worktree-guard.js'
 import { cleanTo, headOf, whereStopped } from './worktree-state.js'
@@ -55,6 +56,21 @@ const drop = (b: Bench, why: string, results?: PrHistory['results']): NonNullabl
   return { detail: why, patch: { work: { ...b.work, state: 'dropped' }, results: results ?? kept } }
 }
 
+// Also of a rebase that is not finished: what it has made so far is published with the rest.
+const secretsIn = async (b: Bench): Promise<NonNullable<Verified> | null> => {
+  const h = historyOf(b)
+  const onto = b.output.how === null ? null : (h.refreshed?.stopped?.onto ?? null)
+  const problems = [
+    ...outgoingProblems({ texts: b.output.commits.map((c) => c.message), addedLines: [] }),
+    ...(await secretsToPublish(b.path, b.facts.headSha, onto)),
+  ]
+  if (problems.length === 0) return null
+  const places = inWords(problems)
+  const results = problemsOf(b, h).reduce((all, problem) =>
+    withKept({ results: all }, secretKey({ kind: 'change', problem, input: null }, b.facts.headSha), places), h.results)
+  return drop(b, `the change holds a secret: ${places}`, results)
+}
+
 type Committed = { readonly bench: Bench } | { readonly end: NonNullable<Verified> }
 
 // The rebase went on to the next commit, and that has conflicts too. It gets a job of its own in the same worktree.
@@ -62,6 +78,8 @@ const nextConflict = async (b: Bench): Promise<Committed> => {
   const stop = await whereStopped(b.path)
   const { refreshed } = historyOf(b)
   if (stop === null || refreshed === null) throw new Error('git stopped, but not at conflicts')
+  const secret = await secretsIn(b)
+  if (secret !== null) return { end: secret }
   const { at, onto, files } = stop
   const detail = `the next commit has conflicts in ${files.join(', ')}`
   return { end: { detail, patch: { work: null, refreshed: { ...refreshed, stopped: { at, onto, files } } } } }
@@ -100,17 +118,6 @@ const commit = async (b: Bench): Promise<Committed> => {
     if (error instanceof WorkRejected) return { end: drop(b, error.message) }
     throw error
   }
-}
-
-const secretsIn = (b: Bench, { own, before }: OwnDiff): NonNullable<Verified> | null => {
-  const old = new Set(newLinesOf(before).map((l) => JSON.stringify(l)))
-  const problems = outgoingProblems({ texts: b.output.commits.map((c) => c.message), addedLines: newLinesOf(own).filter((l) => !old.has(JSON.stringify(l))) })
-  if (problems.length === 0) return null
-  const h = historyOf(b)
-  const places = inWords(problems)
-  const results = problemsOf(b, h).reduce((all, problem) =>
-    withKept({ results: all }, secretKey({ kind: 'change', problem, input: null }, b.facts.headSha), places), h.results)
-  return drop(b, `the change holds a secret: ${places}`, results)
 }
 
 const checkAt = async (b: Bench, command: string, at: string): Promise<CheckResult> => {
@@ -164,9 +171,9 @@ export const verify = async (ctx: RepoContext, facts: PrFacts, { work, workspace
   const made = await commit(withOutput(first, { checkFolder: null }))
   if ('end' in made) return made.end
   const { bench } = made
-  const diff = await ownDiff(bench.path, facts.headSha, bench.output, historyOf(bench))
-  const secret = secretsIn(bench, diff)
+  const secret = await secretsIn(bench)
   if (secret !== null) return secret
+  const diff = await ownDiff(bench.path, facts.headSha, bench.output, historyOf(bench))
   const failed = await check(bench)
   if (failed === 'cancelled') return null
   return failed ?? judged(bench, diff)
