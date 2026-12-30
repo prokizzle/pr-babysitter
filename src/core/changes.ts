@@ -6,6 +6,7 @@ import { afterAttempts, changeJob, decideJob, decisionsFor, newCall } from './ha
 import { credentialKey, earlierKey, keptAt, structureKey } from './kept.js'
 import { openBotComments } from './people.js'
 import { commentIdsOf, conflictProblem, roomForChanges, tooManyChanges } from './problem.js'
+import { brief } from './question-text.js'
 import { answersAboutLogin, credentialQuestion } from './questions.js'
 import type { Situation } from './settings-schema.js'
 import { changesToMake, lastRefresh } from './work.js'
@@ -58,13 +59,19 @@ const hardCallFor = (c: Context, { situation, problem, facts }: Wanted, more: re
   return job(c, decideJob(call, settings, null), `for a hard call: ${situation}`)
 }
 
+// The owner can choose not to be asked. `then` is what makes the program look again after the login was added.
+export const loginStop = (i: DecideInput, problem: string, missing: string, then: string): Decision =>
+  i.settings.alwaysStop.missing_credentials
+    ? ask(i, credentialQuestion(i.facts, problem, missing))
+    : block(`needs a login or secret that babysit does not have: ${brief(missing).replace(/[.\s]+$/, '')}. Add it, and ${then}`)
+
 export const planChange = (c: Context, w: Wanted): Decision | PassedOver => {
   const { history: h } = c.i
   const decisions = decisionsFor(h, w.problem)
   const isDecided = decisions.length > 0
   // An agent said so, and the owner has not answered since.
   const missing = keptAt(h, credentialKey(w.problem))
-  if (missing !== null && missing.n === answersAboutLogin(h, w.problem)) return ask(c.i, credentialQuestion(c.i.facts, w.problem, missing.why))
+  if (missing !== null && missing.n === answersAboutLogin(h, w.problem)) return loginStop(c.i, w.problem, missing.why, 'push a commit')
   const structure = keptAt(h, structureKey(w.problem))?.why ?? w.structure
   const isRefactorDue = structure !== null && !isDecided
   // The fix after a refactor is a change of its own.

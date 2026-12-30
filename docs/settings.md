@@ -76,6 +76,7 @@ advised against it. [What each answer does](../README.md#what-an-answer-does).
 ## Always stop
 
 These stop a PR in every mode, also with `"decide"`. Only your own `config.toml` can turn one off, by naming it. A rule cannot.
+Without the stop for a missing login, the PR still waits, but there is no question.
 
 ### `[always_stop]`
 
@@ -83,7 +84,7 @@ These stop a PR in every mode, also with `"decide"`. Only your own `config.toml`
 |---|---|---|---|
 | `human_hold` | `true` or `false` | `true` | A person asked to wait, in a comment or [on the PR itself](#requests-to-wait-on-the-pr-itself). A comment whose meaning is not clear counts as that. With `false`, a request to wait in a review thread still stops the PR until somebody resolves the thread |
 | `human_changes_requested` | `true` or `false` | `true` | The latest review by a person requests changes. babysit makes them, but the reviewer has to clear the review |
-| `missing_credentials` | `true` or `false` | `true` | Work needs a login or secret that babysit does not have. You are asked. In this release, `false` changes nothing: you are asked all the same |
+| `missing_credentials` | `true` or `false` | `true` | Work needs a login or secret that babysit does not have. You are asked. With `false` you are not: the PR is blocked, and `status` and the summary say what is missing. Add it, and then run the failed check again or push a commit |
 | `irreversible_change` | `true` or `false` | `true` | The PR has a change that cannot be undone, such as a migration that deletes data, or one that is too long to be judged. You are asked, last of all. A refusal lasts until the code of the PR changes, also if you turn this off later |
 
 ### Requests to wait on the PR itself

@@ -1,12 +1,12 @@
 // Row 14 of the table in decide.ts: what is left to do on the branch of a PR.
-import { planChange } from './changes.js'
-import { ask, block, bringUpToDate, forge, job, wait, type AgentRow, type Context, type Decision, type PassedOver } from './decision.js'
+import { loginStop, planChange } from './changes.js'
+import { block, bringUpToDate, forge, job, wait, type AgentRow, type Context, type Decision, type PassedOver } from './decision.js'
 import { diagnosisOf, factsOfCheck, failedChecks, outageDelay, outageKey, problemOfCheck, type Diagnosis, type FailedCheck } from './diagnosis.js'
 import type { Comment } from './facts.js'
 import { decisionsFor } from './hard-calls.js'
 import { openBotComments } from './people.js'
 import { attemptsAt, commentIdsOf, commentsProblem, conflictProblem, hasAttemptsLeft } from './problem.js'
-import { answersAboutLogin, credentialQuestion } from './questions.js'
+import { answersAboutLogin } from './questions.js'
 import { changesToMake, hasConflict, hasFailedCheck, lastRefresh } from './work.js'
 
 type Result = Decision | PassedOver | null
@@ -59,7 +59,9 @@ const outage = ({ i }: Context, check: FailedCheck, d: Diagnosis): Decision => {
 const missingLogin = ({ i }: Context, check: FailedCheck, d: Diagnosis, problem: string): Decision | null => {
   if (decisionsFor(i.history, problem).length > 0) return null
   const isAdded = answersAboutLogin(i.history, problem) > 0 && attemptsAt(i.history, problem) === 0
-  return isAdded ? runAgain(check, `the login that ${check.name} needs is there now`) : ask(i, credentialQuestion(i.facts, problem, d.failure))
+  return isAdded
+    ? runAgain(check, `the login that ${check.name} needs is there now`)
+    : loginStop(i, problem, d.failure, `run the check ${check.name} again`)
 }
 
 const failedCheck = (c: Context, what: string): Result => {

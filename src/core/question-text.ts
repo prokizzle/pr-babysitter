@@ -8,7 +8,7 @@ import type { Situation } from './settings-schema.js'
 const LONGEST = 300
 
 // Titles, comments and reasons are the words of others. They must not look like a line of the program.
-const brief = (text: string): string => {
+export const brief = (text: string): string => {
   const line = text.replace(/\s+/g, ' ').trim()
   return line.length > LONGEST ? `${line.slice(0, LONGEST).trimEnd()}...` : line
 }

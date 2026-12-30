@@ -1,5 +1,7 @@
 // A PR whose checks fail.
 import { describe, expect, test } from 'vitest'
+import { APP } from '../fakes/engine.js'
+import { read } from '../fakes/facts.js'
 import type { Ci } from '../fakes/git-forge.js'
 import { after, aStory, changing, deciding, diagnosing, reviewing } from '../fakes/story.js'
 
@@ -129,6 +131,23 @@ test('a missing login is asked for, and then the checks run again', async () => 
   await s.answers({ choice: 'approve' })
   await s.passes(12)
   expect(s.happened()).toEqual(['run the failed checks again', 'merge'])
+})
+
+test('a missing login blocks the PR without a question if the owner wants none, until the check passes', async () => {
+  const s = await aStory({ ci: (_, attempt) => ({ deploy: attempt === 1 ? 'failed' : 'passed' }), settings: '[defaults]\nsandbox = false\n[always_stop]\nmissing_credentials = false\n' })
+  s.agents.willDo('diagnose_ci', diagnosing({ failure: 'NPM_TOKEN is not set', kind: 'credentials' }))
+  await s.start()
+  await s.passes(3)
+  expect(s.events('question.asked')).toEqual([])
+  expect(s.events('pr.blocked')).toMatchObject([{ reason: expect.stringContaining('NPM_TOKEN is not set') }])
+  expect(s.happened()).toEqual([])
+  // The owner added it, and ran the check again on the forge.
+  const { checks } = s.fake.factsOf(APP, 7)
+  const again = checks.ok ? checks.value.map((c) => ({ ...c, state: 'pending' as const, attempt: 2 })) : []
+  s.fake.change(APP, 7, { checks: read(again), failed: 0, pending: again.length })
+  s.git.finishRerun(7)
+  await s.passes(12)
+  expect(s.happened()).toEqual(['merge'])
 })
 
 describe('a person pushes while an agent works', () => {

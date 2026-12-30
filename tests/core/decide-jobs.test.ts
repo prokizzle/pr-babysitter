@@ -243,6 +243,32 @@ describe('a missing login or secret', () => {
     expect(jobOn(missing(0)).kind).toBe('change')
     expect(actionOn(missing(1))).toMatchObject({ type: 'ask' })
   })
+  describe('for an owner who does not want to be asked', () => {
+    const settings: Partial<RepoSettings> = { alwaysStop: { ...someSettings().alwaysStop, missing_credentials: false } }
+    const WHY = 'needs a login or secret that babysit does not have: '
+    test('of a check blocks the PR, and says how it goes on', () => {
+      const s = { ...diagnosed({ kind: 'credentials', failure: 'NPM_TOKEN\nis not set.' }), settings }
+      expect(on(s)).toMatchObject({ row: 14, action: { type: 'block', why: `${WHY}NPM_TOKEN is not set. Add it, and run the check test again` } })
+      const problem = ciProblem('test', 'NPM_TOKEN\nis not set.')
+      const withAnswer = (choice: 'approve' | 'instead') => ({ ...s, history: { ...s.history, questions: answered(choice, problem) } })
+      expect(actionOn(withAnswer('approve'))).toMatchObject({ action: { type: 'rerun_failed' } })
+      expect(jobOn(withAnswer('instead')).kind).toBe('change')
+    })
+    test('of an agent blocks the PR, and says how it goes on', () => {
+      const s = asking(['issue-1'])
+      const results = new Map([said(credentialKey(commentsProblem(['issue-1'])), 'NPM_TOKEN')])
+      expect(on({ ...s, settings, history: { ...s.history, results } })).toMatchObject({
+        row: 14, action: { type: 'block', why: `${WHY}NPM_TOKEN. Add it, and push a commit` },
+      })
+    })
+    test('closes a question that was asked before', () => {
+      const s = diagnosed({ kind: 'credentials' })
+      const questions = [aQuestion({ situation: 'missing_credentials', problem: PROBLEM })]
+      const asked = { ...s, history: { ...s.history, questions } }
+      expect(look(asked)).toMatchObject({ row: 9, history: { questions: [{ state: 'open' }] } })
+      expect(look({ ...asked, settings })).toMatchObject({ row: 14, action: { type: 'block' }, history: { questions: [{ state: 'closed' }] } })
+    })
+  })
 })
 
 describe('a refactor', () => {

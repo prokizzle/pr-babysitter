@@ -79,7 +79,7 @@ const isAnswered = (subject: string | null, { h, f }: Input): boolean => {
 // A setting or a push can make a question pointless.
 const isPointless = (situation: Question['situation'], subject: string | null, i: Input): boolean => {
   if (situation === 'question_from_person') return isAnswered(subject, i)
-  if (situation === IRREVERSIBLE) return !i.s.alwaysStop.irreversible_change
+  if (situation === IRREVERSIBLE || situation === 'missing_credentials') return !i.s.alwaysStop[situation]
   if (situation !== 'major_dependency_update') return false
   return i.s.dependencyUpdates === 'all' || dependencyLevel(i.f, i.h.ourPushes) !== 'major'
 }
