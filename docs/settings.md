@@ -99,7 +99,7 @@ The short name `[repo."app"]` works too, unless you watch two repos with that na
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `merge` | `"auto"`, `"admin"` or `"never"` | `"auto"` | `"auto"` merges when nothing is open. `"admin"` does the same with `gh pr merge --admin`: it goes past the branch rules of GitHub, such as a required approval, but not past babysit's own checks. `"never"` leaves the merge to you |
-| `merge_when` | `"awake"` or `"anytime"` | `"awake"` | For `merge = "auto"`. `"awake"`: babysit merges by itself, right after it read the comments again. `"anytime"`: it uses GitHub's auto-merge, so a PR can merge while the Mac sleeps, and a late request to wait can be missed |
+| `merge_when` | `"awake"` or `"anytime"` | `"awake"` | For `merge = "auto"`. `"awake"`: babysit merges by itself, right after it read the comments again. `"anytime"`: it uses GitHub's auto-merge, so a PR can merge while the Mac sleeps, and a late request to wait can be missed. In a repo with a merge queue, that is so with both values |
 | `wait_for_reviewers` | `true` or `false` | `true` | Whether a PR waits for each person and team that was asked for a review |
 | `dependency_updates` | `"minor"`, `"all"` or `"approve"` | `"minor"` | For PRs by Dependabot and Renovate. `"minor"`: small updates merge, and major ones are a question. `"all"`: major ones merge too. `"approve"`: each commit needs an approval by somebody with write access |
 | `check_command` | a command for the shell | none | Runs before a change by an agent is pushed. See [below](#the-check-command) |

@@ -14,6 +14,8 @@ import { nameFor } from '../src/daemon/notice-rules.js'
 import { targetsOf } from '../src/daemon/notifiers.js'
 import { worktreesFolder } from '../src/daemon/state.js'
 import { buildClaudeArgs } from '../src/plugins/claude/command-line.js'
+import { on } from './fakes/decide.js'
+import { aComment, HEAD, NOW, read, writer } from './fakes/facts.js'
 import { aMachine } from './fakes/machine.js'
 import { mustHave } from './fakes/must-have.js'
 
@@ -178,4 +180,21 @@ test.each(DOCS)('the links in %s lead somewhere', (file) => {
     const anchors = [...readFileSync(full, 'utf8').matchAll(/^#+ (.+)$/gm)].map(([, h = '']) => h.toLowerCase().replace(/[^\w\- ]/g, '').replaceAll(' ', '-'))
     expect(anchors, target).toContain(anchor)
   }
+})
+
+describe('the promise not to merge while something is open', () => {
+  const [, promise = ''] = /^- \*\*Merge while something is open\.\*\*([\s\S]*?)(?=^- )/m.exec(textOf('README.md')) ?? []
+  const unread = { comments: read([aComment()]) }
+  const autoMerge = { at: NOW - 1, by: writer('owner') }
+  // Each of these leaves the merge to GitHub, although a comment is not read yet.
+  test.each([
+    ['`merge_when = "anytime"`', {
+      settings: { mergeWhen: 'anytime' }, facts: { ...unread, armed: true, autoMerge }, history: { ourArmings: new Set([autoMerge.at]) },
+    }],
+    ['merge queue', { facts: { ...unread, armed: true, autoMerge: null }, history: { queuedHead: HEAD } }],
+  ] as const)('names the exception: %s', (exception, situation) => {
+    expect(on(situation).action).not.toMatchObject({ action: { type: 'disarm' } })
+    expect(promise.replace(/\s+/g, ' ')).toContain(exception)
+  })
+  test('links to the setting', () => expect(promise).toContain('](docs/settings.md#defaults)'))
 })

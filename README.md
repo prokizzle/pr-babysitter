@@ -139,6 +139,9 @@ A question says what is at stake, and what each answer would do. In a script, gi
 - **Merge while something is open.** Not with a check that fails or still runs, an unresolved thread, a comment that it has
   not read, or anything that GitHub did not tell it. Not while a person asked to wait or requested changes, unless you
   turned that stop off in your own config.
+  **There are two exceptions, because GitHub does the merge in them:** with [`merge_when = "anytime"`](docs/settings.md#defaults),
+  and in a repo with a merge queue. babysit hands a PR over only when nothing is open, and takes it back when it sees a
+  reason to. But GitHub can merge before babysit has read a new comment, also one that asks to wait, and while the Mac sleeps.
 - **Make a check easier to pass without asking you.** A deleted or skipped test, a lower threshold or a rule that is
   turned off is a question to you, in every mode. It looks for these in the code, and has a second agent run look at each of its own changes
   to a test or CI file. Both can miss one.
@@ -189,5 +192,5 @@ Agents and your check command run code from PRs on your Mac. A sandbox limits th
   history and logs in `~/.local/state/babysit`, stay until you delete them. Worktrees that were in use stay in
   `~/worktrees`.
 
-If GitHub's own auto-merge was turned on for a PR (`merge_when = "anytime"`), GitHub can still merge it after you
-stopped babysit.
+If GitHub's own auto-merge was turned on for a PR (`merge_when = "anytime"`), or the PR is in a merge queue,
+GitHub can still merge it after you stopped babysit.
