@@ -163,13 +163,15 @@ const JOB = /^(?: {2}|\t)?["']?\w(?:[\w./ -]|:(?=\S))*["']?:\s*(?:#.*)?$/
 const RUNNER = /^\s*runs-on\s*:/
 const indentOf = (line: string): number => line.search(/\S/)
 
-// The jobs that a side of the hunk names in its changed lines. With another indent, a job is what a runner belongs to.
+// The jobs that a side of the hunk names in its changed lines. With another indent, a job is what a runner belongs to,
+// and it is enough that one of the two lines changed.
 const jobsIn = (lines: readonly Line[]): readonly Keyed[] => {
-  const named = lines.flatMap(({ text, isChanged }, at) => {
-    if (!isChanged) return []
-    if (JOB.test(text)) return [text]
+  const named = lines.flatMap((line, at) => {
+    const { text, isChanged } = line
+    if (isChanged && JOB.test(text)) return [text]
     if (!RUNNER.test(text)) return []
-    return [lines.slice(0, at).findLast((l) => l.text.trim() !== '' && indentOf(l.text) < indentOf(text))?.text ?? text]
+    const job = lines.slice(0, at).findLast((l) => l.text.trim() !== '' && indentOf(l.text) < indentOf(text)) ?? line
+    return isChanged || job.isChanged ? [job.text] : []
   })
   const jobs = named.map((text) => ({ key: text.replace(/:\s.*$|:$/, '').replace(/["']/g, '').trim(), line: text.trim() }))
   return jobs.filter((job, i) => jobs.findIndex((j) => j.key === job.key) === i)

@@ -197,7 +197,10 @@ describe('CI files', () => {
   test('a job in a file with a wider indent is found by its runner', () => {
     const wide = ['    lint:', '        runs-on: x']
     expect(find(CI, hunk(' jobs:', ...wide.map((l) => `-${l}`), '+    notify:', '+        runs-on: x'))).toEqual([{ path: CI, line: 'lint:', kind: 'removed CI job' }])
+    expect(find(CI, hunk(' jobs:', '-    lint:', '+    notify:', '         runs-on: x', '         steps:', '-            - run: pnpm lint', '+            - run: echo hi')))
+      .toEqual([{ path: CI, line: 'lint:', kind: 'removed CI job' }])
     expect(kinds(CI, ' jobs:', '     lint:', '-        runs-on: x', '+        runs-on: y')).toEqual([])
+    expect(kinds(CI, '     lint:', '         runs-on: x', '-        timeout-minutes: 5', '+        timeout-minutes: 9')).toEqual([])
     expect(kinds(CI, '-        runs-on: x', '         steps:')).toEqual(['removed CI job'])
     expect(kinds(CI, '-        runs-on: x', '+        runs-on: y')).toEqual([])
   })
