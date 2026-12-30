@@ -10,6 +10,7 @@ import { answer, question, questions } from './answers.js'
 import type { Clock } from './clock.js'
 import type { Config, ConfigStore, WatchedRepo } from './config-store.js'
 import { reasonOf } from './context.js'
+import { lastSummary } from './daily-summary.js'
 import type { Engine } from './engine.js'
 import { agentLimits, withoutSandbox } from './sandbox-limits.js'
 import { pluginEnvironment } from './state.js'
@@ -135,6 +136,7 @@ export const createCommands = (deps: CommandDeps): Commands => ({
   add: add(deps),
   remove: remove(deps),
   status: async () => ({ ...deps.engine.status(), problem: deps.config.problem() }),
+  summary: async () => ({ summary: lastSummary(deps.journal) }),
   why: why(deps),
   pause: setPaused(deps, true),
   resume: setPaused(deps, false),

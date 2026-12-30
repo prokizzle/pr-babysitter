@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { JournalEvent } from '../core/history.js'
 import { localDay, neverRead, summarize, summaryDue } from '../core/summary.js'
 import type { Journal } from '../journal/journal.js'
+import type { Summary } from '../protocol/commands.js'
 import type { Clock } from './clock.js'
 import type { ConfigStore } from './config-store.js'
 import { reasonOf } from './context.js'
@@ -16,9 +17,11 @@ const LOOK_EVERY_MS = 60_000
 const MOST_LOOKS = 60
 const DAY = 24 * 60 * 60_000
 // The second one is of a day with nothing to report. Without it, the first merge of that day would send a summary.
-const SUMMARIES = ['summary.ready', 'summary.empty']
+const READY = 'summary.ready'
+const SUMMARIES = [READY, 'summary.empty']
 const HEALTH = ['default_branch.red', 'default_branch.green']
 const stored = z.object({ day: z.iso.date() })
+const whole = stored.extend({ title: z.string(), body: z.string() })
 
 export interface SummaryDeps {
   readonly journal: Journal
@@ -36,6 +39,12 @@ export interface Summaries {
 
 const lastOf = (journal: Journal): JournalEvent | undefined => journal.since(0, SUMMARIES).at(-1)
 const dayOf = (e: JournalEvent | undefined): string | null => stored.safeParse(e?.data).data?.day ?? null
+
+// The last one that was sent, for the owner to read. null: there was none.
+export const lastSummary = (journal: Journal): Summary | null => {
+  const last = journal.since(0, [READY]).at(-1)
+  return last === undefined ? null : { at: last.at, ...whole.parse(last.data) }
+}
 
 const dayBefore = (day: string): string => new Date(Date.parse(day) - DAY).toISOString().slice(0, 10)
 
@@ -68,7 +77,7 @@ const send = (deps: SummaryDeps, day: string): void => {
   const summary = summarize(eventsSince(deps, last), { ...status, today }, deps.zone)
   const place = { at: clock.now(), repo: '', pr: null, actionId: null }
   if (summary === null) journal.append({ ...place, type: 'summary.empty', reason: 'there is nothing to report', data: { day } })
-  else journal.append({ ...place, type: 'summary.ready', reason: summary.title, data: { ...summary, day } })
+  else journal.append({ ...place, type: READY, reason: summary.title, data: { ...summary, day } })
 }
 
 interface Progress {

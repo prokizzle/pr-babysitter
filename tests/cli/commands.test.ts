@@ -122,6 +122,29 @@ describe('remove', () => {
   })
 })
 
+describe('summary', () => {
+  const add = (state: string, day: string, body: string) => {
+    const journal = openJournal(join(state, 'journal.db'))
+    const data = { title: `Daily summary: ${day}`, body, day }
+    journal.append({ at: 5, repo: '', pr: null, type: 'summary.ready', actionId: null, reason: data.title, data })
+    journal.close()
+  }
+  test('prints the whole last one, also as JSON', async () => {
+    const b = await aBabysit()
+    add(b.paths.state, '2026-12-29', 'old')
+    add(b.paths.state, '2026-12-30', 'Merged: a/app#1.\nHard calls decided: a/app#1: keep \u001bboth.')
+    expect(await b.run('summary')).toEqual({ code: 0, err: '', out: 'Daily summary: 2026-12-30\nMerged: a/app#1.\nHard calls decided: a/app#1: keep \\u{1b}both.\n' })
+    expect(JSON.parse((await b.run('summary', '--json')).out)).toEqual({
+      summary: { at: 5, day: '2026-12-30', title: 'Daily summary: 2026-12-30', body: 'Merged: a/app#1.\nHard calls decided: a/app#1: keep \u001bboth.' },
+    })
+  })
+  test('says when there was none', async () => {
+    const b = await aBabysit()
+    expect(await b.run('summary')).toMatchObject({ code: 0, out: expect.stringContaining('There was no summary yet.') })
+    expect(JSON.parse((await b.run('summary', '--json')).out)).toEqual({ summary: null })
+  })
+})
+
 describe('pause and resume', () => {
   test('one repo by its short name, or all', async () => {
     const b = await aBabysit([APP, 'a/lib'])

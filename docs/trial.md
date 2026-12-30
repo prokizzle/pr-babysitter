@@ -81,7 +81,7 @@ babysit add ~/code/app
 
 If you want to begin with less, set `merge = "never"` for the first days. Then babysit does everything but the merge.
 
-Once a day, look at the summary and at `babysit status`, and write a line for each day. `status` shows the questions and the money of today.
+Once a day, look at `babysit summary` and at `babysit status`, and write a line for each day. `status` shows the questions and the money of today.
 
 ### Record of part 2
 

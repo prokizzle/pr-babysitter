@@ -96,6 +96,7 @@ the command failed before the change**. So use one that passes on your default b
 | Command | What it does |
 |---|---|
 | `babysit status` | Shows each repo, its open PRs, and what each one waits for |
+| `babysit summary` | Shows the last daily summary. Its notification has only the numbers |
 | `babysit why app#12` | Shows what was seen, decided and done for a PR, with the reasons |
 | `babysit questions` | Shows the open questions, and what each answer would do |
 | `babysit answer q1a2b3c4d` | Answers one. It asks for what is missing |

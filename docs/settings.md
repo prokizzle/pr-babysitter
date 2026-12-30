@@ -297,7 +297,7 @@ These are the ones that are of use for a notifier. A name that does not exist is
 | `repo.problem` | One repo cannot be checked or handled |
 | `config.invalid` | A file of the config is wrong |
 | `problem.over` | A problem is gone |
-| `summary.ready` | The daily summary |
+| `summary.ready` | The daily summary. The plugin `macos` shows its title only. The whole text goes to `command`, and to `babysit summary` |
 | `pr.seen` | A new PR |
 | `pr.merged` | A PR is merged |
 | `pr.closed` | A PR is closed without a merge |

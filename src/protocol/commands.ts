@@ -59,6 +59,13 @@ export interface QuestionsReply {
   // What could not be read. There can be more questions behind it.
   readonly problems: readonly string[]
 }
+export interface Summary {
+  readonly at: number
+  // The day on which it was due.
+  readonly day: string
+  readonly title: string
+  readonly body: string
+}
 export interface AnswerRequest {
   readonly id: string
   readonly choice: Answer['choice']
@@ -88,6 +95,8 @@ export interface Commands {
   add(p: { readonly path: string; readonly watchOnly: boolean }): Promise<Added>
   remove(p: { readonly path: string }): Promise<Removed>
   status(p: Nothing): Promise<StatusReply>
+  // The last daily one. null: there was none.
+  summary(p: Nothing): Promise<{ readonly summary: Summary | null }>
   // `repo` is a short or a full name.
   why(p: { readonly repo: string; readonly pr: number }): Promise<WhyReply>
   // Without a repo, all of them.
@@ -139,6 +148,10 @@ export const COMMANDS: MethodsOf<Commands> = {
       repos: z.array(repoStatus), problems: z.array(openProblem), problem: z.string().nullable(),
       today: z.object({ merged: count, hardCalls: count, questions: count, usd: z.number(), estimated: z.boolean() }),
     }),
+  },
+  summary: {
+    params: nothing,
+    result: z.object({ summary: z.object({ at: z.number(), day: z.string(), title: z.string(), body: z.string() }).nullable() }),
   },
   why: {
     params: z.strictObject({ repo: z.string(), pr: z.int().positive() }),

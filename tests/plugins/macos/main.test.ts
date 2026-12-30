@@ -52,6 +52,13 @@ test('the script is always the same, and the text is only in its arguments', asy
   expect(first?.script).toBe(second?.script)
   expect(first?.script).toContain('on run argv')
 })
+// The desktop shows only the first lines of a long text, and keeps none of it.
+test('a summary is its title and the command that shows it', async () => {
+  install()
+  const client = notifierClient(plugin())
+  await client.notify(aNotice({ event: 'summary.ready', title: 'Daily summary: 6 merged', body: 'Merged: a/app#1.\nHard calls decided: a/app#1: x.' }))
+  expect(notices().map(({ args }) => args)).toEqual([['-', 'Daily summary: 6 merged', 'To read it, run: babysit summary']])
+})
 test('without osascript, the check says what is wrong', async () => {
   const report = await notifierClient(plugin()).check({})
   expect(report).toMatchObject({ ok: false, problems: [{ what: expect.stringContaining('osascript') }] })
