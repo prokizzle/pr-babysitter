@@ -2,6 +2,7 @@
 // nothing of them, so they are looked for in the files themselves.
 import { kindOfDeleted, roleOf, type FileRole } from './check-files.js'
 import { isCaseIn, READINGS } from './test-cases.js'
+import { ATTRIBUTES, placed, splitLine, TITLE } from './test-groups.js'
 import type { Weakening } from './weakening.js'
 
 export interface FileTexts {
@@ -13,7 +14,7 @@ export interface FileTexts {
 }
 
 interface Case {
-  // Its name, so that a test is the same one after its content was changed.
+  // Its name with those of its groups, so that a test is the same one after its content was changed.
   readonly key: string
   readonly line: string
 }
@@ -21,10 +22,7 @@ interface Case {
 // So many lines can be between a test and what says that it is one.
 const MOST_ATTRIBUTES = 20
 
-const TITLE = /[(\s](["'`])((?:\\.|(?!\1).)+)\1/
 const NAME = /\b(?!func\b)(\w+)\s*(?:<[^>]*>)?\(/
-// What says that the function after it is a test. It can be on the line of the function, or above it.
-const ATTRIBUTES = /^\s*(?:(?:@\w+(?:\([^)]*\))?|#\[[^\]]*\]|\[[^\]]*\])\s*)+/
 const IS_CALL = /^\s*(?:x?it|x?test|fit|specify)\b/
 
 const nameIn = (line: string): string | undefined => {
@@ -34,14 +32,17 @@ const nameIn = (line: string): string | undefined => {
 
 const casesIn = (lines: readonly string[], role: FileRole): readonly Case[] => {
   const isCase = isCaseIn(role)
-  return lines.flatMap((line, at) => {
+  return placed(lines).flatMap(({ line, outer }, at) => {
     if (!isCase(line)) return []
-    const own = line.replace(ATTRIBUTES, '')
+    const { group, rest } = splitLine(line)
+    const own = rest.replace(ATTRIBUTES, '')
     const isBare = own.trim() === ''
     const next = lines.slice(at + 1, at + 1 + MOST_ATTRIBUTES).find((l) => l.replace(ATTRIBUTES, '').trim() !== '')?.trim() ?? ''
     // As in `it(` with the name on the next line.
-    const key = nameIn(isBare ? next : own) ?? `${line.trim()}\n${next}`
-    return [{ key, line: isBare ? `${line.trim()} ${next}`.trim() : line.trim() }]
+    const name = nameIn(isBare ? next : own) ?? `${line.trim()}\n${next}`
+    const around = [...outer, ...group]
+    const text = isBare ? `${line.trim()} ${next}`.trim() : line.trim()
+    return [{ key: JSON.stringify([...around, name]), line: around.length === 0 ? text : `${text} (in ${around.join(' > ')})` }]
   })
 }
 

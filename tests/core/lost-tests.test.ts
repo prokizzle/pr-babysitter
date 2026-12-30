@@ -1,6 +1,7 @@
 // Tests of a PR that are gone after its conflicts were resolved.
-import { expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import { findLostTests } from '../../src/core/lost-tests.js'
+import { isLinear } from '../fakes/cpu-time.js'
 
 const text = (...lines: readonly string[]) => lines.join('\n')
 const JS = 'src/a.test.ts'
@@ -43,4 +44,37 @@ test('a file that is no check is no loss, and one that the base branch deleted t
   expect(lost('src/a.ts', null, 'x', null)).toEqual([])
   expect(lost('tests/notes.md', null, A, null)).toEqual([])
   expect(lost(JS, A, text(A, B), null)).toEqual([`fewer test cases: ${B}`])
+})
+
+describe('a test with the same name in another group', () => {
+  const group = (title: string, ...tests: readonly string[]) => text(`describe('${title}', () => {`, ...tests.map((t) => `  ${t}`), '})')
+  test.each<[string, string, string, string, string]>([
+    ['describe', JS, group('add', A), group('remove', A), `${A} (in add)`],
+    ['nested describes', JS, group('list', group('add', A).replaceAll('\n', '\n  ')), group('list', group('remove', A).replaceAll('\n', '\n  ')), `${A} (in list > add)`],
+    ['a table of groups', JS, text('describe.each([', '  1,', "])('add %s', () => {", `  ${A}`, '})'), text('describe.each([', '  1,', "])('remove %s', () => {", `  ${A}`, '})'), `${A} (in add %s)`],
+    ['a title on the next line', JS, text('describe(', "  'add',", '  () => {', `    ${A}`, '  })'), text('describe(', "  'remove',", '  () => {', `    ${A}`, '  })'), `${A} (in add)`],
+    ['one line for all', JS, `describe('add', () => { ${A} })`, `describe('remove', () => { ${A} })`, `describe('add', () => { ${A} }) (in add)`],
+    ['a class in Python', 'tests/test_a.py', 'class TestAdd:\n    def test_b(self):', 'class TestRemove:\n    def test_b(self):', 'def test_b(self): (in TestAdd)'],
+    ['a class in Java', 'src/ATest.java', '@Nested\nclass Add {\n  @Test\n  void b() {', '@Nested\nclass Remove {\n  @Test\n  void b() {', '@Test void b() { (in Add)'],
+    ['a type in Swift', 'Tests/A.swift', '@Suite("x") struct Add {\n  @Test func b() {', '@Suite("x") struct Remove {\n  @Test func b() {', '@Test func b() { (in Add)'],
+    ['a class in C#', 'ATests.cs', 'public sealed class Add\n{\n  [Fact]\n  public void B() {', 'public sealed class Remove\n{\n  [Fact]\n  public void B() {', '[Fact] public void B() { (in Add)'],
+    ['a module in Rust', 'src/lib.rs', 'mod add {\n    #[test]\n    fn b() {', 'mod remove {\n    #[test]\n    fn b() {', '#[test] fn b() { (in add)'],
+    ['Ruby', 'spec/a_spec.rb', "RSpec.describe Add do\n  it 'works' do\n  end\nend", "RSpec.describe Remove do\n  it 'works' do\n  end\nend", "it 'works' do (in Add)"],
+  ])('is another test: %s', (_, path, mine, other, line) => {
+    expect(lost(path, null, mine, other)).toEqual([`fewer test cases: ${line}`])
+    expect(lost(path, null, mine, text(other, mine))).toEqual([])
+  })
+  test('a group ends where it is closed, and what follows is not in it', () => {
+    const helper = 'class Fake { run() {} }'
+    expect(lost(JS, '', text(group('add', B), '', '// describe', helper, A), '')).toEqual([`fewer test cases: ${B} (in add)`, `fewer test cases: ${A}`])
+    expect(lost(JS, '', text(group('add', B), A), text(A, group('add', B)))).toEqual([])
+  })
+  test('a group at the end of the file has nothing in it', () => expect(lost(JS, null, text(A, 'describe('), '')).toEqual([`fewer test cases: ${A}`]))
+  test('a group without a name in its line is one as it is written', () =>
+    expect(lost(JS, null, text('describe(name, () => {', `  ${A}`, '})'), '')).toEqual([`fewer test cases: ${A} (in describe(name, () => {)`]))
+  test.each<[string, (n: number) => string]>([
+    ['spaces', (n) => `describe(${' '.repeat(n)}`], ['words', (n) => 'a '.repeat(n)], ['attributes', (n) => '@a '.repeat(n)],
+    ['a title without an end', (n) => `describe('${'a\\'.repeat(n)}`], ['a test without an end', (n) => `it('${'a\\'.repeat(n)}`], ['many groups', (n) => `describe('a', () => {\n  ${A}\n})\n`.repeat(n / 10)],
+  ])('is looked for in linear time: %s', (_, textOf) =>
+    expect(isLinear((t) => findLostTests([{ path: JS, base: null, was: t, now: '' }]), textOf)).toBe(true))
 })
