@@ -146,6 +146,8 @@ const toComments = (
       .filter((r) => r.body.trim() !== '')
       .map((r) => ({
         ...comment(`review-${r.id}`, r),
+        // The program writes no reviews, so a mark in one was copied.
+        markerId: null,
         at: r.submitted_at,
         // GitHub does not tell when a review text was edited.
         version: createHash('sha256').update(r.body).digest('hex'),

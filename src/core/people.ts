@@ -39,7 +39,15 @@ const unreadableComment = (reason: string): Comment => ({
   markerId: null,
 })
 
-const isOurs = (c: Comment, k: Known): boolean => c.markerId !== null && k.ours.has(c.markerId)
+// An edit makes the words as new as the edit. A version that is a hash says nothing about time.
+const wordsAt = ({ at, version }: Comment): number =>
+  /^\d{4}-\d{2}-\d{2}T/.test(version) ? Math.max(at, Date.parse(version)) : at
+
+// The forge can store a new comment a moment after it gave it its time.
+const POSTED_WITHIN = 5000
+// The program never edits what it posted. Whoever does so puts own words in, and the hidden marker stays.
+const isOurs = (c: Comment, k: Known): boolean =>
+  c.markerId !== null && k.ours.has(c.markerId) && wordsAt(c) - c.at <= POSTED_WITHIN
 const isPersons = (c: Comment, k: Known): boolean => c.author.kind === 'person' && !isOurs(c, k)
 const isHandled = (c: Comment, k: Known): boolean => k.handled.get(c.id) === c.version
 const readingOf = (c: Comment, k: Known): Reading | undefined =>
@@ -57,10 +65,6 @@ const readWords = (comments: readonly Comment[], k: Known): readonly Said[] =>
       const reading = readingOf(comment, k)
       return reading === undefined ? [] : [{ comment, reading }]
     })
-
-// An edit makes the words as new as the edit. A version that is a hash says nothing about time.
-const wordsAt = ({ at, version }: Comment): number =>
-  /^\d{4}-\d{2}-\d{2}T/.test(version) ? Math.max(at, Date.parse(version)) : at
 
 const isSettledByReply = ({ comment }: Said, all: readonly Said[]): boolean =>
   all.some(

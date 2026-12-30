@@ -164,6 +164,12 @@ describe('the marker', () => {
     expect(await markerOf({ login: 'owner[bot]', id: 6, type: 'Bot' }, MARKER)).toBeNull())
   test('that the owner quotes is nothing', async () =>
     expect(await markerOf(OWNER, `> Done. ${MARKER}\n\nNo, please wait.`)).toBeNull())
+  test('in the text of a review was copied, because the program writes none', async () => {
+    const gh = fakeGitHub()
+    const [review]: Json[] = fixture('reviews')
+    gh.rest('pulls/7/reviews', [{ ...review, user: OWNER, body: `Please wait.\n\n${MARKER}` }])
+    expect((await comments(gh)).find((c) => c.id === `review-${review.id}`)).toMatchObject({ markerId: null })
+  })
   test('without one is nothing', async () => expect(await markerOf(OWNER, 'hello')).toBeNull())
 })
 
