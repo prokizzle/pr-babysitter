@@ -1,0 +1,239 @@
+// `babysit doctor` against the whole program, with a fake forge, fake agents and a fake launchctl. No real login is read.
+import { readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, test, vi } from 'vitest'
+import type { Machine } from '../../src/cli/context.js'
+import { PluginError, type PluginHandle } from '../../src/daemon/plugin-host.js'
+import type { PluginKind } from '../../src/protocol/messages.js'
+import { aBabysit, aHome, makeClone, runWith } from '../fakes/babysit.js'
+import { fakeAgents, LOGGED_OUT } from '../fakes/agent.js'
+import { asPlugin } from '../fakes/forge.js'
+import { aMachine, fakeLaunchctl, programsIn } from '../fakes/machine.js'
+
+const APP = 'a/app'
+const SECRET = ['ghp', 'a1B2'.repeat(9)].join('_')
+const HOUR = 3_600_000
+const CODEX_LIMIT = /also in a job that only reads, Codex can read the environment, and so the tokens, of your other running programs/
+
+const saysHello = (handle: PluginHandle, kind: PluginKind, name: string): PluginHandle =>
+  ({ ...handle, hello: { protocol: 1, kind, name, version: '0.1.0' } })
+
+interface Setup {
+  readonly settings?: string
+  readonly programs?: readonly string[]
+  readonly machine?: Partial<Machine>
+  readonly isInstalled?: boolean
+}
+
+// Everything is fine, but for what a test changes.
+const setUp = async ({ settings = '', programs = ['gh', 'git', 'jq', 'claude'], machine = {}, isInstalled = true }: Setup = {}) => {
+  const b = await aBabysit([APP], settings)
+  await b.run('add', b.clone(APP))
+  const bin = programsIn(join(b.home, 'bin'), 'gh', 'git', 'jq', 'claude', 'node', 'main.js')
+  const launchctl = fakeLaunchctl()
+  // Apart from those that the background program starts.
+  const agents = fakeAgents()
+  const own = aMachine({
+    node: join(bin, 'node'), script: join(bin, 'main.js'), path: bin, launchctl: launchctl.run,
+    starters: {
+      startForge: () => saysHello(asPlugin(b.fake.forge), 'forge', 'github'),
+      startAgent: (target) => saysHello(agents.start(target), 'agent', target.name),
+      startNotifier: (target, log) => saysHello(b.notifier.start(target, log), 'notifier', target.plugin),
+    },
+    ...machine,
+  })
+  const on = (...args: readonly string[]) => runWith(b.home, args, { machine: own, now: b.clock.now })
+  if (isInstalled) await on('install')
+  for (const name of ['gh', 'git', 'jq', 'claude'].filter((p) => !programs.includes(p))) rmSync(join(bin, name))
+  await vi.waitFor(async () => expect(JSON.parse((await b.run('status', '--json')).out).repos[0]?.checkedAt).not.toBeNull(), 5000)
+  return { ...b, bin, launchctl, agents, own, on, doctor: (...args: readonly string[]) => on('doctor', ...args) }
+}
+const failures = (out: string) => out.split('\n').filter((l) => l.startsWith('FAIL'))
+
+describe('when all is well', () => {
+  test('there is one line for each check, and the code is 0', async () => {
+    const w = await setUp()
+    const { code, out, err } = await w.doctor()
+    expect(failures(out)).toEqual([])
+    expect({ code, err }).toEqual({ code: 0, err: '' })
+    for (const line of [
+      /^ok    Node 24\.13\.0/m, /^ok    gh, git and jq work, and GitHub accepts the login$/m, /^ok    claude works, and has a login$/m,
+      /^ok    The notifier macos works$/m, /^ok    Plugins: github 0\.1\.0, claude 0\.1\.0, macos 0\.1\.0$/m, /^ok    The config is valid$/m,
+      /^ok    a\/app: its clone is at /m, /^ok    a\/app: \.babysit\.toml: there is none$/m, /^ok    a\/app: last checked 0 min ago$/m,
+      /^ok    The service is installed and loaded$/m, /^ok    The background program answers$/m,
+      /^note  Claude: .*Claude Code 2\.1\.358/m,
+    ]) expect(out).toMatch(line)
+  })
+  test('JSON has the same', async () => {
+    const w = await setUp()
+    const { checks } = JSON.parse((await w.doctor('--json')).out)
+    expect(checks).toContainEqual({ status: 'ok', what: 'The config is valid', fix: null })
+  })
+  test('nothing is changed, and every plugin that it started is stopped', async () => {
+    const w = await setUp()
+    const before = w.launchctl.changes()
+    await w.doctor()
+    expect(w.launchctl.changes()).toEqual(before)
+    expect(w.agents.events()).toEqual(['start claude', 'stop claude'])
+    expect(w.fake.effects()).toEqual([])
+  })
+})
+
+describe('an agent', () => {
+  test('that is off is not started, and the limit of Codex is named all the same', async () => {
+    const w = await setUp()
+    const { out } = await w.doctor()
+    expect(w.agents.events().join()).not.toContain('codex')
+    expect(out).toMatch(CODEX_LIMIT)
+    expect(out).toContain('Codex is off')
+  })
+  test('that is on is started, and its limit comes with a way out', async () => {
+    const w = await setUp({ settings: '[[agent]]\nname = "codex"\nuse = "everything"\n' })
+    const { out } = await w.doctor()
+    expect(w.agents.events()).toContain('start codex')
+    expect(out).toMatch(CODEX_LIMIT)
+    expect(out).toContain('use = "off"')
+    // It is not where the service looks for it.
+    expect(failures(out)).toEqual([expect.stringContaining('The service cannot find codex')])
+  })
+  test('without a login fails, with the fix', async () => {
+    const w = await setUp()
+    w.agents.says('claude', LOGGED_OUT)
+    const { code, out } = await w.doctor()
+    expect(code).toBe(1)
+    expect(out).toContain('FAIL  claude: it is not logged in\n      Fix: Run: login\n')
+  })
+  test('that fails with words of its own shows none of them', async () => {
+    const w = await setUp()
+    w.agents.says('claude', new PluginError('failed', `claude: error: logged in as olga with ${SECRET}`))
+    const { code, out } = await w.doctor()
+    expect(code).toBe(1)
+    expect(failures(out)).toEqual(['FAIL  claude: its plugin could not check it'])
+    expect(out).not.toMatch(/olga|ghp_/)
+  })
+})
+
+describe('what is wrong is named with its fix, and the code is 1:', () => {
+  const fails = async (w: Awaited<ReturnType<typeof setUp>>, what: string, fix: string) => {
+    const { code, out } = await w.doctor()
+    expect(out).toContain(`FAIL  ${what}`)
+    const lines = out.split('\n')
+    expect(lines[lines.findIndex((l) => l.startsWith(`FAIL  ${what}`)) + 1]).toContain(fix)
+    expect(code).toBe(1)
+    return out
+  }
+  test('another Node', async () => { await fails(await setUp({ machine: { nodeVersion: '22.1.0' } }), 'Node 22.1.0', 'Install Node 24') })
+  test('no login for GitHub', async () => {
+    const w = await setUp()
+    const forge = { ...w.fake.forge, check: async () => ({ ok: false, problems: [{ what: `GitHub refused the login ${SECRET}`, fix: 'Log in: gh auth login' }] }) }
+    const starters = { ...w.own.starters!, startForge: () => asPlugin(forge) }
+    const { code, out } = await runWith(w.home, ['doctor'], { machine: { ...w.own, starters }, now: w.clock.now })
+    expect(code).toBe(1)
+    expect(out).toContain('FAIL  GitHub refused the login [redacted]\n      Fix: Log in: gh auth login\n')
+  })
+  test('a wrong config, with its secrets taken out', async () => {
+    const w = await setUp()
+    writeFileSync(join(w.paths.config, 'config.toml'), `[repo."${SECRET}/x/y"]\nmerge = "never"\n`)
+    const out = await fails(w, 'config.toml: ', 'Correct the file')
+    expect(out).not.toContain(SECRET)
+    expect(out).toContain('were not checked')
+  })
+  test('a table for a repo that is not watched, and a notifier for an event that never comes', async () => {
+    const w = await setUp({ settings: '[repo."zzz"]\nmerge = "never"\n[[notify]]\nplugin = "macos"\nevents = ["nonsense"]\n' })
+    await fails(w, 'config.toml has a table for zzz, which is not watched', 'babysit add')
+    await fails(w, 'config.toml has a notifier for the event nonsense', 'Correct')
+  })
+  test('a clone that is gone, or that is of another repo', async () => {
+    const w = await setUp()
+    rmSync(w.clone(APP), { recursive: true })
+    await fails(w, `a/app: its clone ${w.clone(APP)} is not there`, `babysit remove ${w.clone(APP)}`)
+    makeClone(w.clone(APP))
+    const other = { ...w.fake.forge, identify: async () => ({ repo: 'b/other', defaultBranch: 'main' }) }
+    const starters = { ...w.own.starters!, startForge: () => asPlugin(other) }
+    const { out } = await runWith(w.home, ['doctor'], { machine: { ...w.own, starters }, now: w.clock.now })
+    expect(out).toContain(`FAIL  a/app: its clone ${w.clone(APP)} is of b/other`)
+  })
+  test('a repo file that is wrong', async () => {
+    const w = await setUp()
+    w.fake.putFile(APP, 'nonsense')
+    await fails(w, 'a/app: .babysit.toml is wrong', 'default branch')
+  })
+  test('no service', async () => { await fails(await setUp({ isInstalled: false }), 'The service is not installed', 'babysit install') })
+  test('a service that is not loaded', async () => {
+    const w = await setUp()
+    await w.launchctl.run(['bootout'])
+    await fails(w, 'The service is installed, but not loaded', 'babysit install')
+  })
+  test('a service whose Node is gone, such as after an update', async () => {
+    const w = await setUp()
+    rmSync(join(w.bin, 'node'))
+    await fails(w, `The service starts ${join(w.bin, 'node')}, which is not there`, 'babysit install')
+  })
+  test('a plist of somebody else', async () => {
+    const w = await setUp()
+    writeFileSync(join(w.home, 'Library/LaunchAgents/dev.babysit.daemon.plist'), 'x')
+    await fails(w, 'The file of the service cannot be read', 'babysit install')
+  })
+  test('a program that the service cannot find', async () => {
+    await fails(await setUp({ programs: ['gh', 'git', 'jq'] }), 'The service cannot find claude', 'babysit install')
+  })
+  test('a background program that does not run', async () => {
+    const w = await setUp()
+    await w.daemon.stop()
+    await fails(w, 'babysit is not running', join(w.paths.state, 'logs', 'babysit.log'))
+  })
+  test('a repo that was not checked for long, or that has a problem', async () => {
+    const w = await setUp()
+    const late = await runWith(w.home, ['doctor'], { machine: w.own, now: () => w.clock.now() + 2 * HOUR })
+    expect(late.code).toBe(1)
+    expect(late.out).toContain('FAIL  a/app: last checked 120 min ago')
+    w.fake.beforeCall(({ method }) => { if (method === 'overview') throw new Error('no answer') })
+    await w.run('pause')
+    await w.run('resume')
+    await vi.waitFor(async () => expect((await w.doctor()).out).toContain('FAIL  a/app: The repo could not be checked: '), 5000)
+  })
+})
+
+describe('what is good to know, but no failure:', () => {
+  test('values of a repo file that were ignored, with the way to set them', async () => {
+    const w = await setUp({ settings: '[defaults]\nmerge = "never"\n' })
+    w.fake.putFile(APP, 'merge = "auto"\ncheck_command = "x"\n')
+    const { code, out } = await w.doctor()
+    expect(out).toContain('note  a/app: .babysit.toml: merge is ignored: looser')
+    expect(out).toContain('note  a/app: .babysit.toml: check_command is ignored: ')
+    expect(out).toContain('config.toml')
+    expect(code).toBe(0)
+  })
+  test('a repo that is paused, and so not checked', async () => {
+    const w = await setUp()
+    await w.run('pause', APP)
+    const { code, out } = await runWith(w.home, ['doctor'], { machine: w.own, now: () => w.clock.now() + 2 * HOUR })
+    expect(out).toContain('note  a/app is paused, so it is not checked\n      Fix: Run: babysit resume a/app')
+    expect(code).toBe(0)
+  })
+  test('a repo without a sandbox, unless its own file turns it on', async () => {
+    const w = await setUp({ settings: '[repo."a/app"]\nsandbox = false\n' })
+    expect((await w.doctor()).out).toMatch(/^note  a\/app has sandbox = false.*cannot be found/m)
+    w.fake.putFile(APP, 'sandbox = true\n')
+    expect((await w.doctor()).out).not.toContain('sandbox = false')
+  })
+})
+
+test('it works before anything is set up, and creates nothing', async () => {
+  const home = aHome()
+  const { code, out } = await runWith(home, ['doctor'], {})
+  expect(code).toBe(1)
+  expect(out).toContain('FAIL  The service is not installed')
+  expect(out).toContain('note  No repo is watched')
+  expect(readdirSync(home)).toEqual([])
+})
+
+test('add names the limits of the sandbox too', async () => {
+  const b = await aBabysit([APP, 'b/lib'], '[repo."b/lib"]\nsandbox = false\n')
+  const { out } = await b.run('add', b.clone(APP))
+  expect(out).toMatch(/^Claude: /m)
+  expect(out).toMatch(CODEX_LIMIT)
+  expect(out).toContain('can use the network')
+  expect(out).not.toContain('sandbox = false')
+  expect((await b.run('add', b.clone('b/lib'))).out).toMatch(/b\/lib has sandbox = false.*cannot be found/)
+})

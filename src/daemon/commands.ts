@@ -3,13 +3,15 @@ import { execFile } from 'node:child_process'
 import { realpathSync, statSync } from 'node:fs'
 import { promisify } from 'node:util'
 import type { Forge } from '../core/ports.js'
+import { resolveSettings } from '../core/settings.js'
 import type { Journal } from '../journal/journal.js'
 import type { Added, Commands, Timeline } from '../protocol/commands.js'
 import { answer, question, questions } from './answers.js'
 import type { Clock } from './clock.js'
-import type { ConfigStore, WatchedRepo } from './config-store.js'
+import type { Config, ConfigStore, WatchedRepo } from './config-store.js'
 import { reasonOf } from './context.js'
 import type { Engine } from './engine.js'
+import { agentLimits, withoutSandbox } from './sandbox-limits.js'
 import { pluginEnvironment } from './state.js'
 
 const OTHER_LOOPS =
@@ -63,9 +65,13 @@ const repoOf = async (forge: CommandDeps['forge'], path: string): Promise<string
   }
 }
 
+// The repo's own file is not read here. It can only turn the sandbox on.
+const limitsFor = ({ owner, rules }: Config, repo: string): readonly string[] =>
+  [...agentLimits(owner.global), ...(resolveSettings(owner, rules, null, repo).settings.sandbox ? [] : [withoutSandbox(repo)])]
+
 // Nothing is changed for a repo that is there already. The owner may have paused it.
-const alreadyThere = (found: WatchedRepo, path: string, mode: WatchedRepo['mode']): Added => {
-  if (found.path === path && found.mode === mode) return { repo: found, isNew: false, warning: OTHER_LOOPS }
+const alreadyThere = (config: Config, found: WatchedRepo, path: string, mode: WatchedRepo['mode']): Added => {
+  if (found.path === path && found.mode === mode) return { repo: found, isNew: false, warning: OTHER_LOOPS, limits: limitsFor(config, found.repo) }
   throw new Error(
     `${found.repo} is already watched at ${found.path} in the mode ${found.mode}, and nothing was changed. To change that, first run: babysit remove ${found.path}`,
   )
@@ -79,10 +85,10 @@ const add = ({ config, forge }: CommandDeps): Commands['add'] => async ({ path: 
   // Read after the wait: another command can have changed the list meanwhile.
   const { repos } = config.current()
   const found = repos.find((r) => isSame(r.repo, repo))
-  if (found !== undefined) return alreadyThere(found, path, mode)
+  if (found !== undefined) return alreadyThere(config.current(), found, path, mode)
   const added = { repo, path, mode, paused: false } as const
   config.saveRepos([...repos, added])
-  return { repo: added, isNew: true, warning: OTHER_LOOPS }
+  return { repo: added, isNew: true, warning: OTHER_LOOPS, limits: limitsFor(config.current(), repo) }
 }
 
 const remove = ({ config, forge }: CommandDeps): Commands['remove'] => async ({ path }) => {

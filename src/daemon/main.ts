@@ -1,7 +1,7 @@
 // The background program: it puts the parts together, and takes them apart again when it is told to stop.
 import { homedir } from 'node:os'
 import { pathsFor, checkSocketPath, type Paths } from '../shared/paths.js'
-import { startBuiltIn } from './built-in.js'
+import { startGitHub } from './built-in.js'
 import { systemClock, systemZone, type Clock } from './clock.js'
 import { createCommands } from './commands.js'
 import { openConfigStore } from './config-store.js'
@@ -34,8 +34,6 @@ export interface DaemonOptions {
   // By default the owner's own.
   readonly zone?: string
 }
-
-const startGitHub = (log: Log): PluginHandle => startBuiltIn('github', [], log)
 
 const whenAborted = (signal: AbortSignal): Promise<void> =>
   new Promise((resolve) => {

@@ -1,5 +1,7 @@
 #!/usr/bin/env -S node --disable-warning=ExperimentalWarning
 import { homedir } from 'node:os'
+import { setTimeout } from 'node:timers/promises'
+import { launchctlAt } from '../service/launchd.js'
 import { runCommand } from './program.js'
 import { promptOn } from './terminal.js'
 
@@ -12,5 +14,9 @@ process.exitCode = await runCommand(process.argv.slice(2), {
   now: Date.now,
   out: (text) => void process.stdout.write(text),
   err: (text) => void process.stderr.write(text),
+  machine: {
+    node: process.execPath, nodeVersion: process.versions.node, script: import.meta.filename, path: process.env['PATH'] ?? '',
+    uid: process.getuid?.() ?? 0, launchctl: launchctlAt('/bin/launchctl'), wait: (ms) => setTimeout(ms), starters: null,
+  },
   prompt: process.stdin.isTTY && process.stdout.isTTY ? promptOn(process.stdin, process.stdout) : null,
 })

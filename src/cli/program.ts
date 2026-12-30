@@ -5,10 +5,13 @@ import { addCommand } from './add.js'
 import { answerCommand } from './answer.js'
 import type { Io } from './context.js'
 import { daemonCommand } from './daemon.js'
+import { doctorCommand } from './doctor.js'
+import { installCommand } from './install.js'
 import { pauseCommands } from './pause.js'
 import { questionsCommand } from './questions.js'
 import { removeCommand } from './remove.js'
 import { statusCommand } from './status.js'
+import { uninstallCommand } from './uninstall.js'
 import { whyCommand } from './why.js'
 
 const createProgram = (io: Io): Command => {
@@ -16,7 +19,7 @@ const createProgram = (io: Io): Command => {
     .description('Keeps open pull requests moving to merge, unattended')
     .configureOutput({ writeOut: io.out, writeErr: io.err })
     .exitOverride()
-  for (const register of [addCommand, removeCommand, statusCommand, whyCommand, questionsCommand, answerCommand, pauseCommands, daemonCommand])
+  for (const register of [addCommand, removeCommand, statusCommand, whyCommand, questionsCommand, answerCommand, pauseCommands, installCommand, uninstallCommand, doctorCommand, daemonCommand])
     register(program, io)
   return program
 }

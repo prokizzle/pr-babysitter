@@ -157,6 +157,21 @@ describe('check', () => {
     gh.answer('GET user', { status: 401, error: 'Bad credentials' })
     const { ok, problems } = await gh.forge.check({}, gh.signal)
     expect(ok).toBe(false)
-    expect(problems).toEqual([{ what: expect.stringContaining('Bad credentials'), fix: expect.stringContaining('gh auth login') }])
+    // Without the words of gh, because doctor shows this and the journal keeps it.
+    expect(problems).toEqual([{ what: 'gh has no login that GitHub accepts', fix: 'Log in: gh auth login' }])
+  })
+  test('no login at all', async () => {
+    const gh = fakeGitHub()
+    gh.answer('--version', { text: 'gh version 2' })
+    gh.answer('GET user', { error: 'To get started with GitHub CLI, please run:  gh auth login' })
+    expect((await gh.forge.check({}, gh.signal)).problems).toEqual([{ what: 'gh has no login that GitHub accepts', fix: 'Log in: gh auth login' }])
+  })
+  test('no answer is not taken for a missing login', async () => {
+    const gh = fakeGitHub()
+    gh.answer('--version', { text: 'gh version 2' })
+    gh.answer('GET user', { error: 'error connecting to api.github.com as olga' })
+    expect((await gh.forge.check({}, gh.signal)).problems).toEqual([
+      { what: 'GitHub did not say whether it accepts the login of gh', fix: 'Check the network. Then look at: gh auth status' },
+    ])
   })
 })

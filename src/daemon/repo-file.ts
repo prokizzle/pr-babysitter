@@ -9,7 +9,7 @@ import type { Clock } from './clock.js'
 import { asked } from './context.js'
 import type { Problems } from './problems.js'
 
-const FILE = '.babysit.toml'
+export const REPO_FILE = '.babysit.toml'
 const EVENT = 'repo.config'
 // While nobody knows the head of the default branch, and no PR needs a pass.
 const READ_AGAIN_AFTER = 60 * 60_000
@@ -62,7 +62,7 @@ export class RepoFile {
   // `sha` is the head of the default branch. null: not known. `isNeeded`: a PR is about to get a pass.
   async refresh(sha: string | null, isNeeded: boolean): Promise<void> {
     if (this.#isFresh(sha, isNeeded)) return
-    const { text } = await asked(this.#deps.forge.readFile({ ...this.#clone, file: FILE }))
+    const { text } = await asked(this.#deps.forge.readFile({ ...this.#clone, file: REPO_FILE }))
     const parsed = parse(text)
     if (parsed.ok) this.#use({ text, config: parsed.value })
     else this.#refuse(parsed.errors.join('\n'))
@@ -77,7 +77,7 @@ export class RepoFile {
 
   #use(next: Valid): void {
     this.#problem = null
-    this.#problems.isOver(FILE)
+    this.#problems.isOver(REPO_FILE)
     if (this.#valid?.text === next.text) return
     this.#valid = next
     this.#deps.journal.append({
@@ -86,15 +86,15 @@ export class RepoFile {
       pr: null,
       type: EVENT,
       actionId: null,
-      reason: next.text === null ? `the repo has no ${FILE}` : `the repo has a new ${FILE}`,
+      reason: next.text === null ? `the repo has no ${REPO_FILE}` : `the repo has a new ${REPO_FILE}`,
       data: { text: next.text },
     })
   }
 
   #refuse(errors: string): void {
     const effect = this.#valid === null ? 'Nothing merges until it is valid.' : 'Its last valid version stays in force.'
-    this.#problem = `${FILE} is wrong. ${effect} ${errors}`
-    this.#problems.report(FILE, null, this.#problem)
+    this.#problem = `${REPO_FILE} is wrong. ${effect} ${errors}`
+    this.#problems.report(REPO_FILE, null, this.#problem)
   }
 
   #lastValid(): Valid | null {

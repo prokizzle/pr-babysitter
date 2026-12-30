@@ -365,7 +365,7 @@ describe('the engine itself', () => {
     const e = await w.start()
     await w.time.pass(20 * MINUTE)
     expect(e.status().repos).toMatchObject([
-      { repo: APP, mode: 'act', paused: false, problem: null, working: 0, needYou: 0, prs: [], quietSince: expect.any(Number) },
+      { repo: APP, mode: 'act', paused: false, problem: null, checkedAt: expect.any(Number), working: 0, needYou: 0, prs: [], quietSince: expect.any(Number) },
       { repo: OTHER, needYou: 1, prs: [{ pr: 7, title: 'fix: a bug', line: 'green, waits for the owner to merge it' }] },
     ])
     expect(e.status().today).toEqual({ merged: 1, hardCalls: 0, questions: 0, usd: 1.5, estimated: true })

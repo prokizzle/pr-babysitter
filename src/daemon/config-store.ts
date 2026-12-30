@@ -53,7 +53,7 @@ const nothing = (): Config => {
 }
 
 // Those in a notifier's list that never come.
-const unknownEvents = (config: Config | undefined): readonly string[] => [
+export const unknownEvents = (config: Config | undefined): readonly string[] => [
   ...new Set((config?.owner.global.notify ?? []).flatMap(({ events }) => events ?? []).filter((name) => !isEventName(name))),
 ]
 

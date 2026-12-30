@@ -21,6 +21,8 @@ export interface Added {
   // false: it was already there, just like this.
   readonly isNew: boolean
   readonly warning: string
+  // What a sandbox does not keep from the code of its PRs.
+  readonly limits: readonly string[]
 }
 export interface StatusReply extends StatusView {
   // Why the config files as they are now are not in force.
@@ -102,7 +104,7 @@ const line = z.object({
 })
 const repoStatus: z.ZodType<RepoStatus> = z.object({
   repo: z.string(), mode, paused: z.boolean(), quietSince: z.number().nullable(), problem: z.string().nullable(),
-  neverRead: z.boolean(), working: count, needYou: count, prs: z.array(line),
+  checkedAt: z.number().nullable(), neverRead: z.boolean(), working: count, needYou: count, prs: z.array(line),
 })
 const event: z.ZodType<JournalEvent> = z.object({
   id: z.int(), at: z.number(), repo: z.string(), pr: z.int().nullable(), type: z.string(),
@@ -121,7 +123,7 @@ const ruleMode = z.enum(MODES)
 export const COMMANDS: MethodsOf<Commands> = {
   add: {
     params: z.strictObject({ path, watchOnly: z.boolean() }),
-    result: z.object({ repo: watched, isNew: z.boolean(), warning: z.string() }),
+    result: z.object({ repo: watched, isNew: z.boolean(), warning: z.string(), limits: z.array(z.string()) }),
   },
   remove: { params: z.strictObject({ path }), result: z.object({ repo: watched }) },
   status: {

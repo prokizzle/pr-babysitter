@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach } from 'vitest'
+import type { Machine } from '../../src/cli/context.js'
 import { runCommand } from '../../src/cli/program.js'
 import { runDaemon } from '../../src/daemon/main.js'
 import { pathsFor, type Paths } from '../../src/shared/paths.js'
@@ -12,6 +13,7 @@ import { systemClock, type Clock } from '../../src/daemon/clock.js'
 import { fakeAgents } from './agent.js'
 import { NOW } from './facts.js'
 import { fakeForge, asPlugin } from './forge.js'
+import { aMachine } from './machine.js'
 import { fakeNotifier } from './notifier.js'
 
 // The day of the fake PRs begins at midnight there, so no summary is due.
@@ -41,7 +43,12 @@ export const makeClone = (path: string): void => {
 export interface Ran { readonly code: number; readonly out: string; readonly err: string }
 
 // `typed` is what a person answers in a terminal, line by line. Without it, there is no terminal.
-const runWith = async (home: string, args: readonly string[], typed: readonly string[] | null): Promise<Ran> => {
+interface Around {
+  readonly typed?: readonly string[]
+  readonly machine?: Machine
+  readonly now?: () => number
+}
+export const runWith = async (home: string, args: readonly string[], { typed, machine = aMachine(), now = Date.now }: Around): Promise<Ran> => {
   let [out, err] = ['', '']
   let left = typed ?? []
   const prompt = async (words: string): Promise<string> => {
@@ -52,15 +59,15 @@ const runWith = async (home: string, args: readonly string[], typed: readonly st
     return line
   }
   const code = await runCommand(args, {
-    home, cwd: home, now: Date.now,
+    home, cwd: home, now, machine,
     out: (text) => { out += text },
     err: (text) => { err += text },
-    prompt: typed === null ? null : prompt,
+    prompt: typed === undefined ? null : prompt,
   })
   return { code, out, err }
 }
-export const command = (home: string, ...args: readonly string[]): Promise<Ran> => runWith(home, args, null)
-export const inTerminal = (home: string, typed: readonly string[], ...args: readonly string[]): Promise<Ran> => runWith(home, args, typed)
+export const command = (home: string, ...args: readonly string[]): Promise<Ran> => runWith(home, args, {})
+export const inTerminal = (home: string, typed: readonly string[], ...args: readonly string[]): Promise<Ran> => runWith(home, args, { typed })
 
 export const aBabysit = async (repos: readonly string[] = [], settings = '') => {
   const home = aHome()
@@ -95,5 +102,5 @@ export const aBabysit = async (repos: readonly string[] = [], settings = '') => 
     return { stop, logged: () => logged }
   }
   const daemon = await start()
-  return { home, paths, fake, agents, notifier, clone, daemon, start, run: (...args: readonly string[]) => command(home, ...args) }
+  return { home, paths, clock, fake, agents, notifier, clone, daemon, start, run: (...args: readonly string[]) => command(home, ...args) }
 }

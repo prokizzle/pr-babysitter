@@ -15,8 +15,8 @@ export const addCommand = (program: Command, io: Io): void => {
     .option('--watch-only', 'record what it would do, and do nothing')
     .option('--json', 'print JSON')
     .action((path: string, options: Options) =>
-      askAndPrint(io, options, 'add', { path: resolve(io.cwd, path), watchOnly: options.watchOnly ?? false }, ({ repo, isNew, warning }) => {
+      askAndPrint(io, options, 'add', { path: resolve(io.cwd, path), watchOnly: options.watchOnly ?? false }, ({ repo, isNew, warning, limits }) => {
         const mode = repo.mode === 'watch-only' ? ' It records what it would do, and does nothing.' : ''
-        return `${safeText(`${repo.repo} is ${isNew ? 'now' : 'already'} watched.${mode}`)}\n${safeText(warning)}\n`
+        return `${safeText(`${repo.repo} is ${isNew ? 'now' : 'already'} watched.${mode}`)}\n${[warning, ...limits].map((line) => `${safeText(line)}\n`).join('')}`
       }))
 }

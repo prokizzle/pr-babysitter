@@ -52,7 +52,7 @@ describe('the check of the tools', () => {
     const { ok, problems } = await createForge({ PATH: bin }).check({}, signal)
     expect(ok).toBe(false)
     expect(problems.map((p) => p.what)).toEqual([
-      expect.stringContaining('gh was not found'), expect.stringContaining('git does not work: broken'),
+      expect.stringContaining('gh was not found'), 'git does not work',
       expect.stringContaining('jq was not found'),
     ])
   })

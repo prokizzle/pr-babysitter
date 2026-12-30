@@ -19,7 +19,8 @@ export const fakeNotifier = () => {
     ending.catch(() => {})
     return {
       name: plugin, state: 'up', hello: null,
-      call: async (_, params) => {
+      call: async (method, params) => {
+        if (method === 'check') return { ok: true, problems: [] }
         const notice = { plugin, ...(params as Notice) }
         await Promise.race([before(notice), ending])
         shown = [...shown, notice]

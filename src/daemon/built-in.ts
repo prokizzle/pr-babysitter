@@ -14,3 +14,5 @@ export const startBuiltIn = (name: string, args: readonly string[], log: Log): P
   const command = [process.execPath, ...process.execArgv, main, ...args]
   return startPlugin({ name, command, env: pluginEnvironment(process.env) }, log)
 }
+
+export const startGitHub = (log: Log): PluginHandle => startBuiltIn('github', [], log)

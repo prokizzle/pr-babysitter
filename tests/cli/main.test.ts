@@ -40,8 +40,8 @@ const world = () => {
       child.stderr?.on('data', (d) => { err += String(d) })
       child.on('close', (code) => resolve({ code: code ?? -1, out, err }))
     })
-  const daemon = async () => {
-    const child = launch('daemon')
+  const daemon = async (...args: readonly string[]) => {
+    const child = launch('daemon', ...args)
     let log = ''
     child.stderr?.on('data', (d) => { log += String(d) })
     await vi.waitFor(() => expect(log).toContain('babysit is running'), 15_000)
@@ -70,6 +70,15 @@ test('a second one is refused, a killed one is replaced, and a stop leaves nothi
   expect(await stopped).toBe(0)
   expect(existsSync(w.paths.socket)).toBe(false)
   expect(isAlive(second.pid ?? 0)).toBe(false)
+}, 60_000)
+
+test('as a service it also writes its log to a file, with why it could not start', async () => {
+  const w = world()
+  const first = await w.daemon('--log-dir', w.paths.logs)
+  expect((await w.run('daemon', '--log-dir', w.paths.logs)).code).toBe(1)
+  const messages = readFileSync(join(w.paths.logs, 'babysit.log'), 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l).message)
+  expect(messages).toContain(`babysit is running (pid ${first.pid})`)
+  expect(messages.at(-1)).toBe(`babysit ends: babysit is already running (pid ${first.pid})`)
 }, 60_000)
 
 test('of several that start at the same moment one runs, and the others are refused', async () => {

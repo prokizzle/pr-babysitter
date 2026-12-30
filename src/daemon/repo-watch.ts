@@ -52,6 +52,7 @@ export class RepoWatch {
   #rules = ''
   #problem: string | null = null
   #neverRead = true
+  #checkedAt: number | null = null
   #failures = 0
   #lastChangeAt: number
   #quietSince: number | null = null
@@ -111,6 +112,7 @@ export class RepoWatch {
     try {
       const wait = await this.#check(signal)
       this.#failures = 0
+      this.#checkedAt = this.#deps.clock.now()
       this.#problems.isOver('forge')
       await this.#trouble.mayBeOver()
       return wait
@@ -128,6 +130,7 @@ export class RepoWatch {
       paused,
       quietSince: this.#quietSince,
       problem: this.#problem,
+      checkedAt: this.#checkedAt,
       // Nobody waits for what a paused repo has to say.
       neverRead: this.#neverRead && !paused,
       working: this.#crew?.working(this.repo) ?? 0,

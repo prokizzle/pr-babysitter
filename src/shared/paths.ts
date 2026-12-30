@@ -8,6 +8,7 @@ export interface Paths {
   // Folders.
   readonly config: string
   readonly state: string
+  readonly logs: string
   // Files in the state folder.
   readonly socket: string
   readonly lock: string
@@ -19,6 +20,7 @@ export const pathsFor = (home: string): Paths => {
   return {
     config: join(home, '.config', 'babysit'),
     state,
+    logs: join(state, 'logs'),
     socket: join(state, 'daemon.sock'),
     lock: join(state, 'daemon.lock'),
     pid: join(state, 'daemon.pid'),
