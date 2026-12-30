@@ -326,7 +326,7 @@ interface PrHistory {
   readings: readonly Reading[]; ours: ReadonlySet<string>
   handled: ReadonlyMap<string, string>                                   // comment ID -> version dealt with
   settledByProgram: ReadonlyMap<string, string>; resolvedOnce: ReadonlySet<string>
-  ourArmings: ReadonlySet<number>; armingUnfinished: boolean; lastDisarmId: string | null; ourPushes: ReadonlySet<string>
+  ourArmings: ReadonlySet<number>; armingUnfinished: boolean; lastDisarmId: string | null; queuedHead: string | null; ourPushes: ReadonlySet<string>
   attempts: ReadonlyMap<string, number>
   results: ReadonlyMap<string, { kind: JobKind; output: unknown }>       // diagnose_ci, review_change, assess_irreversible
   runningJob: { kind: JobKind; jobId: string } | null
@@ -476,7 +476,7 @@ nextCheck(i: { moving: boolean; quietChecks: number; rate: { remaining; limit; r
 isMoving(prs: readonly PrSummary[], jobActive: boolean, lastChangeAt: number, now: number): boolean
 ```
 
-`causeOf` makes a repeatable action new when its cause is new: `autoMerge.at` for `disarm`, `baseSha` for `refresh`, `lastDisarmId` for `merge`, the worktree path for `clean_up`, the attempt number and a hash of `input` for a job. The input of `read_comments` names each comment and its version, that of `decide` holds the objection, and that of a conflict job names the commit at which git stopped. Other actions name their target, so it is empty.
+`causeOf` makes a repeatable action new when its cause is new: `autoMerge.at` for `disarm`, `baseSha` for `refresh`, `lastDisarmId` for `merge`, the version of the answered comment for `reply`, the work's ID for `note_scope`, the worktree path for `clean_up`, the attempt number and a hash of `input` for a job. The input of `read_comments` names each comment and its version, that of `decide` holds the objection, and that of a conflict job names the commit at which git stopped. Other actions name their target, so it is empty.
 
 Order inside `decide`, first match wins:
 
@@ -484,7 +484,7 @@ Order inside `decide`, first match wins:
 |---|---|---|
 | 1 | Not open | `clean_up`, discard |
 | 2 | Paused, or draft | `none` |
-| 3 | Armed, a hold is open and `alwaysStop.human_hold` is on. Or armed by us, and either the settings no longer allow arming (`awake`, `admin`, `never`) or the gate has a failure other than `checks_pending`, `mergeable_unknown`, `unreadable`, `unread_comments` | `disarm` |
+| 3 | Armed, a hold is open and `alwaysStop.human_hold` is on. Or armed or queued by us (`queuedHead` is this head), and either the settings no longer allow arming (`awake`, `admin`, `never`) or the gate has a failure other than `checks_pending`, `mergeable_unknown`, `unreadable`, `unread_comments` | `disarm` |
 | 4 | A job is running | `none` |
 | 5 | Work is `pushed` | `work` answer. It runs no agent and nothing from the branch |
 | 6 | The worktree's recorded head or base branch is not the PR's, its work is `dropped`, or it is watch-only and the PR's signature changed | `clean_up`, discard |
@@ -506,7 +506,7 @@ Order inside `decide`, first match wins:
 | 22 | `auto`, `anytime`, and already armed | `none`, outcome `merge-ready` |
 | 23 | Otherwise | `merge`: `now` for `awake`, `when_allowed` for `anytime`, `admin` for `admin`; squash if allowed, else rebase, else merge |
 
-A bot's comment outside a review thread never starts work or stops a merge: many are status reports that change after every push. A bot that asks for changes in a review is still covered by the gate.
+A bot's comment outside a review thread never starts work or stops a merge: many are status reports that change after every push. The text of a bot's review that asks for changes is the exception: it counts as an open bot comment until it is in `handled`, so row 16 never dismisses a review that nobody has read.
 
 Failed reads: people.ts answers a failed read with a stand-in whose ID is `UNREADABLE`, so that nothing looks clear. No row acts on a stand-in. Rows 3, 8, 12, 14, 15 and 16 pass over it, and the PR ends at row 19 with `unreadable`, which is tried again after a minute. In particular a failed read never turns auto-merge off. One test per row.
 
@@ -576,7 +576,13 @@ ConfigStore: { current(): { owner: OwnerConfig; rules; repos: readonly WatchedRe
 interface WatchedRepo { repo: string; path: string; mode: 'act' | 'watch-only'; paused: boolean }
 ```
 
+- [ ] **Step 0: Points left by Task 9b**, as a separate commit `fix: close four ways to merge past a request`, tests failing first.
+  - An edited comment gives its `reply` a new ID; other wording of the reply does not. `note_scope` has a new ID for new work.
+  - `PrHistory.queuedHead` is the head for which our `merge` was done. A PR that we queued leaves the queue when a person requests changes, opens a thread or asks to wait. A queue entry made by a person at another head leaves it only for a hold.
+  - An inline comment that belongs to no thread in the same read makes `threads` `ok: false` in the GitHub plugin.
+  - A bot's review that asks for changes only in its text gives row 14 before row 16. After it is in `handled`, row 16 dismisses it.
 - [ ] **Step 1: Write failing engine tests** with the fake forge and clock.
+  - A `merge` that is done sets `queuedHead`.
   - A green, settled PR with no people's comments is merged, and its timeline reads seen, decided, intended, done, each with a reason.
   - **The merge re-reads first.** A comment added between the first read and the merge stops it.
   - An unchanged repo makes one `overview` call per check and no `facts` call.
