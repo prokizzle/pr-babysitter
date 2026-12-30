@@ -178,6 +178,8 @@ Agents and your check command run code from PRs on your Mac. A sandbox limits th
   for you: change its base on GitHub, or delete the branch of the PR that merged, and GitHub changes the base. babysit does not
   do that by itself. A branch that is meant to stay, such as `develop`, has to be the default branch or protected by a rule
   that names it, or that asks for reviews, checks or a pull request. Otherwise it counts as the branch of a PR too.
+- **A PR that leaves the merge queue without a merge** is not queued again. A person may have taken it out. After half an
+  hour the status and the summary name it as blocked: queue it yourself, or push a new commit.
 - **git-lfs.** The upload to git-lfs is a git hook, and hooks are off. A change to a file in git-lfs would be pushed without
   its content, so do not use babysit on such a repo.
 - **Reviewers that GitHub hides.** If GitHub does not show your login who one of the requested reviewers is, that PR never

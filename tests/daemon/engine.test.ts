@@ -88,9 +88,32 @@ describe('a merge', () => {
     w.fake.addPr(APP)
     w.fake.answerNext({ done: true, detail: 'the PR is merged', armedAt: null })
     const e = await w.start()
-    await minutes(w, 40)
+    await minutes(w, 29)
     expect(w.types().filter((t) => t.startsWith('merge'))).toEqual(['merge', 'merge.done'])
     expect(lineOf(e)).toBe('waits for the forge to show what merge did')
+  })
+  test.each([['in its merge queue', { done: true, detail: 'the PR is in the merge queue', armedAt: null }], ['merged', { done: true, detail: 'merged', armedAt: null }]])(
+    'that the forge does not finish, although the PR was %s, is a problem after half an hour, and nothing is repeated', async (_, answer) => {
+      const w = aWorld()
+      w.fake.addPr(APP)
+      w.fake.answerNext(answer)
+      const e = await w.start()
+      expect(e.status().repos[0]).toMatchObject({ needYou: 0, prs: [{ stuck: null }] })
+      await minutes(w, 3 * 24 * 60)
+      expect(w.types().filter((t) => t.startsWith('merge'))).toEqual(['merge', 'merge.done'])
+      const [repo] = e.status().repos
+      expect(repo).toMatchObject({ needYou: 1, prs: [{ stuck: 'blocked', line: expect.stringMatching(/^blocked: .*merge queue.*new commit/) }] })
+      w.fake.change(APP, 7, { state: 'merged' })
+      await minutes(w, 16)
+      expect(w.types().at(-1)).toBe('pr.merged')
+    })
+  test('that waits in the merge queue for hours is no problem', async () => {
+    const w = aWorld()
+    w.fake.profile(APP, { mergeQueue: true })
+    w.fake.addPr(APP)
+    const e = await w.start()
+    await minutes(w, 600)
+    expect(e.status().repos[0]).toMatchObject({ needYou: 0, prs: [{ stuck: null }] })
   })
   test('by somebody else is noted too, and so is a PR that was closed', async () => {
     const w = aWorld('[defaults]\nmerge = "never"\n')
