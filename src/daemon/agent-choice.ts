@@ -3,9 +3,11 @@ import { z } from 'zod'
 import type { JobRequest } from '../core/actions.js'
 import { mayUse } from '../core/agent-use.js'
 import type { JobKind } from '../core/history.js'
+import { retryDelay } from '../core/schedule.js'
 import type { GlobalSettings } from '../core/settings-schema.js'
 import type { Journal } from '../journal/journal.js'
 import { agentsInUse, type AgentTarget } from './agents.js'
+import type { Clock } from './clock.js'
 import { reasonOf } from './context.js'
 import { agentClient } from './plugin-clients.js'
 import type { PluginHandle } from './plugin-host.js'
@@ -18,6 +20,12 @@ const keyOfLogin = (name: string): string => `login of agent ${name}`
 
 // Whose work a second opinion is about.
 const AUTHORS: Partial<Readonly<Record<JobKind, readonly JobKind[]>>> = { check_decision: ['decide'], review_change: ['change', 'refactor'] }
+
+// A wait of which the next one is longer. A run that went well ends the row of them.
+const WAITED = 'job.waited'
+const waited = z.object({ retryAt: z.number() })
+// Longer than the longest gap.
+const REMEMBERED_MS = 24 * 60 * 60 * 1000
 
 const doneBy = z.object({ agent: z.string(), kind: z.string(), problem: z.string() })
 
@@ -36,24 +44,58 @@ export interface AgentChoice {
   loggedOut(target: AgentTarget, detail: string): void
   // A run gave an answer.
   hasWorked(target: AgentTarget): void
+  // No agent could be used for a job of this PR. An agent serves all PRs, so all of them wait, each time longer.
+  // Gives until when.
+  noneFound(repo: string, pr: number): number
+  // The end of that wait. In the past: agents can be tried now.
+  retryAt(): number
 }
 
-export const createAgentChoice = (journal: Journal, problems: Problems, global: () => GlobalSettings): AgentChoice => {
+export interface ChoiceDeps {
+  readonly journal: Journal
+  readonly problems: Problems
+  readonly clock: Clock
+  global(): GlobalSettings
+}
+
+// How often in a row there was no agent, and until when that is waited for.
+const createWaits = (journal: Journal, clock: Clock) => {
+  const row = () => {
+    const events = journal.since(clock.now() - REMEMBERED_MS, [WAITED, 'job.done'])
+    return events.slice(events.findLastIndex((e) => e.type === 'job.done') + 1)
+  }
+  return {
+    retryAt: () => waited.safeParse(row().at(-1)?.data).data?.retryAt ?? 0,
+    noneFound: (repo: string, pr: number): number => {
+      const retryAt = clock.now() + retryDelay(row().length + 1)
+      journal.append({ at: clock.now(), repo, pr, type: WAITED, actionId: null, reason: 'no agent can be used now', data: { retryAt } })
+      return retryAt
+    },
+  }
+}
+
+export const createAgentChoice = ({ journal, problems, clock, global }: ChoiceDeps): AgentChoice => {
   const tell = (key: string, { name }: AgentTarget, why: string) => problems.report(key, null, `the agent ${name} cannot be used: ${why}`)
   // The owner knows already if a run said it before the check did.
   const unusable = (target: AgentTarget, why: string) => {
     if (!problems.isOpen(keyOfLogin(target.name))) tell(keyOfAgent(target.name), target, why)
   }
+  // A check that passes says little about a login that ended during a run, and each such run can cost its full limit.
+  const loggedInFirst = (agents: readonly AgentTarget[]) => {
+    const isOut = (a: AgentTarget) => problems.isOpen(keyOfLogin(a.name))
+    return [...agents.filter((a) => !isOut(a)), ...agents.filter(isOut)]
+  }
   return {
+    ...createWaits(journal, clock),
     candidates: (repo, pr, request) => {
       const allowed = agentsInUse(global()).filter((a) => mayUse(a.use, request.kind))
       if (allowed.length === 0)
         problems.report(NO_AGENT, null, `no agent may do the job ${request.kind}. Set \`use = "everything"\` for one in config.toml`)
       // One that only gives second opinions does not end the problem of the other jobs.
       if (allowed.some((a) => a.use === 'everything')) problems.isOver(NO_AGENT)
-      if (request.vendor === 'any') return allowed
+      if (request.vendor === 'any') return loggedInFirst(allowed)
       const author = authorOf(journal, repo, pr, request)
-      return [...allowed.filter((a) => a.name !== author), ...allowed.filter((a) => a.name === author)]
+      return loggedInFirst([...allowed.filter((a) => a.name !== author), ...allowed.filter((a) => a.name === author)])
     },
     isReady: async (target, handle) => {
       try {

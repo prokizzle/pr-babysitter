@@ -1,5 +1,5 @@
 // How a job ends, however its agent ended. The end of its processes is played here; jobs-leftover.test.ts has real ones.
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { AgentRun } from '../../src/core/ports.js'
@@ -70,6 +70,26 @@ describe('the end of a job', () => {
     expect(w.events('problem.over')).toHaveLength(1)
     // It is not counted twice.
     expect(w.spent().usd).toBe(0.5)
+  })
+  test('if something may still run, not even the CI log is taken out of the worktree', async () => {
+    const w = jobsWorld()
+    vi.mocked(endJob).mockRejectedValue(new JobNotEnded('one is left'))
+    const files = () => readdirSync(w.w.tree).sort()
+    let during: readonly string[] = []
+    w.agents.answerNext(async () => {
+      during = files()
+      return answered(ANSWERS.diagnose_ci)
+    })
+    expect(await w.run('diagnose_ci')).toMatchObject({ is: 'not_ended' })
+    expect(during.some((name) => name.startsWith('babysit-ci-'))).toBe(true)
+    expect(files()).toEqual(during)
+  })
+  test('that is so too when the journal failed after the run', async () => {
+    const w = jobsWorld()
+    vi.mocked(endJob).mockRejectedValue(new JobNotEnded('one is left'))
+    vi.spyOn(w.journal, 'addSpend').mockImplementation(() => { throw new Error('the disk is full') })
+    expect(await w.run('diagnose_ci')).toEqual({ is: 'not_ended', detail: 'one is left (after: the disk is full)' })
+    expect(readdirSync(w.w.tree).some((name) => name.startsWith('babysit-ci-'))).toBe(true)
   })
   test.each(['change', 'diagnose_ci'] as const)('after a cancel of %s the worktree is thrown away', async (kind) => {
     const w = jobsWorld()

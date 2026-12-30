@@ -131,7 +131,11 @@ const runTry = async (w: Work, d: RunDeps, t: Try): Promise<Tried> => {
   try {
     tried = await askAgent(w, d, t, handle)
   } catch (error) {
-    await endAll(w, handle, true)
+    try {
+      await endAll(w, handle, true)
+    } catch (left) {
+      return { is: 'not_ended', detail: `${reasonOf(left)} (after: ${reasonOf(error)})` }
+    }
     throw error
   }
   try {
@@ -145,12 +149,18 @@ const runTry = async (w: Work, d: RunDeps, t: Try): Promise<Tried> => {
 const runOnce = async (w: Work, d: RunDeps, t: Omit<Try, 'log'>): Promise<Tried> => {
   if (w.log === null) return runTry(w, d, { ...t, log: null })
   const log = await placeLog(w.log, w.cwd)
+  // Before git looks at the worktree, so that the log is never part of a commit.
+  const takeAway = () => rm(join(w.cwd, log), { recursive: true, force: true })
+  let tried: Tried
   try {
-    return await runTry(w, d, { ...t, log })
-  } finally {
-    // Before git looks at the worktree, so that the log is never part of a commit.
-    await rm(join(w.cwd, log), { recursive: true, force: true })
+    tried = await runTry(w, d, { ...t, log })
+  } catch (error) {
+    await takeAway()
+    throw error
   }
+  // Something that still runs could put a link in the place of a folder.
+  if (tried.is !== 'not_ended') await takeAway()
+  return tried
 }
 
 const pathsIn = (output: JobOutput): readonly string[] => ('commits' in output ? output.commits.flatMap((c) => c.paths) : [])
