@@ -32,7 +32,7 @@ import {
 import type { HardCall, Question, Round } from './history.js'
 import { touchesRiskyPlace } from './irreversible.js'
 import { openQuestions } from './people.js'
-import { attemptsAt, conflictProblem, hasAttemptsLeft, isConflict } from './problem.js'
+import { attemptsAt, conflictProblem, hasAttemptsLeft, isConflict, roomForChanges, tooManyChanges } from './problem.js'
 import {
   answerTo,
   answerToCall,
@@ -67,7 +67,8 @@ const prepare = (c: Context, call: HardCall, choice: string): Decision | PassedO
   if (isAboutConflict && last !== null && last.stopped === null) return null
   // git can have gone on to a later commit since. That one has its own attempts.
   const problem = isAboutConflict && last?.stopped != null ? conflictProblem(last.stopped.at) : call.problem
-  if (!hasAttemptsLeft(history, problem)) return null
+  // Nobody has decided yet, so the answer has to come first if there were too many changes.
+  if (!hasAttemptsLeft(history, problem) || roomForChanges(history, problem) !== 'yes') return null
   if (isAboutConflict && last === null) return bringUpToDate(c.i, 'its conflicts are solved as proposed, for the owner to look at')
   return job(c, changeRequest(c.i, problem, call.facts, [choice]), 'to prepare a change for the owner')
 }
@@ -206,6 +207,9 @@ const irreversible = (c: Context): Decision | PassedOver => {
   const what = whatIsLost(c.i)
   const answer = answerTo(history, IRREVERSIBLE, facts)
   if (answer?.choice !== 'instead') return ask(c.i, irreversibleQuestion(facts, what))
+  const room = roomForChanges(history, IRREVERSIBLE)
+  if (room === 'no') return block(tooManyChanges(history))
+  if (room === 'decide') return ask(c.i, irreversibleQuestion(facts, [`It is still there: ${tooManyChanges(history)}`, ...what]))
   return hasAttemptsLeft(history, IRREVERSIBLE)
     ? job(c, changeRequest(c.i, IRREVERSIBLE, what.join('\n'), [answer.text ?? '']), 'to change what cannot be undone')
     : block('contains a change that cannot be undone, and could not be changed as the owner said')

@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest'
 import type { PrFacts, Reading } from '../../src/core/facts.js'
 import { afterAttempts, decisionsFor, majorSubject, questionSubject, withRound, withVerdict, type NewCall } from '../../src/core/hard-calls.js'
 import type { Answer, HardCall, PrHistory, Question, Round } from '../../src/core/history.js'
-import { ciProblem } from '../../src/core/problem.js'
+import { CHANGES, ciProblem, commentsProblem } from '../../src/core/problem.js'
 import { questionFrom, withAnswer } from '../../src/core/questions.js'
 import type { Mode, RepoSettings, Situation as Kind } from '../../src/core/settings-schema.js'
 import { actionOn, aHardCall, aHistory, aQuestion, aRound, aWork, look, on, type Situation } from '../fakes/decide.js'
@@ -48,7 +48,7 @@ const play = (s: Situation, round: Partial<Round>, answer: Answer | null, agrees
     } else if (action.type === 'job' && action.job.kind === 'check_decision') {
       history = { ...history, ...withVerdict(history, (action.job.input as { call: NewCall }).call.id, { agrees, reason: 'no' }) }
     } else if (action.type === 'ask') {
-      const question = questionFrom(`ask-${n}`, action.question)
+      const question = questionFrom(`ask-${n}${history.questions.length}`, action.question)
       history = { ...history, questions: [...history.questions, question] }
       if (answer === null) return { action: look({ ...s, history }).action, actions, history }
       const result = withAnswer(history, question.id, answer)
@@ -148,6 +148,22 @@ describe('a hard call about code', () => {
     // If the change cannot be made, the choice alone is asked about.
     expect(look(s({ rounds }, { attempts: new Map([['comments', 2]]) })).action).toMatchObject({ type: 'ask' })
     expect(on({ ...s({ rounds, state: 'asked' }), facts: { canPush: false } }).action).toMatchObject({ type: 'block', why: expect.stringContaining('cannot be pushed') })
+  })
+  test('is asked about without a prepared change once eight changes were made, and an approval allows the ninth', () => {
+    const { facts, history } = { ...asks(), history: { readings: [aReading({ kind: 'change' })] } }
+    const problem = commentsProblem(['issue-1'])
+    const at = (changes: number): Situation => ({
+      facts, settings: mode('product_decision', 'ask-me'),
+      history: { ...history, attempts: new Map([[CHANGES, changes]]), hardCalls: [aHardCall({ problem, rounds: [aRound()] })] },
+    })
+    expect(look(at(7)).action).toMatchObject({ type: 'job', job: { kind: 'change' } })
+    const asked = play(at(8), {}, null)
+    expect(asked.actions).toEqual(['ask'])
+    const [question] = asked.history.questions
+    expect(question?.text).toContain('Approve: the program makes this change')
+    const answered = withAnswer(asked.history, question?.id ?? '', APPROVE)
+    if ('refused' in answered) throw new Error(answered.refused)
+    expect(look({ ...at(8), history: { ...asked.history, ...answered.patch } }).action).toMatchObject({ type: 'job', job: { kind: 'change', input: { decisions: ['keep both sides'] } } })
   })
   test('that cannot be fixed here blocks, and says so once', () => {
     const first = look({ ...s({ rounds: [aRound({ cannotFix: true })] }), settings: mode('product_decision', 'decide') })
@@ -374,6 +390,16 @@ describe('a change that cannot be undone', () => {
     expect(look({ facts: DROP, history: { ...history, attempts: new Map([['irreversible_change', 2]]) } }).action).toMatchObject({ type: 'block' })
     const silent = history.questions.map((q): Question => ({ ...q, answer: { ...APPROVE, choice: 'instead' } }))
     expect(look({ facts: DROP, history: { ...history, questions: silent } }).action).toMatchObject({ job: { input: { decisions: [''] } } })
+  })
+  test('is asked about again once eight changes were made, and gets two more only after that answer', () => {
+    const { history } = play({ facts: DROP }, {}, instead('rename it'))
+    const at = (h: PrHistory, changes: number) => ({ facts: DROP, history: { ...h, attempts: new Map([...h.attempts, [CHANGES, changes]]) } })
+    expect(look(at(history, 7)).action).toMatchObject({ type: 'job' })
+    expect(look(at(history, 8)).action).toMatchObject({ type: 'ask', question: { text: expect.stringContaining('8 changes by agents') } })
+    const again = play(at(history, 8), {}, instead('leave it out'))
+    expect(again.actions).toEqual(['ask', 'change'])
+    expect(look(at(again.history, 9)).action).toMatchObject({ job: { kind: 'change', input: { decisions: ['leave it out'] } } })
+    expect(look(at(again.history, 10)).action).toMatchObject({ type: 'block' })
   })
   test('is no question if the owner merges it, or turned the stop off', () => {
     expect(on({ facts: DROP, settings: { merge: 'never' } }).action).toMatchObject({ type: 'none', outcome: 'merge-ready' })

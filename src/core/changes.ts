@@ -5,7 +5,7 @@ import { gapsFor } from './diagnosis.js'
 import { afterAttempts, changeJob, decideJob, decisionsFor, newCall } from './hard-calls.js'
 import { credentialKey, earlierKey, keptAt, structureKey } from './kept.js'
 import { openBotComments } from './people.js'
-import { ATTEMPTS_PER_ROUND, attemptsAt, CHANGES, commentIdsOf, conflictProblem, MOST_CHANGES } from './problem.js'
+import { commentIdsOf, conflictProblem, roomForChanges, tooManyChanges } from './problem.js'
 import { answersAboutLogin, credentialQuestion } from './questions.js'
 import type { Situation } from './settings-schema.js'
 import { changesToMake, lastRefresh } from './work.js'
@@ -65,14 +65,15 @@ export const planChange = (c: Context, w: Wanted): Decision | PassedOver => {
   // An agent said so, and the owner has not answered since.
   const missing = keptAt(h, credentialKey(w.problem))
   if (missing !== null && missing.n === answersAboutLogin(h, w.problem)) return ask(c.i, credentialQuestion(c.i.facts, w.problem, missing.why))
-  const changes = attemptsAt(h, CHANGES)
-  if (changes >= MOST_CHANGES + ATTEMPTS_PER_ROUND) return block(`${changes} changes by agents did not finish this PR`)
-  if (changes >= MOST_CHANGES && !isDecided)
-    return hardCallFor(c, { ...w, situation: 'undiagnosed_ci' }, [`${changes} changes by agents did not finish the PR.`])
+  const structure = keptAt(h, structureKey(w.problem))?.why ?? w.structure
+  const isRefactorDue = structure !== null && !isDecided
+  // The fix after a refactor is a change of its own.
+  const room = roomForChanges(h, w.problem, isRefactorDue ? 2 : 1)
+  if (room === 'no') return block(tooManyChanges(h))
+  if (room === 'decide')
+    return hardCallFor(c, { ...w, situation: 'undiagnosed_ci' }, [`${tooManyChanges(h)}.`, ...decisions.map((d) => `This was decided before: ${d}`)])
   const next = w.isOpen && !isDecided ? 'hard_call' : afterAttempts(h, w.problem)
   if (next === 'block') return block(`two more tries after a decision did not help ${w.what}`)
   if (next === 'hard_call') return hardCallFor(c, w, [])
-  const structure = keptAt(h, structureKey(w.problem))?.why ?? w.structure
-  const isRefactorDue = structure !== null && !isDecided
   return job(c, isRefactorDue ? refactorFirst(c.i, w, structure) : changeRequest(c.i, w.problem, w.facts, decisions), w.what)
 }

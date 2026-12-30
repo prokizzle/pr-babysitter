@@ -6,7 +6,7 @@ import { knownFrom } from './gate-input.js'
 import { bothViews, callStillApplies, isActive, needsCode, nextHardCallStep, questionSubject } from './hard-calls.js'
 import type { HardCall, JobKind, PrHistory, Question, Work } from './history.js'
 import { openQuestions } from './people.js'
-import { isGone, isTakenBack } from './problem.js'
+import { isGone, isTakenBack, withDecision } from './problem.js'
 import { callQuestion, IRREVERSIBLE, isLasting, isSamePatch, stillApplies } from './questions.js'
 import type { RepoSettings } from './settings-schema.js'
 
@@ -138,6 +138,12 @@ const advance = (c: HardCall, { s }: Input): HardCall => {
   return c.situation === 'superseded_pr' && step.round.proceed === true ? c : { ...c, state: 'applied' }
 }
 
+// The changes that follow from what was decided now.
+const attemptsAfter = ({ h }: Input, after: readonly HardCall[]): PrHistory['attempts'] =>
+  after
+    .filter((c, n) => c.state === 'applied' && h.hardCalls[n]?.state === 'open' && needsCode(c.situation))
+    .reduce((attempts, c) => withDecision(attempts, c.problem), h.attempts)
+
 const closeHeldWork = (i: Input, questions: readonly Question[]): PrHistory['work'] => {
   const { work } = i.h
   if (work === null || !work.needsAnswer || work.state === 'dropped') return work
@@ -174,10 +180,11 @@ export const settle = (h: PrHistory, f: PrFacts, s: RepoSettings): Settled => {
   const questions = i.h.questions.map((q) => withoutWork(closeQuestion(q, i), i))
   const hardCalls = i.h.hardCalls.map((c) => advance(closeCall(c, i), i))
   const work = closeHeldWork(i, questions)
+  const attempts = attemptsAfter(i, hardCalls)
   return {
     patch: {
       ...(i.h.judgedHead === h.judgedHead ? {} : { judgedHead: i.h.judgedHead }),
-      ...(i.h.attempts === h.attempts ? {} : { attempts: i.h.attempts }),
+      ...(attempts === h.attempts ? {} : { attempts }),
       ...(i.h.results === h.results ? {} : { results: i.h.results }),
       ...(isSame(questions, h.questions) ? {} : { questions }),
       ...(isSame(hardCalls, h.hardCalls) ? {} : { hardCalls }),

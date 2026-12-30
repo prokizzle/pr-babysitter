@@ -3,12 +3,13 @@ import { describe, expect, test } from 'vitest'
 import type { JobRequest } from '../../src/core/actions.js'
 import type { Check, PrFacts } from '../../src/core/facts.js'
 import type { PrHistory } from '../../src/core/history.js'
+import type { RepoSettings } from '../../src/core/settings-schema.js'
 import { requestWords } from '../../src/core/people.js'
 import { ciProblem, commentsProblem, conflictProblem, CHANGES } from '../../src/core/problem.js'
 import { credentialKey, earlierKey, secretKey, structureKey } from '../../src/core/kept.js'
 import { outageKey } from '../../src/core/diagnosis.js'
 import { actionOn, aHardCall, aQuestion, aRefresh, aRound, aWork, aWorkspace, look, on, type Situation } from '../fakes/decide.js'
-import { aComment, aKnown, aPr, aReading, aReview, aThread, bot, HEAD, MINUTE, NOW, OLD_HEAD, read, stranger, unreadable, writer } from '../fakes/facts.js'
+import { aComment, aKnown, aPr, aReading, aReview, aThread, bot, HEAD, MINUTE, NOW, OLD_HEAD, read, someSettings, stranger, unreadable, writer } from '../fakes/facts.js'
 
 const jobOn = (s: Situation): JobRequest => {
   const action = actionOn(s)
@@ -183,14 +184,41 @@ describe('a failed check', () => {
   })
   test('with a new error starts its own count', () =>
     expect(jobOn(diagnosed({ failure: 'expected 2' }, { attempts: new Map([[PROBLEM, 2]]) }))).toMatchObject({ kind: 'change', attempt: 1 }))
-  test('is a hard call after eight changes to the PR, and after two more it is over', () => {
+  test('is a hard call after eight changes to the PR', () => {
     const attempts = new Map([[CHANGES, 8]])
     expect(jobOn(diagnosed({}, { attempts }))).toMatchObject({ kind: 'decide', input: { call: { situation: 'undiagnosed_ci', facts: expect.stringContaining('8 changes') } } })
     const s = asking(['issue-1'])
     expect(jobOn({ ...s, history: { ...s.history, attempts } })).toMatchObject({ input: { call: { situation: 'undiagnosed_ci' } } })
-    const hardCalls = [aHardCall({ situation: 'undiagnosed_ci', problem: PROBLEM, state: 'applied', rounds: [aRound()] })]
-    expect(jobOn(diagnosed({}, { attempts, hardCalls })).kind).toBe('change')
-    expect(actionOn(diagnosed({}, { attempts: new Map([[CHANGES, 10]]), hardCalls }))).toMatchObject({ type: 'block', why: expect.stringContaining('10 changes') })
+  })
+  const call = aHardCall({ situation: 'undiagnosed_ci', problem: PROBLEM, rounds: [aRound()] })
+  const applied = [{ ...call, state: 'applied' as const }]
+  const DECIDED: Partial<RepoSettings> = { modes: { ...someSettings().modes, undiagnosed_ci: { mode: 'decide', guidance: [], source: 'test' } } }
+  const decidedAt = (changes: number) => {
+    const { history } = look({ ...diagnosed({}, { attempts: new Map([[CHANGES, changes]]), hardCalls: [call] }), settings: DECIDED })
+    expect(history.hardCalls).toMatchObject([{ state: 'applied' }])
+    return history
+  }
+  const afterMore = (h: PrHistory, changes: number) => diagnosed({}, { ...h, results: new Map([lookedAt({})]), attempts: new Map([...h.attempts, [CHANGES, changes]]) })
+  test('after eight changes needs a new decision, because an older one did not weigh them', () => {
+    expect(jobOn(afterMore(decidedAt(7), 7)).kind).toBe('change')
+    expect(jobOn(afterMore(decidedAt(7), 8))).toMatchObject({ kind: 'decide', input: { call: { facts: expect.stringContaining('keep both sides') } } })
+    expect(jobOn(diagnosed({}, { attempts: new Map([[CHANGES, 8]]), hardCalls: applied })).kind).toBe('decide')
+  })
+  test('gets two more changes after a decision that was made with eight, and then it is over', () => {
+    expect(jobOn(afterMore(decidedAt(8), 8)).kind).toBe('change')
+    expect(jobOn(afterMore(decidedAt(8), 9)).kind).toBe('change')
+    expect(actionOn(afterMore(decidedAt(8), 10))).toMatchObject({ type: 'block', why: expect.stringContaining('10 changes') })
+  })
+  test('starts no refactor if the fix after it would be the ninth change', () => {
+    const s = (changes: number) => diagnosed({ needsRefactor: true }, { attempts: new Map([[CHANGES, changes]]) })
+    expect(jobOn(s(6)).kind).toBe('refactor')
+    expect(jobOn(s(7)).kind).toBe('decide')
+  })
+  test('starts no fix after a refactor as the ninth change', () => {
+    const then = { kind: 'change', problem: PROBLEM, tier: 'mid', input: { facts: 'x' }, vendor: 'any', attempt: 1 } as const
+    const s = (changes: number) => diagnosed({}, { attempts: new Map([[CHANGES, changes]]), work: aWork({ state: 'reviewed', job: 'refactor', then, problem: PROBLEM }), workspace: aWorkspace() })
+    expect(jobOn(s(7)).kind).toBe('change')
+    expect(actionOn(s(8))).toMatchObject({ type: 'clean_up', discard: true, why: expect.stringContaining('8 changes') })
   })
 })
 

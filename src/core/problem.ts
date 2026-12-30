@@ -10,6 +10,8 @@ export const ATTEMPTS_PER_ROUND = 2
 export const MOST_CHANGES = 8
 // They are counted next to the attempts, so that whatever ends those ends this count too.
 export const CHANGES = JSON.stringify(['changes'])
+// How many of them there were when somebody last decided about this problem. Only kept once there are too many.
+const decidedKey = (problem: string): string => JSON.stringify(['decided', problem])
 
 // The error can hold anything, so only its hash is in the name. A new error is a new problem.
 export const ciProblem = (check: string, error: string): string => JSON.stringify(['ci', check, sha256(canonical(error))])
@@ -78,4 +80,20 @@ export const isTakenBack = (problem: string, f: PrFacts, k: Known): boolean => {
 }
 
 export const attemptsAt = (h: PrHistory, problem: string): number => h.attempts.get(problem) ?? 0
+
+type Attempts = PrHistory['attempts']
+
+// A decision that was made before the cap did not weigh it, so only a later one allows more changes.
+export const withDecision = (attempts: Attempts, problem: string): Attempts => {
+  const changes = attempts.get(CHANGES) ?? 0
+  return changes < MOST_CHANGES ? attempts : new Map([...attempts, [decidedKey(problem), changes]])
+}
+
+// Whether an agent may still change the PR so many times for this problem. decide: only after a new decision.
+export const roomForChanges = (h: PrHistory, problem: string, count = 1): 'yes' | 'decide' | 'no' => {
+  const changes = attemptsAt(h, CHANGES)
+  if (changes >= MOST_CHANGES + ATTEMPTS_PER_ROUND) return 'no'
+  return changes + count <= MOST_CHANGES || attemptsAt(h, decidedKey(problem)) > 0 ? 'yes' : 'decide'
+}
+export const tooManyChanges = (h: PrHistory): string => `${attemptsAt(h, CHANGES)} changes by agents did not finish this PR`
 export const hasAttemptsLeft = (h: PrHistory, problem: string): boolean => attemptsAt(h, problem) < ATTEMPTS_PER_ROUND

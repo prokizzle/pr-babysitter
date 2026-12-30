@@ -4,7 +4,7 @@ import type { NewQuestion } from './actions.js'
 import type { PrFacts } from './facts.js'
 import type { Answer, HardCall, PrHistory, Question, Round } from './history.js'
 import { bothViews, isSameSubject, nextHardCallStep, withAttempts } from './hard-calls.js'
-import { isGone } from './problem.js'
+import { isGone, withDecision } from './problem.js'
 import { callWords, credentialWords, irreversibleWords, weakenedWords, type Words } from './question-text.js'
 import { SITUATIONS, type Situation, type StandingRule } from './settings-schema.js'
 
@@ -140,13 +140,16 @@ export const withAnswer = (h: PrHistory, id: string, a: Answer): Answered => {
   const held = h.work !== null && h.work.needsAnswer && h.work.problem === q.problem ? h.work : null
   const isKept = held !== null && a.choice === 'approve'
   const isAboutCall = (c: HardCall) => c.state === 'asked' && c.problem === q.problem && c.subject === q.subject
+  // An approval alone, such as that a login is there now, decides nothing about the way to go on.
+  const isDecision = a.choice === 'instead' || h.hardCalls.some(isAboutCall)
+  const attempts = isDecision ? withDecision(h.attempts, q.problem) : h.attempts
   return {
     patch: {
       questions: h.questions.map((other) => (other === q ? { ...q, state: 'answered', answer: a } : other)),
       hardCalls: h.hardCalls.map((c) => (isAboutCall(c) ? callAfter(c, a) : c)),
       ...(held === null ? {} : { work: isKept ? { ...held, needsAnswer: false } : { ...held, state: 'dropped' as const } }),
       // The answer gives a new round. What is pushed now is its first attempt.
-      attempts: a.choice === 'reject' ? h.attempts : withAttempts(h, q.problem, isKept ? 1 : 0),
+      attempts: a.choice === 'reject' ? h.attempts : withAttempts({ ...h, attempts }, q.problem, isKept ? 1 : 0),
     },
   }
 }

@@ -18,6 +18,7 @@ import {
   type Row,
 } from './decision.js'
 import type { Work } from './history.js'
+import { roomForChanges, tooManyChanges } from './problem.js'
 import { workQuestion } from './questions.js'
 import { isStuckWithoutRebase, lastRefresh, shouldRebase } from './work.js'
 
@@ -45,8 +46,10 @@ const nextForWork = (c: Context, work: Work): Decision | PassedOver => {
     const { jobs } = c.i
     return jobs.allowed ? step('review', 'the change is looked at before it is pushed') : { passedOver: 'to finish its work', retryAt: jobs.retryAt }
   }
-  if (work.then !== null)
+  if (work.then !== null) {
+    if (roomForChanges(c.i.history, work.problem) !== 'yes') return discard(tooManyChanges(c.i.history))
     return isStillAsked(c.i, work.then) ? job(c, work.then, 'to finish its work') : discard('a comment that its work is for has changed')
+  }
   return work.needsAnswer ? ask(c.i, workQuestion(c.i.facts, c.i.history, work)) : step('push', 'the change is finished')
 }
 

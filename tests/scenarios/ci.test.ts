@@ -76,6 +76,19 @@ test('eight changes without a commit by a person are a hard call, whatever each 
   expect(s.happened()).toContain('push fix: try 21')
 }, 30_000)
 
+test('each change after the eighth has a decision of its own before it, and there is no eleventh', async () => {
+  const s = await aStory({ ci: never })
+  for (let n = 2; n < 14; n += 1) {
+    s.agents.willDo('diagnose_ci', diagnosing({ failure: `expected ${n}` }))
+    s.agents.willDo('change', changing({ files: a(n), message: `fix: try ${n}` }))
+  }
+  s.agents.usually('decide', deciding('try once more'))
+  await s.start()
+  await s.passes(18)
+  expect(s.jobs().filter((j) => j === 'change' || j === 'decide')).toEqual([...Array<string>(8).fill('change'), 'decide', 'change', 'decide', 'change'])
+  expect(s.line()).toContain('10 changes by agents did not finish this PR')
+}, 60_000)
+
 test('a coverage gap adds tests, which another agent looks at', async () => {
   const TEST = 'src/b.test.ts'
   const s = await aStory({ ci: (file) => ({ coverage: file(TEST) === null ? 'failed' : 'passed' }) })
