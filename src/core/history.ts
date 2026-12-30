@@ -98,6 +98,8 @@ export interface PrHistory {
   readonly last: LastPass | null
   readonly seenBefore: boolean
   readonly headSeen: { readonly sha: string; readonly at: number } | null
+  // The base branch, and whether the program has brought the PR up to date with it. A PR can get another one.
+  readonly baseSeen: { readonly branch: string; readonly isRefreshed: boolean } | null
   // The last head of which it is known whether a person brought new commits. It stays behind `headSeen` while nobody
   // can say who pushed.
   readonly judgedHead: { readonly sha: string; readonly patchId: string | null } | null
@@ -144,6 +146,7 @@ export const emptyHistory = (): PrHistory => ({
   last: null,
   seenBefore: false,
   headSeen: null,
+  baseSeen: null,
   judgedHead: null,
   readings: [],
   ours: new Set(),

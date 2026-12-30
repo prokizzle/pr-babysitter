@@ -34,6 +34,7 @@ const newsIn = (ctx: RepoContext, before: PrHistory, facts: PrFacts): Partial<Pr
   const isNewHead = before.headSeen?.sha !== facts.headSha
   return {
     ...(isNewHead ? { headSeen: { sha: facts.headSha, at: ctx.clock.now() } } : {}),
+    ...(before.baseSeen?.branch === facts.baseBranch ? {} : { baseSeen: { branch: facts.baseBranch, isRefreshed: false } }),
     ...lostArming(before, facts, ctx.profile.viewer),
     ...endLostDisarm(ctx, before, facts),
     ...endLostWork(ctx, before, facts),

@@ -1,7 +1,7 @@
 // PRs that are built on each other: the base of one is the branch of another.
 import { describe, expect, test } from 'vitest'
 import { aWorld, APP, type World } from '../fakes/engine.js'
-import { MINUTE } from '../fakes/facts.js'
+import { MINUTE, NOW, read } from '../fakes/facts.js'
 
 const minutes = (w: World, n: number) => w.time.pass(n * MINUTE)
 type Started = Awaited<ReturnType<World['start']>>
@@ -38,6 +38,41 @@ describe('the child of a PR', () => {
     w.fake.change(APP, 2, { baseBranch: 'main' })
     await minutes(w, 1)
     expect(w.fake.effects()).toEqual(['merge a/app#2'])
+  })
+})
+
+// The workflows run only for PRs into main, and a new base starts none.
+describe('a child that never had checks', () => {
+  const NO_CHECKS = { total: 0, checks: read([]), lastPushAt: NOW - 120 * MINUTE }
+  const moved = async () => {
+    const w = aWorld()
+    w.fake.addPr(APP, { ...PARENT, draft: true })
+    w.fake.addPr(APP, { ...CHILD, ...NO_CHECKS })
+    const e = await w.start()
+    expect(prOf(e, 2)).toMatchObject({ line: 'no checks, waits for #1', stuck: null })
+    w.fake.change(APP, 1, { state: 'merged' })
+    w.fake.change(APP, 2, { baseBranch: 'main', behindBase: true })
+    await minutes(w, 2)
+    return { w, e }
+  }
+  test('is rebased onto its new base, which starts them, and merges', async () => {
+    const { w } = await moved()
+    expect(w.fake.effects()).toEqual(['push a/app#2'])
+    w.fake.change(APP, 2, { total: 1, checks: read([{ name: 'test', state: 'passed', runId: '1', attempt: 1, link: null }]) })
+    await minutes(w, 15)
+    expect(w.fake.effects()).toEqual(['push a/app#2', 'merge a/app#2'])
+  })
+  test('is rebased only once if that starts none either, however often the base moves, and then is a problem', async () => {
+    const { w, e } = await moved()
+    for (let n = 0; n < 5; n += 1) {
+      w.fake.change(APP, 2, { behindBase: true, baseSha: String(n).repeat(40) })
+      await minutes(w, 60)
+    }
+    expect(w.fake.effects()).toEqual(['push a/app#2'])
+    expect(prOf(e, 2)).toMatchObject({ line: 'blocked: no checks have started', stuck: 'blocked' })
+    w.fake.change(APP, 2, { baseBranch: 'next' })
+    await minutes(w, 20)
+    expect(w.fake.effects()).toEqual(['push a/app#2', 'push a/app#2'])
   })
 })
 

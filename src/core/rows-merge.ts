@@ -60,6 +60,9 @@ export const gateFailed: Row = (c) => {
   const person = gate.find((g) => g.waitsFor === 'person' || g.code === 'question')
   if (person !== undefined)
     return waitForPerson(person.detail, Math.min(i.now + PERSON_RETRY_AFTER, soonest?.retryAt ?? Infinity))
+  // Its checks may start only once it has another base.
+  const parent = failureOf(c, 'waits_for_pr')
+  if (parent !== undefined) return wait(parent.detail, soonest?.retryAt)
   // The gate gives missing checks no time to try again once they are overdue.
   const missing = failureOf(c, 'no_checks_yet')
   if (missing?.retryAt === null) return block(missing.detail, soonest?.retryAt)

@@ -62,8 +62,9 @@ export const unpushedWork: Row = (c) => {
 }
 
 // Row 13
-export const behindBase: Row = ({ i }) => {
-  if (!shouldRebase(i)) return null
+export const behindBase: Row = (c) => {
+  const { i } = c
+  if (!shouldRebase(c)) return null
   const last = lastRefresh(i)
   const isDue = last?.status === 'stopped' && last.retryAt !== null && last.retryAt <= i.now
   if (last === null || isDue) {

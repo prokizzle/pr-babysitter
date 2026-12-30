@@ -1,5 +1,5 @@
 // What is left to do on a PR's branch, and whether its rebase was tried.
-import type { DecideInput } from './decision.js'
+import { failureOf, type Context, type DecideInput } from './decision.js'
 import type { Comment } from './facts.js'
 import type { PrHistory, Work } from './history.js'
 import { openBotComments, openChanges } from './people.js'
@@ -33,11 +33,20 @@ export const lastRefresh = ({ facts, history }: DecideInput): Refreshed | null =
 export const hasConflict = (i: DecideInput): boolean =>
   i.facts.mergeable === 'no' || lastRefresh(i)?.status === 'conflicts'
 
+// A new base branch starts no checks, and a push does. If that did not help once, it never will. The gate gives no time
+// to try again once the checks are overdue. Until the PR has a base that it can merge into, it needs none.
+const canStartChecks = (c: Context): boolean => {
+  const { facts, history } = c.i
+  const isDone = history.baseSeen?.branch === facts.baseBranch && history.baseSeen.isRefreshed
+  return failureOf(c, 'no_checks_yet')?.retryAt === null && facts.basePr === null && !isDone
+}
+
 // Being behind is no reason by itself: each rebase starts all checks again.
-export const shouldRebase = (i: DecideInput): boolean => {
+export const shouldRebase = (c: Context): boolean => {
+  const { i } = c
   const { facts, history } = i
   const hasReason =
-    !history.seenBefore || facts.mergeable === 'no' || facts.mustBeCurrent || needsCode(i)
+    !history.seenBefore || facts.mergeable === 'no' || facts.mustBeCurrent || needsCode(i) || canStartChecks(c)
   return facts.behindBase && hasReason
 }
 

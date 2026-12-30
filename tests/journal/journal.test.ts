@@ -204,6 +204,7 @@ describe('an ID that holds a secret is refused, not changed:', () => {
     ['last.headSha', { last: { ...FULL.last, headSha: id } }],
     ['last.baseBranch', { last: { ...FULL.last, baseBranch: id } }],
     ['headSeen.sha', { headSeen: { sha: id, at: NOW } }],
+    ['baseSeen.branch', { baseSeen: { branch: id, isRefreshed: false } }],
     ['judgedHead.sha', { judgedHead: { sha: id, patchId: null } }],
     ['judgedHead.patchId', { judgedHead: { sha: 'h', patchId: id } }],
     ['readings.commentId', { readings: [{ ...reading, commentId: id }] }],

@@ -38,6 +38,25 @@ describe('reasons to rebase', () => {
     expect(actionOn({ ...s, rest: { path: 'fast' } })).not.toEqual(REFRESH)
     expect(actionOn({ ...s, rest: { jobs: { allowed: false, retryAt: null } } })).toEqual(REFRESH)
   })
+  describe('no checks have started an hour after the last push', () => {
+    const NONE = { total: 0, checks: read([]), lastPushAt: NOW - 60 * MINUTE }
+    const baseSeen = (branch: string, isRefreshed: boolean) => ({ baseSeen: { branch, isRefreshed } })
+    test('is one, once for each base branch', () => {
+      expect(on(behind(NONE))).toMatchObject({ row: 13, action: REFRESH })
+      expect(on(behind(NONE, baseSeen('main', false)))).toMatchObject({ row: 13, action: REFRESH })
+      expect(on(behind(NONE, baseSeen('main', true)))).toMatchObject({ row: 19, action: { type: 'block' } })
+    })
+    test('is none while they can still be late, or where there never are any', () => {
+      expect(on(behind({ ...NONE, lastPushAt: NOW - 59 * MINUTE }))).toMatchObject({ row: 19, action: { type: 'none' } })
+      expect(on(behind(NONE, {}, { profile: { runsChecksOnPrs: false, recentPrsHadChecks: false } }))).toMatchObject({ row: 23 })
+      expect(on({ facts: NONE })).toMatchObject({ row: 19, action: { type: 'block' } })
+    })
+    test('is none while the base belongs to another PR, and that is what the PR waits for', () => {
+      const waits = (isOpen: boolean) => on(behind({ ...NONE, basePr: { number: 5, isOpen } }))
+      expect(waits(true)).toMatchObject({ row: 19, action: { type: 'none', waitsFor: 'waits for #5' } })
+      expect(waits(false)).toMatchObject({ row: 19, by: 'person' })
+    })
+  })
   test('a comment whose thread is unknown is none', () =>
     expect(on(behind({ ...change.facts, threads: unreadable() }, change.history))).toMatchObject({ row: 19 }))
 })

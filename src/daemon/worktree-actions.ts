@@ -38,7 +38,7 @@ const rebase = async (ctx: RepoContext, look: Look): Promise<Rebased> => {
 }
 
 export const refresh = async (ctx: RepoContext, look: Look, { begin, done, failed }: Attempt): Promise<Next> => {
-  const { headSha, baseSha } = look.facts
+  const { headSha, baseSha, baseBranch } = look.facts
   const stop = begin({ baseSha })
   if (stop !== null) return stop
   let result: Rebased
@@ -50,9 +50,10 @@ export const refresh = async (ctx: RepoContext, look: Look, { begin, done, faile
   const { status, detail, pushed, stop: place = null } = result
   const stopped = place === null ? null : { at: place.at, onto: place.onto, files: place.files }
   const refreshed = { headSha, baseSha, status, detail, retryAt: null, stopped }
+  const baseSeen = { branch: baseBranch, isRefreshed: true }
   if (status === 'ok') {
     ctx.journal.transaction(() => {
-      done(detail, { refreshed })
+      done(detail, { refreshed, baseSeen })
       if (pushed !== undefined) tellUpdated(ctx, look.facts.number, pushed)
     })
     // The forge has to see the new head first, and starts the checks again.
@@ -63,7 +64,7 @@ export const refresh = async (ctx: RepoContext, look: Look, { begin, done, faile
   const known = { workspace: tree === null ? null : { ...tree, isSpent: false } }
   if (status !== 'stopped') {
     // It counts as failed, so that it can run again at this head and base after its result is gone.
-    failed(detail, { refreshed, ...known }, false)
+    failed(detail, { refreshed, baseSeen, ...known }, false)
     return 'again'
   }
   const { retryAt } = failed(detail)
