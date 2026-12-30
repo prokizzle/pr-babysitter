@@ -181,8 +181,24 @@ test('odd names that a stranger can choose do not stop the overview', async () =
   expect((await forgeClient(saying(answer).handle).overview(CLONE)).prs).toEqual([pr])
 })
 test('a plugin of another kind is an error', async () => {
-  const { handle } = saying({ ok: true, problems: [] }, 'notifier')
+  const { handle, calls } = saying({ ok: true, problems: [] }, 'notifier')
   await expect(forgeClient(handle).check({})).rejects.toThrow('notifier')
+  expect(calls(), 'it is already up, so nothing is sent to it').toEqual([])
+})
+test('a plugin whose kind is only known after its answer is an error too', async () => {
+  const { handle: up } = saying({ ok: true, problems: [] }, 'notifier')
+  let hello: PluginHandle['hello'] = null
+  const starting: PluginHandle = {
+    ...up,
+    get hello() {
+      return hello
+    },
+    call: async (...call) => {
+      hello = up.hello
+      return up.call(...call)
+    },
+  }
+  await expect(forgeClient(starting).check({})).rejects.toThrow('notifier')
 })
 test('an agent gets its time limit and some time to end, and the signal', async () => {
   const { handle, calls } = saying({ ok: true, output: null, usd: null, tokens: null }, 'agent')

@@ -33,6 +33,7 @@ export interface Journal {
   timeline(repo: string, pr: number): readonly JournalEvent[]
   // The time itself is included.
   since(at: number, types?: readonly string[]): readonly JournalEvent[]
+  // A repo that holds a secret is refused.
   addSpend(repo: string, day: string, usd: number, estimated: boolean): void
   spend(repo: string, day: string): { readonly usd: number; readonly estimated: boolean }
   onEvent(f: (e: JournalEvent) => void): () => void
@@ -138,6 +139,7 @@ const spendingLog = (db: DatabaseSync) => {
   return {
     addSpend: (repo: string, day: string, usd: number, estimated: boolean): void => {
       if (!Number.isFinite(usd) || usd < 0) throw new Error(`${usd} is not an amount of money`)
+      refuseSecret('repo', repo)
       add.run(repo, day, usd, estimated ? 1 : 0)
     },
     spend: (repo: string, day: string) => {

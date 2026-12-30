@@ -353,4 +353,9 @@ describe('spending', () => {
     expect(() => j.addSpend(REPO, 'd', usd, false)).toThrow('amount')
     expect(j.spend(REPO, 'd').usd).toBe(5)
   })
+  test('refuses a repo name that holds a secret', () => {
+    const j = journal()
+    expect(() => j.addSpend(`a/${SECRET}`, 'd', 1, false)).toThrow(/repo cannot be stored.*GitHub token/)
+    expect(j.spend(`a/${SECRET}`, 'd').usd).toBe(0)
+  })
 })

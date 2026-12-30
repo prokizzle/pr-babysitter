@@ -28,6 +28,11 @@ interface Method<P, R> {
 const badAnswer = (h: PluginHandle, method: string, why: string): PluginError =>
   new PluginError('bad_answer', `${h.name}: ${method}: ${why.slice(0, LONGEST_PROBLEM)}`)
 
+const checkKind = (h: PluginHandle, kind: PluginKind, method: string): void => {
+  if (h.hello !== null && h.hello.kind !== kind)
+    throw badAnswer(h, method, `it is a plugin of the kind ${h.hello.kind}, not ${kind}`)
+}
+
 const caller = (h: PluginHandle, kind: PluginKind) =>
   async <P, R>(
     name: string,
@@ -36,10 +41,11 @@ const caller = (h: PluginHandle, kind: PluginKind) =>
     timeoutMs: number,
     signal?: AbortSignal,
   ): Promise<R> => {
+    checkKind(h, kind, name)
     const answer = await h.call(name, params, { timeoutMs, signal })
-    // A plugin can go down right after its answer. It then has no hello, but its kind cannot have changed.
-    if (h.hello !== null && h.hello.kind !== kind)
-      throw badAnswer(h, name, `it is a plugin of the kind ${h.hello.kind}, not ${kind}`)
+    // Again, because a plugin that was still starting had no hello. One that goes down right after its
+    // answer has none either, but its kind cannot have changed.
+    checkKind(h, kind, name)
     const checked = method.result.safeParse(answer)
     if (!checked.success) throw badAnswer(h, name, z.prettifyError(checked.error))
     return checked.data
