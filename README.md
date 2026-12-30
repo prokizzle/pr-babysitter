@@ -146,8 +146,8 @@ A question says what is at stake, and what each answer would do. In a script, gi
   and in a repo with a merge queue. babysit hands a PR over only when nothing is open, and takes it back when it sees a
   reason to. But GitHub can merge before babysit has read a new comment, also one that asks to wait, and while the Mac sleeps.
 - **Make a check easier to pass without asking you.** A deleted or skipped test, a lower threshold or a rule that is
-  turned off is a question to you, in every mode. It looks for these in the code, and has a second agent run look at each of its own changes
-  to a test or CI file. Both can miss one.
+  turned off is a question to you, in every mode. It looks for these in the code, and has a second agent run look at its own changes: at
+  each one that repairs a failed check, and at each one to a test, CI, a snapshot, or the settings of a check. Both can miss one.
 - **Run code of strangers.** For a PR from a fork, or by somebody who may not write to the repo, no agent works and nothing
   runs until somebody with write access approved the current commit. By default, updates by Dependabot and Renovate do
   not need that approval.

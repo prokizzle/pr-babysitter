@@ -1,7 +1,7 @@
 // What the work of an agent changed, apart from what came with the rebase that it finished.
-import { isTestOrCiFile } from '../core/check-files.js'
 import type { PrHistory } from '../core/history.js'
 import { findLostTests, type FileTexts } from '../core/lost-tests.js'
+import { decidesACheck } from '../core/second-look.js'
 import type { Weakening } from '../core/weakening.js'
 import type { WorkOutput } from '../core/work-output.js'
 import { changedByResolution, diffBetween, pathsOf, renamesBetween, textAt, type FileDiff } from './diff.js'
@@ -34,7 +34,7 @@ const follow = async (tree: string, { base, old, head }: Commits, diffs: readonl
     const [path = diff.path, former = path] = pathsOf(diff)
     const place = renamed.get(path) ?? path
     // Under such a name nothing runs it any more.
-    const isStillCheck = isTestOrCiFile(place) || !isTestOrCiFile(path)
+    const isStillCheck = decidesACheck(place) || !decidesACheck(path)
     all = [...all, {
       diff, path, base: await textAt(tree, base, former), was: await textAt(tree, old, path), now: isStillCheck ? await textAt(tree, head, place) : null,
     }]
@@ -56,6 +56,6 @@ export const ownDiff = async (tree: string, headSha: string, { startedAt, how, h
   const own = changedByResolution(before, after)
   const isIn = (diffs: readonly FileDiff[]) => ({ path }: FileDiff) => diffs.some((d) => d.path === path)
   const touched = await follow(tree, { base, old: headSha, head }, before.filter((b) => isIn(own)(b) || !isIn(after)(b)))
-  const gone = touched.filter((t) => !isIn(after)(t.diff) && pathsOf(t.diff).some(isTestOrCiFile) && isGone(t)).map((t) => t.diff)
+  const gone = touched.filter((t) => !isIn(after)(t.diff) && pathsOf(t.diff).some(decidesACheck) && isGone(t)).map((t) => t.diff)
   return { own, gone, before: before.filter((b) => isIn(own)(b) || isIn(gone)(b)), lost: findLostTests(touched) }
 }

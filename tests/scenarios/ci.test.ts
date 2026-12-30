@@ -1,7 +1,7 @@
 // A PR whose checks fail.
 import { describe, expect, test } from 'vitest'
 import type { Ci } from '../fakes/git-forge.js'
-import { after, aStory, changing, deciding, diagnosing } from '../fakes/story.js'
+import { after, aStory, changing, deciding, diagnosing, reviewing } from '../fakes/story.js'
 
 const A = 'src/a.ts'
 const a = (n: number) => ({ [A]: `export const a = ${n}\n` })
@@ -16,7 +16,7 @@ test('a failure is diagnosed, fixed and pushed, and the PR merges', async () => 
   s.agents.willDo('change', changing({ files: a(2), message: 'fix: count to 2' }))
   await s.start()
   await s.passes(20)
-  expect(s.jobs()).toEqual(['diagnose_ci', 'change'])
+  expect(s.jobs()).toEqual(['diagnose_ci', 'change', 'review_change'])
   expect(s.happened()).toEqual(['push fix: count to 2', 'merge'])
 })
 
@@ -146,8 +146,21 @@ describe('a person pushes while an agent works', () => {
     await s.passes(4)
     expect(s.happened()).toEqual(['push fix: from the new head', 'merge'])
     expect(s.git.log(7)).toEqual(['feat: change 7', 'feat: c', 'fix: from the new head'])
-    expect(s.events('job.done').map((e) => (e.data as { kind: string }).kind)).toEqual(['diagnose_ci', 'change', 'diagnose_ci', 'change'])
+    expect(s.events('job.done').map((e) => (e.data as { kind: string }).kind)).toEqual(['diagnose_ci', 'change', 'diagnose_ci', 'change', 'review_change'])
     expect(s.events('clean_up')).toMatchObject([{ reason: expect.stringContaining('new head') }])
     expect(s.w.worktrees()).toEqual([])
   })
+})
+
+test('a second agent looks at every repair of a check, also at a file that is no test', async () => {
+  const PACKAGE = '{ "scripts": { "test": "vitest run" } }\n'
+  const s = await aStory({ main: { 'package.json': PACKAGE }, ci: (file) => ({ test: file('package.json') === PACKAGE ? 'failed' : 'passed' }) })
+  s.agents.willDo('diagnose_ci', diagnosing())
+  s.agents.willDo('change', changing({ files: { 'package.json': PACKAGE.replace('run', 'run --exclude src/pay.test.ts') } }))
+  s.agents.willDo('review_change', reviewing('In package.json the test for payments does not run any more.'))
+  await s.start()
+  await s.passes(3)
+  expect(s.jobs()).toEqual(['diagnose_ci', 'change', 'review_change'])
+  expect(s.happened()).toEqual([])
+  expect(s.question()).toMatchObject({ situation: 'weakened_check', text: expect.stringContaining('the test for payments does not run') })
 })

@@ -39,13 +39,13 @@ const watched = async () => {
 
 test('a fix ends at would.push, and its commits stay in the worktree', async () => {
   const s = await watched()
-  expect(s.jobs()).toEqual(['diagnose_ci', 'change'])
+  expect(s.jobs()).toEqual(['diagnose_ci', 'change', 'review_change'])
   expect(s.events('would.push')).toHaveLength(1)
   expect(commitsIn(s.tree, s.head)).toEqual(['fix: count to 2'])
   await s.passes(60)
   // It is said once, no agent works again, and the owner can still look at the commits.
   expect(s.events('would.push')).toHaveLength(1)
-  expect(s.jobs()).toHaveLength(2)
+  expect(s.jobs()).toHaveLength(3)
   expect(commitsIn(s.tree, s.head)).toEqual(['fix: count to 2'])
   expect(s.line()).toContain('only watched, would now do: push')
   expect(s.writes()).toEqual([])

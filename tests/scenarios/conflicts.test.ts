@@ -183,3 +183,14 @@ test('a secret of the fix itself is still found after such a refactor', async ()
   expect(s.line()).toMatch(/^blocked: .*secret.*src\/a\.ts \(GitHub token\)/)
   expect(s.line()).not.toContain('docs/example.txt')
 })
+
+test('a snapshot of the PR that is gone after the resolution is looked at too', async () => {
+  const SNAPSHOT = 'src/__snapshots__/a.snap'
+  const s = await aStory({ main: { [SNAPSHOT]: 'one\n' }, files: { [SNAPSHOT]: 'two\n' } })
+  await s.git.mainGets({ [SNAPSHOT]: 'three\n' }, 'feat: three', [7])
+  s.agents.willDo('change', changing({ files: { [SNAPSHOT]: 'three\n' } }))
+  await s.start()
+  await s.passes(3)
+  expect(s.jobs()).toEqual(['change', 'review_change'])
+  expect(s.agents.asked().at(-1)?.run.prompt).toContain('+two')
+})

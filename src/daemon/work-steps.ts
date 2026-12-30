@@ -1,11 +1,11 @@
 // The steps between the answer of an agent and the answers to its comments: check, review, push, reply.
 import type { Action } from '../core/actions.js'
-import { isTestOrCiFile } from '../core/check-files.js'
 import { canonical, sha256 } from '../core/hash.js'
 import type { PrHistory, Work } from '../core/history.js'
 import { structureKey } from '../core/kept.js'
 import type { ForgeAction } from '../core/ports.js'
 import { attemptsAt } from '../core/problem.js'
+import { decidesACheck } from '../core/second-look.js'
 import { outputOf, type WorkOutput } from '../core/work-output.js'
 import { afterFailure, attempt, blocked, type Attempt, type Next } from './attempts.js'
 import { reasonOf, type RepoContext } from './context.js'
@@ -78,7 +78,7 @@ const review = async (ctx: RepoContext, look: Look, { work, output }: Finished):
   const { own, before } = await ownDiff(tree.path, facts.headSha, output, history)
   const { problem } = work
   const request = { kind: 'review_change', problem, tier: 'mid', vendor: 'other', attempt: attemptsAt(history, problem), input: { facts: output.facts } } as const
-  return startJob(ctx, look, request, { diff: own, before: before.filter((b) => pathsOf(b).some(isTestOrCiFile)) })
+  return startJob(ctx, look, request, { diff: own, before: before.filter((b) => pathsOf(b).some(decidesACheck)) })
 }
 
 const push = async (ctx: RepoContext, look: Look, { work, output }: Finished, { begin, done, failed }: Attempt): Promise<Next> => {

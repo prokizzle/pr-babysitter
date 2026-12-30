@@ -4,7 +4,8 @@ import type { PrFacts } from '../core/facts.js'
 import type { PrHistory, Work } from '../core/history.js'
 import { conflictProblem } from '../core/problem.js'
 import { earlierKey, secretKey, withKept } from '../core/kept.js'
-import { findWeakening, isTestOrCiFile } from '../core/weakening.js'
+import { needsSecondLook } from '../core/second-look.js'
+import { findWeakening } from '../core/weakening.js'
 import { outputOf, type WorkOutput } from '../core/work-output.js'
 import { JobNotEnded } from '../sandbox/end-job.js'
 import { endLostCheck, runCheck, type CheckResult } from './check-command.js'
@@ -162,7 +163,7 @@ const judged = (b: Bench, diff: OwnDiff): NonNullable<Verified> => {
   const weakened = [...weakenedIn(findWeakening(own), findWeakening(before)), ...weakenedIn(lost, [])]
   const all = [...new Set([...b.output.weakened, ...weakened])]
   const changed = [...own, ...gone].flatMap(pathsOf)
-  const isForReview = changed.some(isTestOrCiFile)
+  const isForReview = needsSecondLook(b.work.problem, [...own, ...gone].map((d) => ({ path: d.path, former: pathsOf(d)[1] ?? null, patch: d.patch })))
   const files = [...new Set([...b.output.files, ...changed])].toSorted()
   const work: Work = {
     ...b.work, state: isForReview ? 'verified' : 'reviewed', needsAnswer: b.work.needsAnswer || all.length > 0, output: { ...b.output, weakened: all, files },

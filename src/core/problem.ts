@@ -35,6 +35,8 @@ const read = (problem: string): z.output<typeof named> | null => {
 }
 
 export const isConflict = (problem: string): boolean => read(problem)?.[0] === 'conflict'
+// Also one whose coverage is too low.
+export const isAboutCheck = (problem: string): boolean => read(problem)?.[0] === 'ci'
 // Empty for any other problem.
 export const commentIdsOf = (problem: string): readonly string[] => {
   const what = read(problem)

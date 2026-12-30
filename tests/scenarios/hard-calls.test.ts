@@ -111,7 +111,7 @@ describe('a cause in the structure', () => {
     s.agents.willDo('change', changing({ files: a(2), message: 'fix: count to 2' }))
     await s.start()
     await s.passes(12)
-    expect(s.jobs()).toEqual(['diagnose_ci', 'refactor', 'change'])
+    expect(s.jobs()).toEqual(['diagnose_ci', 'refactor', 'review_change', 'change', 'review_change'])
     expect(s.agents.asked()[1]?.run.tier).toBe('strong')
     expect(s.git.log(7)).toEqual(['feat: change 7', 'refactor: one file for one thing', 'fix: count to 2'])
     expect(s.happened()).toEqual([
