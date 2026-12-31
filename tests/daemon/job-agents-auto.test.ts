@@ -137,6 +137,33 @@ describe('one that fails', () => {
     expect(w.jobs.agents().agents).toMatchObject([{ name: 'claude', faults: 2 }, { name: 'codex', faults: 1 }])
   })
 })
+describe('a second opinion at which the other agent failed', () => {
+  const FAILS = [failedWith('crash'), failedWith('time'), failedWith('bad_output', 5)]
+  test.each(FAILS)('comes from a fresh run of the author at the next try: %o', async (fault) => {
+    const w = auto()
+    await w.run('decide')
+    w.agents.answerNext(fault)
+    await w.run('check_decision', second)
+    expect(await w.run('check_decision', second)).toMatchObject({ is: 'done', agent: 'claude' })
+    expect(used(w)).toEqual(['claude', 'codex', 'claude'])
+  })
+  test('goes back to the other one if the author failed at it too', async () => {
+    const w = auto()
+    await w.run('decide')
+    w.agents.answerNext(failedWith('crash'), failedWith('crash'))
+    for (let n = 0; n < 3; n += 1) await w.run('check_decision', second)
+    expect(used(w)).toEqual(['claude', 'codex', 'claude', 'codex'])
+  })
+  test('is still asked for another problem, so one failure does not end its second opinions', async () => {
+    const w = auto()
+    await w.run('decide')
+    w.agents.answerNext(failedWith('crash'))
+    await w.run('check_decision', second)
+    await w.run('decide', about('b'))
+    await w.run('check_decision', { request: aRequest('check_decision', { vendor: 'other', problem: 'b' }) })
+    expect(used(w)).toEqual(['claude', 'codex', 'claude', 'codex'])
+  })
+})
 describe('the word of the owner', () => {
   test('codex off: it is never asked, however claude is', async () => {
     const w = auto('[[agent]]\nname = "codex"\nuse = "off"\n')

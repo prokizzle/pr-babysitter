@@ -79,11 +79,13 @@ const createWaits = (journal: Journal, clock: Clock) => {
   }
 }
 
-// The author of the work comes last, and before it those that failed at just this job. The owner's order is not changed.
+// The author of the work comes after the others. An automatic one that failed at just this job comes after each one that
+// did not, also after the author: its fresh run is better than none, and after a second failure the PR is blocked. One that
+// only failed at other jobs still gives the second opinion, because it can fail here once and no more.
 const orderFor = (allowed: readonly AgentTarget[], failed: readonly string[], author: string | null): readonly AgentTarget[] => {
   const hasFailed = (a: AgentTarget) => a.use === 'auto' && failed.includes(a.name)
-  const others = allowed.filter((a) => a.name !== author)
-  return [...others.filter((a) => !hasFailed(a)), ...others.filter(hasFailed), ...allowed.filter((a) => a.name === author)]
+  const authorLast = [...allowed.filter((a) => a.name !== author), ...allowed.filter((a) => a.name === author)]
+  return [...authorLast.filter((a) => !hasFailed(a)), ...authorLast.filter(hasFailed)]
 }
 
 // Those that refused a job not long ago.

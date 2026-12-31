@@ -1,12 +1,12 @@
 // Which agent works on a PR when the owner chose none. The program finds out who can be used, and who does well.
-import { expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import { startSummaries } from '../../src/daemon/daily-summary.js'
-import { failedWith, LOGGED_OUT, type Answer } from '../fakes/agent.js'
+import { failedWith, kindOf, LOGGED_OUT, type Answer } from '../fakes/agent.js'
 import { afterwards } from '../fakes/babysit.js'
 import { APP } from '../fakes/engine.js'
 import { MINUTE, writer } from '../fakes/facts.js'
 import { mustHave } from '../fakes/must-have.js'
-import { aStory, changing, type Story } from '../fakes/story.js'
+import { aStory, changing, deciding, type Story } from '../fakes/story.js'
 
 const DAY = 24 * 60 * MINUTE
 const WELL = { ok: true, problems: [] } as const
@@ -20,6 +20,7 @@ const aChange = async (s: Story, n: number, minutes = 3) => {
 }
 const used = (s: Story) => s.agents.asked().map((a) => a.agent)
 const by = (s: Story, from = 0) => [...new Set(used(s).slice(from))]
+const jobsOf = (s: Story, kind: string) => s.agents.asked().filter((a) => kindOf(a.run.schema) === kind).map((a) => a.agent)
 const told = (s: Story) => s.journal.since(0, ['program.problem']).map((e) => e.reason)
 // It waits for a review, so that it is still open when something is asked for.
 const HELD = { reviewDecision: 'required' } as const
@@ -78,6 +79,35 @@ test('claude that fails often loses its place to codex, also over a restart, and
   expect(by(s, later)).toEqual(['claude'])
   expect(pushes(s)).toBe(3)
   expect(told(s)).toEqual([])
+})
+describe('a second opinion whose agent fails each time comes from the one that did the work', () => {
+  const OPEN = { hardCall: { situation: 'product_decision', question: 'Is 2 for all users?' } }
+  const FIXED = { items: { 'issue-1': ['fixed', 'Done.'] } } as const
+  test('codex works and claude crashes: on a decision', async () => {
+    const s = await aStory({ pr: HELD })
+    s.agents.breaks('claude', crash)
+    s.says(writer('rita'), 'Please use 2.', { id: 'issue-1', means: 'change' })
+    s.agents.willDo('change', changing({ over: OPEN }), changing({ files: { 'src/a.ts': 'export const a = 2\n' }, ...FIXED }))
+    s.agents.willDo('decide', deciding('for all users'))
+    await s.start()
+    await s.passes(20)
+    expect(jobsOf(s, 'check_decision')).toEqual(['claude', 'codex'])
+    expect(pushes(s)).toBe(1)
+    expect(s.events('pr.blocked')).toEqual([])
+    expect(now(s)).toMatchObject({ work: 'codex', secondOpinions: 'claude' })
+  })
+  test.each([['crashes', crash], ['gives no usable answer', failedWith('bad_output', 5)], ['takes too long', failedWith('time', 5)]])(
+    'claude works and codex %s: on a change to a test', async (_, fault) => {
+      const s = await aStory({ pr: HELD })
+      s.agents.breaks('codex', fault)
+      s.says(writer('rita'), 'Please use 2.', { id: 'issue-1', means: 'change' })
+      s.agents.willDo('change', changing({ files: { 'src/a.test.ts': "test('a', () => expect(a).toBe(2))\n" }, ...FIXED }))
+      await s.start()
+      await s.passes(20)
+      expect(jobsOf(s, 'review_change')).toEqual(['codex', 'claude'])
+      expect(pushes(s)).toBe(1)
+      expect(s.events('pr.blocked')).toEqual([])
+    })
 })
 test('a login that ends in the middle: the other one goes on, and nobody is told', async () => {
   const s = await aStory({ pr: HELD })

@@ -41,6 +41,7 @@ export const fakeAgents = () => {
   let asked: readonly Asked[] = []
   let events: readonly string[] = []
   let reports: ReadonlyMap<string, Report> = new Map()
+  let broken: ReadonlyMap<string, Answer> = new Map()
   const note = (event: string) => { events = [...events, event] }
 
   // Those for the kind come first. After them, one good output for the kind.
@@ -68,7 +69,7 @@ export const fakeAgents = () => {
       asked = [...asked, { agent: name, run: params }]
       note(`run ${name}`)
       const kind = kindOf(params.schema)
-      const answer = nextFor(kind) ?? (kind === undefined ? undefined : usual.get(kind)) ?? answered(kind === undefined ? null : ANSWERS[kind])
+      const answer = broken.get(name) ?? nextFor(kind) ?? (kind === undefined ? undefined : usual.get(kind)) ?? answered(kind === undefined ? null : ANSWERS[kind])
       if (answer instanceof Error) throw answer
       return typeof answer === 'function' ? await answer(params, signal) : answer
     }
@@ -89,6 +90,8 @@ export const fakeAgents = () => {
     willDo: (kind: JobKind, ...answers: readonly Answer[]) => { byKind = new Map([...byKind, [kind, [...(byKind.get(kind) ?? []), ...answers]]]) },
     // What such a job gives when nothing else was said.
     usually: (kind: JobKind, answer: Answer) => { usual = new Map([...usual, [kind, answer]]) },
+    // How each run of this agent ends from now on. Its check sees nothing of it, and it takes no answer from the others.
+    breaks: (name: string, answer: Answer) => { broken = new Map([...broken, [name, answer]]) },
     says: (name: string, report: Report) => { reports = new Map([...reports, [name, report]]) },
     note,
     asked: () => asked,
