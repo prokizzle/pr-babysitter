@@ -3,8 +3,9 @@
 babysit is a background program for macOS that keeps the open pull requests of your GitHub repos moving until they can
 merge. It looks at them again and again, does what is routine by itself, and asks you only when a decision is yours.
 
-**State of this release:** it is tested against stand-ins for GitHub and for the agents. It has not yet run against real
-GitHub, and not in a trial on real repos. Start with [watch-only](#try-it-first-without-letting-it-act).
+**State of this release:** it is tested against stand-ins for GitHub and for the agents. On real GitHub it has
+merged one small PR, and held another one because a comment asked it to wait. It has not yet pushed a change of an agent
+there, and there was no trial on real repos. Start with [watch-only](#try-it-first-without-letting-it-act).
 
 ## What it does
 

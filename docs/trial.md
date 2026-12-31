@@ -1,7 +1,7 @@
 # The trial
 
-**The trial has not started. The tables below are empty on purpose.** Until now, babysit has run only against stand-ins for
-GitHub and the agents.
+**The trial has not started. The tables below are empty on purpose.** Until now, babysit has run against stand-ins for
+GitHub and the agents, and once on a throwaway repo on GitHub with two small PRs.
 
 The trial answers one question: can babysit look after your PRs without doing something that you would have stopped?
 
