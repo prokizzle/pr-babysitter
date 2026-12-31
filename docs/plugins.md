@@ -27,7 +27,8 @@ plugin = "chat"
 events = ["question.asked", "pr.merged"]
 ```
 
-An agent also needs an entry that says what it may do. Without `use`, the config is refused.
+An agent also needs an entry that says what it may do. Without `use`, the config is refused. With `use = "auto"`,
+babysit chooses between it, Claude and Codex, as it is [described for them](settings.md#agents).
 
 ```toml
 # ~/.config/babysit/config.toml
@@ -120,7 +121,8 @@ The answer has the output, and what it cost. `usd` and `tokens` can be `null` if
 ```
 
 `why` is `budget`, `time`, `login`, `unavailable`, `crash` or `bad_output`. Use `unavailable` if the service of the agent takes no work now,
-such as at a usage limit or when it is overloaded: then another agent gets the job, or the job waits, and no attempt is used up. Give
+such as at a usage limit or when it is overloaded: then another agent gets the job, or the job waits, and no attempt is used up. Every one of these but `budget` counts against an
+agent with `use = "auto"`: if it fails clearly more often than another one, the other one comes first. Give
 `usd` as 0 only if you know that no model answered. A run whose cost nobody knows counts with the full limit of the job.
 
 It is the plugin that has to keep to `writable`, `sandbox`, `denyRead`, `denyWrite` and the limits. babysit cannot see whether it does. Nobody

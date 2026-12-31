@@ -183,6 +183,7 @@ Rules:
 
 [Call] The second opinion comes from a different vendor when both Claude and Codex are installed,
 because two runs of one model tend to share mistakes. Otherwise it is a fresh run of the same agent.
+[Owner, 2026-12-31] The program finds out which of Claude and Codex has a login, and prefers the one that works better. Codex is no longer off by default.
 
 [Shown] The mode can be set per repo and per situation. The situations [Call]:
 

@@ -10,6 +10,8 @@ The trial answers one question: can babysit look after your PRs without doing so
 1. Choose two repos in which PRs come and go every week.
 2. **Stop every other babysitting loop there.** Two of them would work against each other, and babysit cannot detect that reliably.
 3. Build and install babysit as in the [README](../README.md#install). `babysit doctor` has to end without a line that begins with `FAIL`.
+   It also says which agent does the work, and why. If that is Codex, or if Codex gives the second opinions, read what it [can
+   read on your Mac](settings.md#agents) before you go on.
 4. Read [what you should know about safety](../README.md#what-you-should-know-about-safety), and the
    [limits](../README.md#limits-of-this-release). A repo that uses git-lfs is no candidate.
 5. Set a daily limit that you would not miss. Watch-only costs money too, because the agents work.

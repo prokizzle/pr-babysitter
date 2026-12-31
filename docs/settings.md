@@ -210,7 +210,21 @@ them. Close them here if yours do. A tool then cannot read them either.
 
 ## Agents
 
-Claude does all jobs by default. Codex is off. An agent with an entry of its own takes the defaults for what the entry does not say.
+You need no entry here. babysit finds out by itself which of Claude and Codex is installed and logged in:
+
+- **One can be used:** it does all jobs, and gives the second opinions too. You hear nothing of the other one. Only a
+  refusal of its service during a job, such as a usage limit, is told.
+- **Both can be used:** one does the work, and the other one gives the second opinions. The other one also takes over a job for which the
+  first one has no login or no service, and one at which the first one failed.
+- **None can be used:** the PRs that need an agent wait. You are told once, with the command for each login.
+
+**Which one does the work:** Claude, unless it fails clearly more often than Codex. babysit looks at the last 6 runs of each agent in the last 24
+hours. A run counts as failed if the login or the service refused it, if the agent crashed, gave no usable answer or took too long. An
+agent with at least 2 failed runs more than the best one comes after it. It gets its place back when its failed runs are
+older than a day, or when newer ones went well. `babysit doctor` and `babysit status --json` say who does the work, and why. `babysit status` says it
+only if it is not the usual one.
+
+To choose yourself, add an entry. An agent with an entry takes the defaults for what the entry does not say.
 
 ```toml
 # ~/.config/babysit/config.toml
@@ -220,28 +234,37 @@ models = { cheap = "haiku", mid = "sonnet", strong = "opus" }
 
 [[agent]]
 name = "codex"
-use = "second-opinion"
-prices = { mid = { in = 1.5, out = 6 }, strong = { in = 3, out = 12 } }
+models = { cheap = "gpt-6-luna", mid = "gpt-6.2-sol", strong = "gpt-6.3-astra" }
+prices = { cheap = { in = 0.10, out = 0.50 }, mid = { in = 2, out = 10 }, strong = { in = 8, out = 40 } }
 ```
 
 What `use` means:
 
+- `"auto"`: babysit chooses, as above.
 - `"off"`: the agent never runs.
 - `"second-opinion"`: it only looks at the work of another agent. It says whether it agrees with a decision, and whether a change makes a
   check easier to pass. It never changes files.
-- `"everything"`: it does all jobs.
+- `"everything"`: it may do all jobs. It comes before each agent with `"auto"`, however its runs end, and you are told when it cannot
+  be used. If two agents have it, the first one in the file does the work.
 
-**Why Codex is off:** when it was tested, nothing in its settings stopped it from reading the environment of your other running
+**What Codex can read:** when it was tested, nothing in its settings stopped it from reading the environment of your other running
 programs. Tokens are often there. Codex has a shell in every job, so that is also true for jobs that only read, and so for
-`"second-opinion"` too. The code or the text of a PR could make it do that, and send the tokens away. Turn it on only if you accept this.
-With Claude, this was closed in the same test.
+`"second-opinion"` too. The code or the text of a PR could make it do that, and send the tokens away. With Claude, this was closed in the
+same test. If you do not accept this, turn Codex off, also if Claude is the one that works:
+
+```toml
+# ~/.config/babysit/config.toml
+[[agent]]
+name = "codex"
+use = "off"
+```
 
 ### `[[agent]]`
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `name` | `"claude"`, `"codex"`, or the name of a `[[plugin]]` | must be set | Which agent this is about |
-| `use` | `"off"`, `"second-opinion"` or `"everything"` | `"everything"` for claude, `"off"` for codex, must be set for a plugin | What it may do |
+| `use` | `"auto"`, `"off"`, `"second-opinion"` or `"everything"` | `"auto"` for claude, `"auto"` for codex, must be set for a plugin | What it may do |
 | `models.cheap` | the name of a model | `"haiku"` for claude, none for others | For reading comments, and for the first look at a log |
 | `models.mid` | the name of a model | `"sonnet"` for claude, none for others | For most changes, for the second look at a log, and for the review of a change to a test or CI file |
 | `models.strong` | the name of a model | `"opus"` for claude, none for others | For refactors, hard calls, and the second opinion on a hard call |
@@ -252,10 +275,14 @@ With Claude, this was closed in the same test.
 Without a model, the agent takes its own default.
 
 Prices are for an agent that reports tokens and no dollars, such as Codex. Without a price, each of its runs counts with the full
-limit of the job. babysit then calls the sum an estimate. Codex has no limit in dollars of its own, so only the time limit
+limit of the job. babysit then calls the sum an estimate. **So if Codex does the work, set its models and prices**, as in the example.
+Without them, about 5 runs use up the default limit of a repo and day. babysit cannot know the price by itself, because Codex
+chooses its default model by your plan and does not say which one it is. The prices in the example are those of the [price page of
+OpenAI](https://developers.openai.com/api/docs/pricing) on 2026-12-31, for requests of up to 272,000 tokens. Longer ones cost more. Codex has no limit in dollars of its own, so only the time limit
 stops a run: 15 minutes for a job that reads, and 60 for one that changes code.
 
-Claude needs its login: `claude auth login`. An API key in the environment is not passed on.
+Claude needs its login: `claude auth login`. Codex needs its own: `codex login`, which can also store an API key. A key in the environment
+is not passed on.
 
 ## Notifications
 

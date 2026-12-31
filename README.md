@@ -18,7 +18,7 @@ It looks at **every open PR** of a repo that you add, not only at yours. For eac
 
 It writes on GitHub with your login, so its comments, pushes and merges carry your name.
 
-Looking costs no money: that part is ordinary code. Agents (Claude Code, and Codex if you turn it on) work only when a
+Looking costs no money: that part is ordinary code. Agents (Claude Code and Codex, whichever has a login) work only when a
 PR needs reading, thinking or a change. By default they may cost 25 US dollars per repo and day.
 
 While something moves, it looks at a repo every minute. When a repo is quiet, the gaps grow to at most 15 minutes. While
@@ -32,8 +32,9 @@ which takes at most an hour. `babysit status` shows it. You get no notification,
 
 - macOS, and Node 24
 - `git`, `jq`, and `gh` with a login (`gh auth login`) that has write access to your repos
-- Claude Code with a login (`claude auth login`). An API key in the environment does not work, because babysit gives
-  agents almost nothing of the environment.
+- Claude Code with a login (`claude auth login`), or Codex with a login (`codex login`), or both. babysit finds out by itself
+  which one it can use, and [which one works better](docs/settings.md#agents). An API key in the environment does not work,
+  because babysit gives agents almost nothing of the environment. A key that `codex login` has stored does work.
 - a local clone of each repo
 - pnpm 12, to build it: `npm install -g pnpm@12.31.0`
 
@@ -176,9 +177,9 @@ Agents and your check command run code from PRs on your Mac. A sandbox limits th
 - They can use the network, reach services on your Mac such as a local database, and read files that are not known as
   logins. The known ones are closed: SSH keys, the keychain, the files of `gh`, npm, Docker, Kubernetes and the large clouds, the
   startup files of your shell, and [more](docs/settings.md#sandbox). Close other files with logins there too.
-- **Codex is off by default.** Its sandbox does not stop it from reading the environment of your other running programs, and
-  so the tokens in it. That is also true for jobs in which Codex only reads. [What the values of `use`
-  mean](docs/settings.md#agents).
+- **Codex is used if it has a login, and it can read more than Claude.** Its sandbox does not stop it from reading the
+  environment of your other running programs, and so the tokens in it. That is also true for jobs in which Codex only reads.
+  If you do not accept that, [turn it off](docs/settings.md#agents).
 - **With `sandbox = false`** the code of a PR runs with all your rights. There is then also no protection from
   processes that a job leaves behind: only those in its own process group are ended, and none after a crash of babysit.
 - **Your git hooks do not run** on its commits and pushes, because a hook can be code from the PR. What a hook checks
@@ -202,7 +203,7 @@ Agents and your check command run code from PRs on your Mac. A sandbox limits th
   merges by itself. Remove the request, or merge it yourself.
 - **The time zone** is read when babysit starts. After a trip, run `babysit install` to restart it. Until then the summary and
   the daily limit follow the old zone.
-- **No API key for Claude.** It needs the login of Claude Code.
+- **No API key in the environment.** Claude and Codex need their own logins.
 - Only macOS, and only GitHub.
 
 ## How to stop it
