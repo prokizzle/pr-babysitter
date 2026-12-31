@@ -111,8 +111,9 @@ class RunningEngine implements Engine {
       return found === undefined ? [] : [found.watch.status()]
     })
     const { journal, config, clock } = this.#deps
-    const isWaiting = [...this.#watching.values()].some(({ watch }) => watch.waitingForAgent().length > 0)
-    return { repos, problems: problemsNow(journal, config, { at: clock.now(), isWaiting }), today: todayOf(this.#deps) }
+    const watches = [...this.#watching.values()].map(({ watch }) => watch)
+    const needs = { isWaiting: watches.some((w) => w.waitingForAgent().length > 0), isWanted: watches.some((w) => w.wantsAgent()) }
+    return { repos, problems: problemsNow(journal, config, { at: clock.now(), ...needs }), today: todayOf(this.#deps) }
   }
 
   wake(repo: string, prs: readonly number[] | 'all'): void {

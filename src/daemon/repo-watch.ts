@@ -24,7 +24,7 @@ const MINUTE = 60_000
 const SHORTEST_WAIT = 1000
 const PROFILE_LASTS = 60 * MINUTE
 
-type View = Pick<Ended, 'line' | 'retryAt' | 'needsOwner' | 'stuck' | 'waitsForAgent'>
+type View = Pick<Ended, 'line' | 'retryAt' | 'needsOwner' | 'stuck' | 'waitsForAgent' | 'wantsAgent'>
 
 const lineOnly = (line: string, stuck: View['stuck'] = null): View => ({ line, retryAt: null, needsOwner: false, stuck })
 const DRAFT = lineOnly('waits for the author, because the PR is a draft')
@@ -114,6 +114,10 @@ export class RepoWatch {
   // There may be a place for another agent.
   waitingForAgent(): readonly number[] {
     return [...this.#views].filter(([, v]) => v.waitsForAgent === true).map(([pr]) => pr)
+  }
+
+  wantsAgent(): boolean {
+    return [...this.#views.values()].some((v) => v.wantsAgent === true)
   }
 
   // Gives the milliseconds until the next check.
@@ -322,7 +326,11 @@ export class RepoWatch {
     } catch (error) {
       const reason = reasonOf(error)
       this.forget([pr])
-      if (error instanceof ForgeError) return this.#show(pr, lineOnly(`could not be read, and is tried again: ${reason}`))
+      if (error instanceof ForgeError) {
+        const { waitsForAgent = false, wantsAgent = false } = this.#views.get(pr) ?? NOT_YET
+        const line = lineOnly(`could not be read, and is tried again: ${reason}`)
+        return this.#show(pr, { ...line, wantsAgent: waitsForAgent || wantsAgent })
+      }
       // The summary has it as blocked.
       this.#read = new Set([...this.#read, pr])
       this.#problems.report(`pr ${pr}`, pr, reason)

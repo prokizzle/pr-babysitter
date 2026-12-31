@@ -83,6 +83,19 @@ const hasLeftovers = ({ journal, clone: { repo } }: RepoContext, { facts, histor
 const mustLookAgain = (ctx: RepoContext, { decision: { row }, facts }: Look): boolean =>
   row === JOB_ROW && ctx.crew?.taskOn(ctx.clone.repo, facts.number) == null
 
+// A try that runs has no result yet, so it does not show that an agent can be used. A check command is no agent.
+const isOnAgent = (ctx: RepoContext, { decision: { row }, facts }: Look): boolean =>
+  row === JOB_ROW && ctx.crew?.taskOn(ctx.clone.repo, facts.number)?.isAgent !== false
+
+const isForAgent = ({ decision: { action } }: Look): boolean =>
+  action.type === 'job' || (action.type === 'work' && action.step === 'review')
+
+// Work that was given up needs the owner first.
+const carryOut = async (ctx: RepoContext, look: Look, path: 'fast' | 'full'): Promise<Next> => {
+  const next = await execute(ctx, look, path)
+  return next === 'again' ? next : { ...next, wantsAgent: isForAgent(look) && !next.needsOwner }
+}
+
 const endOf = (ctx: RepoContext, look: Look): Ended | null => {
   const { decision, facts, history } = look
   const { action, by } = decision
@@ -94,6 +107,7 @@ const endOf = (ctx: RepoContext, look: Look): Ended | null => {
     needsOwner: action.type === 'block' || by === 'owner',
     stuck: action.type === 'block' ? 'blocked' : by === 'person' || by === 'owner' ? 'person' : null,
     waitsForAgent: by === 'agent',
+    wantsAgent: isOnAgent(ctx, look),
   }
 }
 
@@ -107,7 +121,7 @@ const step = async (ctx: RepoContext, look: Look, path: 'fast' | 'full'): Promis
     return isLeft ? execute(ctx, look, path) : closed(look)
   }
   noteDecision(ctx, look)
-  return endOf(ctx, look) ?? execute(ctx, look, path)
+  return endOf(ctx, look) ?? carryOut(ctx, look, path)
 }
 
 const record = (ctx: RepoContext, { facts }: Look, { outcome, retryAt }: Ended): void => {

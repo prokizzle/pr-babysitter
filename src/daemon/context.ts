@@ -55,6 +55,8 @@ export interface Ended {
   readonly stuck: PrLine['stuck']
   // It can go on when an agent has time.
   readonly waitsForAgent?: boolean
+  // Only an agent can bring it on: one runs for it, or its last try failed.
+  readonly wantsAgent?: boolean
 }
 
 // The forge did not answer, or not in a way that can be used. It says nothing about the PR.
