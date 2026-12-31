@@ -9,7 +9,7 @@ import { pathsFor } from '../../shared/paths.js'
 import { createCatalog } from './catalog.js'
 import { buildCodexArgs } from './command-line.js'
 import { markOf, problem, readLogin } from './login.js'
-import { chooseModels, modelFor, priceOf, PRICES } from './models.js'
+import { chooseModels, modelsFor, priceOf, PRICES } from './models.js'
 import { readResult, saysNoModel } from './result.js'
 
 const VERSION = '0.1.0'
@@ -63,14 +63,16 @@ const runWith = async (run: AgentRun, signal: AbortSignal): Promise<AgentResult>
 
 const run = async (asked: AgentRun, signal: AbortSignal): Promise<AgentResult> => {
   if (asked.model !== null) return runWith(asked, signal)
-  const model = modelFor(asked.tier, await catalog.offered(signal))
-  if (model === null) return runWith(asked, signal)
+  const models = modelsFor(asked.tier, await catalog.offered(signal))
   const began = Date.now()
-  const ended = await start({ ...asked, model }, signal)
-  if (!saysNoModel(ended)) return { ...readResult(ended), price: priceOf(model) }
-  // The catalog was wrong, and that is no fault of the job. Nothing has run yet.
-  catalog.forget()
-  return runWith({ ...asked, limitMs: Math.max(1, asked.limitMs - (Date.now() - began)) }, signal)
+  const inTimeLeft = (model: string | null): AgentRun => ({ ...asked, model, limitMs: Math.max(1, asked.limitMs - (Date.now() - began)) })
+  for (const model of models) {
+    const ended = await start(inTimeLeft(model), signal)
+    if (!saysNoModel(ended)) return { ...readResult(ended), price: priceOf(model) }
+    // The catalog was wrong, and that is no fault of the job. Nothing has run yet.
+    catalog.refuse(model)
+  }
+  return runWith(inTimeLeft(null), signal)
 }
 
 endProgramsWithPlugin()

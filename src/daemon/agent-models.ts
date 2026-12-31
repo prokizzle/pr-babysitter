@@ -17,7 +17,7 @@ const modelLine = (tiers: readonly Tier[], own: Target['models'], { defaults }: 
 const smallLine = (tiers: readonly Tier[], own: Target['models'], { defaults }: AgentModels): readonly string[] => {
   const { strong } = defaults
   if (!tiers.includes('strong') || own.strong !== undefined || strong?.isSmall !== true) return []
-  return [`For hard work (the tier strong), the login of Codex offers only the small model ${strong.model}. So its hard decisions and its second opinions can be weaker`]
+  return [`For hard work (the tier strong), babysit knows only the small model ${strong.model} among those that the login of Codex offers. So its hard decisions and its second opinions can be weaker. If the login has a larger one that babysit does not know, you can name it in \`models\`, with its price in \`prices\``]
 }
 
 // What `costOf` books for a run without a price is the reason.

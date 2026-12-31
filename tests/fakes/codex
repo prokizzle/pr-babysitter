@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Stands in for `codex`. What it does is the word in $HOME/does; its environment has no room for more. What it was
 // given goes to $HOME/given.json. `debug models` prints $HOME/catalog, and fails without that file, as an older version
-// does. Each call of it is a line in $HOME/asked. It refuses the model that is named in $HOME/refused. The outputs are those of version 0.166.0, without the fields that nobody reads.
+// does. Each call of it is a line in $HOME/asked. It refuses each model that has
+// a line in $HOME/refused. Each run adds its model to $HOME/tried. The outputs are those of version 0.166.0, without the fields that nobody reads.
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -76,8 +77,11 @@ if (args[0] === 'login') {
   process.stderr.write('Reading prompt from stdin...\n')
   print({ type: 'thread.started', thread_id: 'fake' })
   print({ type: 'turn.started' })
-  writeGiven([process.pid, ...(does === 'hang' ? [await stubbornChild()] : [])])
-  const refused = existsSync(join(HOME, 'refused')) ? readFileSync(join(HOME, 'refused'), 'utf8') : null
-  if (refused !== null && args.includes('-m') && valueOf('-m') === refused) refuse(refused)
+  const model = args.includes('-m') ? valueOf('-m') : null
+  appendFileSync(join(HOME, 'tried'), `${model ?? 'none'}\n`)
+  const refused = existsSync(join(HOME, 'refused')) ? readFileSync(join(HOME, 'refused'), 'utf8').split('\n') : []
+  const isRefused = refused.includes(model)
+  writeGiven([process.pid, ...(does === 'hang' && !isRefused ? [await stubbornChild()] : [])])
+  if (isRefused) refuse(model)
   else ways[does]()
 }

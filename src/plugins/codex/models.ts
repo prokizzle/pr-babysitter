@@ -15,6 +15,7 @@ const KNOWN: readonly (Price & { readonly model: string; readonly kind: Kind })[
   { model: 'gpt-6.2-sol', kind: 'sol', in: 2, out: 10 },
   { model: 'gpt-6.1-sol', kind: 'sol', in: 2, out: 10 },
   { model: 'gpt-6-sol', kind: 'sol', in: 2, out: 10 },
+  { model: 'gpt-5.6-sol', kind: 'sol', in: 5, out: 30 },
   { model: 'gpt-6-luna', kind: 'luna', in: 0.1, out: 0.5 },
   { model: 'gpt-5.6-luna', kind: 'luna', in: 0.2, out: 1.2 },
 ]
@@ -29,14 +30,14 @@ export const PRICES: AgentModels['prices'] = Object.fromEntries(KNOWN.map(({ mod
 export const priceOf = (model: string | null): Price | null =>
   model !== null && Object.hasOwn(PRICES, model) ? (PRICES[model] ?? null) : null
 
-const bestFor = (tier: Tier, offered: readonly string[]) =>
-  PREFERRED[tier].flatMap((kind) => KNOWN.filter((k) => k.kind === kind && offered.includes(k.model)))[0]
+const knownFor = (tier: Tier, offered: readonly string[]) =>
+  PREFERRED[tier].flatMap((kind) => KNOWN.filter((k) => k.kind === kind && offered.includes(k.model)))
 
-/** null: the login offers none that is known, so Codex has to choose. */
-export const modelFor = (tier: Tier, offered: readonly string[]): string | null => bestFor(tier, offered)?.model ?? null
+/** The best one first. Empty: the login offers none that is known, so Codex has to choose. */
+export const modelsFor = (tier: Tier, offered: readonly string[]): readonly string[] => knownFor(tier, offered).map(({ model }) => model)
 
 export const chooseModels = (offered: readonly string[]): AgentModels['defaults'] =>
   Object.fromEntries((['cheap', 'mid', 'strong'] as const).flatMap((tier) => {
-    const best = bestFor(tier, offered)
+    const [best] = knownFor(tier, offered)
     return best === undefined ? [] : [[tier, { model: best.model, isSmall: best.kind === SMALL }]]
   }))

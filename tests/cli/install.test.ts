@@ -86,7 +86,7 @@ describe('install says which agent does the work', () => {
     w.agents.says('codex', { ok: true, problems: [], models: { defaults: { cheap: small, mid: small, strong: small }, prices: { tiny: { in: 1, out: 2 } } } })
     const lines = await linesOf(w)
     expect(lines.filter((l) => l.startsWith('Codex uses'))).toEqual(['Codex uses these models: tiny for cheap, tiny for mid, tiny for strong'])
-    expect(lines.filter((l) => l.includes('offers only the small model tiny'))).toHaveLength(1)
+    expect(lines.filter((l) => l.includes('knows only the small model tiny'))).toHaveLength(1)
     expect(lines.join()).not.toContain('Codex reports no dollars')
   })
   test('without any, it says how to repair each, and installs all the same', async () => {

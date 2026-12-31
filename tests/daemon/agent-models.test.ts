@@ -32,7 +32,7 @@ describe('the model of each tier', () => {
 })
 describe('a small model for hard work', () => {
   const small: AgentModels = { defaults: { strong: SMALL, mid: SMALL, cheap: SMALL }, prices: PRICES }
-  const IS_SMALL = expect.stringContaining('the login of Codex offers only the small model small')
+  const IS_SMALL = expect.stringContaining('babysit knows only the small model small among those that the login of Codex offers')
   test('is told, also for second opinions', () => {
     expect(news({}, small)).toEqual([expect.any(String), IS_SMALL])
     expect(news({ use: 'second-opinion' }, small)).toContainEqual(IS_SMALL)

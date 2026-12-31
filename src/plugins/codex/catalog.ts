@@ -10,8 +10,11 @@ const LONGEST_CATALOG = 8 * 1024 * 1024
 const OWNER_ONLY = 0o600
 
 const catalogShape = z.object({ models: z.array(z.object({ slug: z.string(), visibility: z.string() })) })
-const keptShape = z.object({ at: z.number(), login: z.string(), offered: z.array(z.string()) })
+// `at` is when the first answer came: all of it is forgotten together. `offered` null: a refusal showed that it was wrong.
+const keptShape = z.object({ at: z.number(), login: z.string(), offered: z.array(z.string()).nullable(), refused: z.array(z.string()) })
 type Kept = z.output<typeof keptShape>
+// Of one process.
+type Known = Pick<Kept, 'at' | 'refused'> & { readonly offered: readonly string[] }
 
 /** null: it is no catalog. */
 export const readCatalog = ({ isLate, code, stdout }: Ended): readonly string[] | null => {
@@ -33,8 +36,10 @@ export interface CatalogDeps {
 export interface Catalog {
   // What tells one login from another. null: nobody knows, and then the file is not used.
   loginIs(login: string | null): void
-  // Empty: nobody knows. Rejects only after a cancel.
+  // Without the refused ones. Empty: nobody knows. Rejects only after a cancel.
   offered(signal: AbortSignal): Promise<readonly string[]>
+  // A run said that the login does not have this model. The next process asks for the catalog again.
+  refuse(model: string): void
   forget(): void
 }
 
@@ -72,24 +77,28 @@ const createFile = (file: string) => {
 export const createCatalog = ({ ask, file, now }: CatalogDeps): Catalog => {
   const stored = createFile(file)
   let login: string | null = null
-  // Of this process. It also keeps that there was no answer, so that a run does not wait again for what its check waited for.
-  let known: Omit<Kept, 'login'> | null = null
+  // It also keeps that there was no answer, so that a run does not wait again for what its check waited for.
+  let known: Known | null = null
 
   const isFresh = ({ at }: Pick<Kept, 'at'>): boolean => at <= now() && now() - at < KEPT_FOR_MS
   const fromFile = (): Kept | null => {
     const kept = login === null ? null : stored.read()
     return kept !== null && kept.login === login && isFresh(kept) ? kept : null
   }
-  const askAnew = async (signal: AbortSignal): Promise<Omit<Kept, 'login'>> => {
+  const askAnew = async (signal: AbortSignal, before: Kept | null): Promise<Known> => {
     let found: readonly string[] | null = null
     try {
       found = readCatalog(await ask(signal))
     } catch (error) {
       if (signal.aborted) throw error
     }
-    const answer = { at: now(), offered: [...(found ?? [])] }
+    const answer = { at: before?.at ?? now(), offered: [...(found ?? [])], refused: before?.refused ?? [] }
     if (found !== null && login !== null) stored.write({ ...answer, login })
     return answer
+  }
+  const find = async (signal: AbortSignal): Promise<Known> => {
+    const kept = fromFile()
+    return kept !== null && kept.offered !== null ? { ...kept, offered: kept.offered } : askAnew(signal, kept)
   }
   return {
     loginIs: (next) => {
@@ -97,8 +106,16 @@ export const createCatalog = ({ ask, file, now }: CatalogDeps): Catalog => {
       login = next
     },
     offered: async (signal) => {
-      if (known === null || !isFresh(known)) known = fromFile() ?? (await askAnew(signal))
-      return known.offered
+      if (known === null || !isFresh(known)) known = await find(signal)
+      const { offered, refused } = known
+      return offered.filter((model) => !refused.includes(model))
+    },
+    refuse: (model) => {
+      const { at, offered, refused } = known ?? { at: now(), offered: [], refused: [] }
+      // Another process can have been refused another one since.
+      const all = [...new Set([...(fromFile()?.refused ?? []), ...refused, model])]
+      known = { at, offered, refused: all }
+      if (login !== null) stored.write({ at, login, offered: null, refused: all })
     },
     forget: () => {
       known = null

@@ -299,6 +299,7 @@ Of each of these kinds it takes the first one of this table. The prices are US d
 | `gpt-6.2-sol` | 2 | 10 |
 | `gpt-6.1-sol` | 2 | 10 |
 | `gpt-6-sol` | 2 | 10 |
+| `gpt-5.6-sol` | 5 | 30 |
 | `gpt-6-luna` | 0.1 | 0.5 |
 | `gpt-5.6-luna` | 0.2 | 1.2 |
 
@@ -306,16 +307,18 @@ They are those of the [price page of OpenAI](https://developers.openai.com/api/d
 272,000 tokens. Longer ones cost more, and tokens from the cache cost less. babysit looks at neither, so its sum can be too low or too
 high. With a plan of ChatGPT you do not pay these prices, but the sum still counts for the daily limit.
 
-`babysit doctor` and `babysit install` name the model of each tier. They also say if your login has only a luna model for `strong`:
-then the hard decisions and the second opinions of Codex can be weaker.
+`babysit doctor` and `babysit install` name the model of each tier. They also say if babysit knows only a luna model for
+`strong` among those of your login: then the hard decisions and the second opinions of Codex can be weaker. Your login can still have
+larger ones, because babysit leaves out some, such as the terra models.
 
 Your own `models` and `prices` win. If you name a model of the table, you need no price. **If you name another model, set its price too.**
 If babysit cannot read the list, or knows no model on it, Codex takes its own default and does not say which one that is. Without a price
 of yours, each of its runs then counts with the full limit of the job. About 5 runs use up the default limit of a repo and day, and then
 all PRs of the repo that need an agent wait until the next day. `babysit doctor` and `babysit install` name the tiers without a price.
 
-babysit keeps the list for up to 6 hours in `~/.local/state/babysit`. It asks again after another login, and when Codex refuses a model
-that babysit chose. That job then runs once more with the default of Codex.
+babysit keeps the list for up to 6 hours in `~/.local/state/babysit`. It asks again after another login, and after Codex
+refused a model that babysit chose. That job then goes on with the next model for its tier, and with the default of Codex only if none
+is left. babysit does not choose a refused model again for up to 6 hours, or until the login changes.
 
 Claude needs its login: `claude auth login`. Codex needs its own: `codex login`, which can also store an API key. A key in the environment
 is not passed on.

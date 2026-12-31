@@ -116,6 +116,9 @@ describe('the model', () => {
   const LUNA = { in: 0.1, out: 0.5 }
   const offers = (...slugs: readonly string[]) => writeFileSync(at('home/catalog'), JSON.stringify({ models: slugs.map((slug) => ({ slug, visibility: 'list' })) }))
   const asked = () => (existsSync(at('home/asked')) ? readFileSync(at('home/asked'), 'utf8').trim().split('\n') : [])
+  const refuses = (...models: readonly string[]) => writeFileSync(at('home/refused'), models.join('\n'))
+  // Of all jobs so far. `none`: without `-m`.
+  const tried = () => readFileSync(at('home/tried'), 'utf8').trim().split('\n')
   const modelOf = () => {
     const { args = [] } = received() ?? {}
     return args.includes('-m') ? args[args.indexOf('-m') + 1] : null
@@ -173,18 +176,39 @@ describe('the model', () => {
     await job()
     expect(asked()).toHaveLength(3)
   })
-  test('that the login turns out not to have is no failure: the job runs without one, and the catalog is read again', async () => {
+  test('that the login turns out not to have is no failure: the next one does the job, and the next jobs start with it', async () => {
     keepsState()
-    offers('gpt-6.3-astra')
-    writeFileSync(at('home/refused'), 'gpt-6.3-astra')
-    const { result } = await job({ tier: 'strong' })
-    expect(result).toMatchObject({ ok: true, usd: null, price: null })
-    expect(modelOf()).toBeNull()
-    offers('gpt-6-luna')
-    expect((await job({ tier: 'strong' })).result).toMatchObject({ ok: true, price: LUNA })
+    offers('gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna')
+    refuses('gpt-6.3-astra')
+    expect((await job({ tier: 'strong' })).result).toMatchObject({ ok: true, price: { in: 2, out: 10 } })
+    const { report, result } = await job({ tier: 'strong' })
+    // What doctor and install say comes from this.
+    expect(report).toMatchObject({ models: { defaults: { strong: { model: 'gpt-6.2-sol' } } } })
+    expect(result).toMatchObject({ ok: true, price: { in: 2, out: 10 } })
+    expect(tried()).toEqual(['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-sol'])
+    // The refusal showed that the catalog was wrong.
+    expect(asked()).toHaveLength(2)
+  })
+  test('is left to Codex, without a price, once each that is known was refused', async () => {
+    keepsState()
+    offers('gpt-6.3-astra', 'gpt-6-luna')
+    refuses('gpt-6.3-astra', 'gpt-6-luna')
+    expect((await job({ tier: 'strong' })).result).toMatchObject({ ok: true, usd: null, price: null })
+    expect((await job({ tier: 'strong' })).report).toMatchObject({ ok: true, models: { defaults: {} } })
+    expect(tried()).toEqual(['gpt-6.3-astra', 'gpt-6-luna', 'none', 'none'])
+    offers('gpt-6.2-sol')
+    writeFileSync(at('home/.local/state/babysit/codex-models.json'), '')
+    expect((await job({ tier: 'strong' })).result).toMatchObject({ ok: true, price: { in: 2, out: 10 } })
+  })
+  test('is looked for only within the time of the job', async () => {
+    offers('gpt-6.3-astra', 'gpt-6.2-sol')
+    refuses('gpt-6.3-astra')
+    const w = world('hang')
+    expect(await agentClient(w.handle).run(aRun(w.cwd, { tier: 'strong', limitMs: 3000 }))).toMatchObject({ ok: false, why: 'time' })
+    expect(tried()).toEqual(['gpt-6.3-astra', 'gpt-6.2-sol'])
   })
   test('of the owner that the login does not have is a failure, which names it', async () => {
-    writeFileSync(at('home/refused'), 'gpt-x')
+    refuses('gpt-x')
     expect((await job({ model: 'gpt-x' })).result).toMatchObject({ ok: false, why: 'crash', detail: expect.stringContaining('gpt-x') })
     expect(modelOf()).toBe('gpt-x')
   })
