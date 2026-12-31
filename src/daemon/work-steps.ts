@@ -44,7 +44,9 @@ const checkIt = async (ctx: RepoContext, look: Look, { done, failed }: Attempt, 
     const verified = await verify(ctx, facts, fresh(ctx, look), signal)
     // Without an entry, the step is done again if the program goes on with this work.
     if (verified === null) return
-    done(verified.detail, verified.patch)
+    // Without a delay: the worktree goes at once, and the next try is new work.
+    if (verified.isTampered) failed(verified.detail, verified.patch, false)
+    else done(verified.detail, verified.patch)
     ctx.problems.isOver(problemOf(look))
   } catch (error) {
     const reason = reasonOf(error)

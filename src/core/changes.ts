@@ -2,6 +2,7 @@
 import type { JobRequest } from './actions.js'
 import { ask, block, job, type Context, type DecideInput, type Decision, type PassedOver } from './decision.js'
 import { gapsFor } from './diagnosis.js'
+import type { PrHistory } from './history.js'
 import { afterAttempts, changeJob, decideJob, decisionsFor, newCall } from './hard-calls.js'
 import { credentialKey, earlierKey, keptAt, structureKey } from './kept.js'
 import { openBotComments } from './people.js'
@@ -65,6 +66,12 @@ export const loginStop = (i: DecideInput, problem: string, missing: string, then
     ? ask(i, credentialQuestion(i.facts, problem, missing))
     : block(`needs a login or secret that babysit does not have: ${brief(missing).replace(/[.\s]+$/, '')}. Add it, and ${then}`)
 
+// What only the owner can end, such as a check command that breaks every try.
+const whyBefore = (h: PrHistory, problem: string): string => {
+  const earlier = keptAt(h, earlierKey(problem))
+  return earlier === null ? '' : `. An earlier try ended with: ${brief(earlier.why)}`
+}
+
 export const planChange = (c: Context, w: Wanted): Decision | PassedOver => {
   const { history: h } = c.i
   const decisions = decisionsFor(h, w.problem)
@@ -80,7 +87,7 @@ export const planChange = (c: Context, w: Wanted): Decision | PassedOver => {
   if (room === 'decide')
     return hardCallFor(c, { ...w, situation: 'undiagnosed_ci' }, [`${tooManyChanges(h)}.`, ...decisions.map((d) => `This was decided before: ${d}`)])
   const next = w.isOpen && !isDecided ? 'hard_call' : afterAttempts(h, w.problem)
-  if (next === 'block') return block(`two more tries after a decision did not help ${w.what}`)
+  if (next === 'block') return block(`two more tries after a decision did not help ${w.what}${whyBefore(h, w.problem)}`)
   if (next === 'hard_call') return hardCallFor(c, w, [])
   return job(c, isRefactorDue ? refactorFirst(c.i, w, structure) : changeRequest(c.i, w.problem, w.facts, decisions), w.what)
 }

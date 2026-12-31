@@ -133,6 +133,8 @@ With `"minor"` and `"all"`, the new version of a package runs on your Mac in tes
 - **If it fails, the change is not pushed, also if the command failed before the change.** babysit does not compare the two. The one
   exception is a refactor that prepares a repair: it may go on if the command failed before it, but the repair after it has to pass.
 - It may take an hour. After that it is ended, and counts as failed.
+- **It must not change the git data of the worktree**, such as with `git commit` or `git switch`. The change is then thrown away,
+  and the try counts as failed. A new one starts in a new worktree. After the last one, the PR is blocked, and the reason names the command.
 - It runs with your user, in a sandbox, and with almost no environment. It cannot read logins, so a private registry does not work.
 - **It can write to the [package caches](#sandbox) in your home folder.** So the code of a PR could spoil a cache that your other projects use.
 - It does not run for a rebase without conflicts. The CI looks at that.

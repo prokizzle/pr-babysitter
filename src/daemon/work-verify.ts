@@ -2,12 +2,14 @@
 // them, the check command passes, and no check became easier to pass.
 import type { PrFacts } from '../core/facts.js'
 import type { PrHistory, Work } from '../core/history.js'
-import { conflictProblem } from '../core/problem.js'
+import { withAttempts } from '../core/hard-calls.js'
+import { attemptsAt, conflictProblem } from '../core/problem.js'
 import { earlierKey, secretKey, withKept } from '../core/kept.js'
 import { needsSecondLook } from '../core/second-look.js'
 import { findWeakening } from '../core/weakening.js'
 import { outputOf, type WorkOutput } from '../core/work-output.js'
 import { JobNotEnded } from '../sandbox/end-job.js'
+import { redact } from '../shared/redact.js'
 import { endLostCheck, runCheck, type CheckResult } from './check-command.js'
 import { commitWork, WorkRejected } from './commit.js'
 import type { RepoContext } from './context.js'
@@ -20,7 +22,7 @@ import { outgoingProblems } from './outgoing.js'
 import { ownDiff, type OwnDiff } from './work-diff.js'
 import { secretsToPublish } from './work-secrets.js'
 import { weakenedIn } from './work-weakened.js'
-import { guardWorktree } from './worktree-guard.js'
+import { guardWorktree, WorktreeTampered } from './worktree-guard.js'
 import { cleanTo, headOf, whereStopped } from './worktree-state.js'
 
 // It also runs the tests of the repo.
@@ -28,8 +30,8 @@ const CHECK_LIMIT_MS = 60 * 60_000
 
 type Patch = Partial<PrHistory>
 
-// null: it was cancelled.
-export type Verified = { readonly detail: string; readonly patch: Patch } | null
+// null: it was cancelled. `isTampered`: something else than the program changed the worktree, so the check itself failed.
+export type Verified = { readonly detail: string; readonly patch: Patch; readonly isTampered?: true } | null
 
 interface Bench {
   readonly ctx: RepoContext
@@ -59,6 +61,18 @@ const drop = (b: Bench, why: string, results?: PrHistory['results']): NonNullabl
   const h = historyOf(b)
   const kept = problemsOf(b, h).reduce((all, p) => withKept({ results: all }, earlierKey(p), why), h.results)
   return { detail: why, patch: { work: { ...b.work, state: 'dropped' }, results: results ?? kept } }
+}
+
+// Nothing of such a worktree can be trusted or pushed. Without its work, row 6 throws it away, and the next try gets a
+// new one. `command`: the check command that did it. null: nobody knows who did.
+const tampered = (b: Bench, { message }: WorktreeTampered, command: string | null): NonNullable<Verified> => {
+  const why = command === null ? message : `the check command changed the git data of the worktree (${redact(command)}): ${message}`
+  const { detail, patch } = drop(b, why)
+  const { problem, job } = b.work
+  const h = historyOf(b)
+  // The attempt of a change was counted when its agent ended. A refactor alone counts as none, and would run for ever.
+  const attempts = job === 'refactor' ? { attempts: withAttempts(h, problem, attemptsAt(h, problem) + 1) } : {}
+  return { detail, patch: { ...patch, ...attempts }, isTampered: true }
 }
 
 // Also of a rebase that is not finished: what it has made so far is published with the rest.
@@ -125,6 +139,22 @@ const commit = async (found: Bench): Promise<Committed> => {
   }
 }
 
+class ChangedByCheck extends WorktreeTampered {
+  readonly command: string
+  constructor(command: string, error: WorktreeTampered) {
+    super(error.message, { cause: error })
+    this.command = command
+  }
+}
+
+const guardAfter = async (b: Bench, command: string): Promise<void> => {
+  try {
+    await guard(b)
+  } catch (error) {
+    throw error instanceof WorktreeTampered ? new ChangedByCheck(command, error) : error
+  }
+}
+
 const checkAt = async (b: Bench, command: string, at: string): Promise<CheckResult> => {
   const { ctx, path, output: { head } } = b
   await cleanTo(path, at)
@@ -134,7 +164,7 @@ const checkAt = async (b: Bench, command: string, at: string): Promise<CheckResu
     signal: b.signal, onFolder: (folder) => keep(b, withOutput(b, { checkFolder: folder }).work),
   })
   keep(b, b.work)
-  await guard({ ...b, tree })
+  await guardAfter({ ...b, tree }, command)
   trusted(b)
   await cleanTo(path, head ?? at)
   return result
@@ -171,12 +201,9 @@ const judged = (b: Bench, diff: OwnDiff): NonNullable<Verified> => {
   return { detail: isForReview ? 'it passed, and another agent looks at it' : 'it passed', patch: { work } }
 }
 
-export const verify = async (ctx: RepoContext, facts: PrFacts, { work, workspace }: PrHistory, signal: AbortSignal): Promise<Verified> => {
-  const output = outputOf(work)
-  if (work === null) return null
-  if (output === null || workspace === null) return { detail: 'its worktree is gone', patch: { work: { ...work, state: 'dropped' } } }
-  const first: Bench = { ctx, facts, work, output, path: workspace.path, tree: workspace, signal }
-  if (output.checkFolder !== null) await endLostCheck(output.checkFolder)
+const verifyIn = async (first: Bench): Promise<Verified> => {
+  const { facts, output: { checkFolder } } = first
+  if (checkFolder !== null) await endLostCheck(checkFolder)
   const made = await commit(withOutput(first, { checkFolder: null }))
   if ('end' in made) return made.end
   const { bench } = made
@@ -186,6 +213,21 @@ export const verify = async (ctx: RepoContext, facts: PrFacts, { work, workspace
   const failed = await check(bench)
   if (failed === 'cancelled') return null
   return failed ?? judged(bench, diff)
+}
+
+export const verify = async (ctx: RepoContext, facts: PrFacts, { work, workspace }: PrHistory, signal: AbortSignal): Promise<Verified> => {
+  const output = outputOf(work)
+  if (work === null) return null
+  if (output === null || workspace === null) return { detail: 'its worktree is gone', patch: { work: { ...work, state: 'dropped' } } }
+  const first: Bench = { ctx, facts, work, output, path: workspace.path, tree: workspace, signal }
+  try {
+    return await verifyIn(first)
+  } catch (error) {
+    if (!(error instanceof WorktreeTampered)) throw error
+    // The program ended while the check command ran, and that did not come to its look at the worktree.
+    const lost = output.checkFolder === null ? null : ctx.current().settings.checkCommand
+    return tampered(withOutput(first, { checkFolder: null }), error, error instanceof ChangedByCheck ? error.command : lost)
+  }
 }
 
 export const mayStillRun = (error: unknown): boolean => error instanceof JobNotEnded
