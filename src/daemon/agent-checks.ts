@@ -86,27 +86,33 @@ const createToldChecks = ({ journal, problems, clock }: CheckDeps) => {
   }
 }
 
+// What is known of each agent. null: it can be used. Only in memory: the first check after a start finds it out again.
+const createFindings = (runs: AgentRuns) => {
+  let findings: ReadonlyMap<string, Finding | null> = new Map()
+  return {
+    get: (name: string) => findings.get(name),
+    note: (name: string, finding: Finding | null) => { findings = new Map([...findings, [name, finding]]) },
+    // A check that passes says nothing about a login that ended during a run, unless a check has failed since.
+    afterPass: (name: string): Finding | null => {
+      const last = findings.get(name)
+      if (last !== undefined) return last?.by === 'login' ? last : null
+      const at = runs.loginEndedAt(name)
+      return at === null ? null : { by: 'login', at, what: endedLogin(name), fix: null }
+    },
+  }
+}
+
 export const createAgentChecks = (deps: CheckDeps): AgentChecks => {
   const { problems, clock, runs, global } = deps
   const told = createToldChecks(deps)
-  // null: it can be used. Only in memory: the first check after a start finds it out again.
-  let findings: ReadonlyMap<string, Finding | null> = new Map()
-  const note = (name: string, finding: Finding | null) => { findings = new Map([...findings, [name, finding]]) }
-
-  // A check that passes says nothing about a login that ended during a run, unless a check has failed since.
-  const afterPass = ({ name }: AgentTarget): Finding | null => {
-    const last = findings.get(name)
-    if (last !== undefined) return last?.by === 'login' ? last : null
-    const at = runs.loginEndedAt(name)
-    return at === null ? null : { by: 'login', at, what: endedLogin(name), fix: null }
-  }
+  const findings = createFindings(runs)
   // As long as its service refuses, a check that passes does not mean that there is an agent again.
   const canWork = (target: AgentTarget) =>
     usesFor(target.use) === 'everything' && findings.get(target.name) === null && !problems.isOpen(keyOfLogin(target.name)) && !problems.isOpen(keyOfService(target.name))
 
   const isReady = async (target: AgentTarget, handle: PluginHandle): Promise<boolean> => {
     const found = await ask(target, handle)
-    note(target.name, found === null ? afterPass(target) : { by: 'check', at: clock.now(), ...found })
+    findings.note(target.name, found === null ? findings.afterPass(target.name) : { by: 'check', at: clock.now(), ...found })
     told.seen(target, found)
     if (found !== null && !isAuto(target)) told.tell(target, found)
     if (canWork(target)) problems.isOver(NONE_USABLE)
@@ -120,11 +126,11 @@ export const createAgentChecks = (deps: CheckDeps): AgentChecks => {
     toCheck: () => agentsInUse(global()).filter((a) =>
       problems.isOpen(keyOfAgent(a.name)) || problems.isOpen(keyOfLogin(a.name)) || (isAuto(a) && (findings.get(a.name) !== null || problems.isOpen(NONE_USABLE)))),
     loggedOut: (target, detail) => {
-      note(target.name, { by: 'login', at: clock.now(), what: detail, fix: null })
+      findings.note(target.name, { by: 'login', at: clock.now(), what: detail, fix: null })
       if (!isAuto(target)) problems.report(keyOfLogin(target.name), null, cannotBeUsed(target, detail))
     },
     hasWorked: ({ name }) => {
-      note(name, null)
+      findings.note(name, null)
       problems.isOver(keyOfLogin(name))
       problems.isOver(keyOfService(name))
       problems.isOver(NONE_USABLE)

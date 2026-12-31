@@ -108,6 +108,18 @@ test('with none, the PR waits, the owner is told once, also over a restart, and 
   expect(by(s)).toEqual(['codex'])
   expect(s.engine()?.status().problems).toEqual([])
 })
+test('a login that ended during a job, with no other agent, is told once, also over a restart', async () => {
+  const s = await aStory({ pr: HELD })
+  s.agents.says('codex', LOGGED_OUT)
+  await s.start()
+  s.agents.willDo('change', failedWith('login', 0), failedWith('login', 0), failedWith('login', 0), failedWith('login', 0), failedWith('login', 0), failedWith('login', 0))
+  await aChange(s, 1, 3)
+  await s.stop()
+  await s.start()
+  // Its check passes all the time.
+  await s.passes(8)
+  expect(told(s)).toEqual([expect.stringMatching(/^no agent can be used now\. claude/)])
+})
 test('codex off by the owner is never started, however claude is', async () => {
   const s = await aStory({ pr: HELD, settings: '[defaults]\nsandbox = false\n[[agent]]\nname = "codex"\nuse = "off"\n' })
   await s.start()

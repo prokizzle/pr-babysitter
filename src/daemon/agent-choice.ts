@@ -86,18 +86,28 @@ const orderFor = (allowed: readonly AgentTarget[], failed: readonly string[], au
   return [...others.filter((a) => !hasFailed(a)), ...others.filter(hasFailed), ...allowed.filter((a) => a.name === author)]
 }
 
-export const createAgentChoice = ({ journal, problems, clock, global }: ChoiceDeps): AgentChoice => {
-  const runs = createAgentRuns(journal, clock)
-  const checks = createAgentChecks({ journal, problems, clock, runs, global })
-  const waits = createWaits(journal, clock)
+// Those that refused a job not long ago.
+const createRefusals = (problems: Problems, clock: Clock) => {
   // A check that passes says little about a login that ended during a run, and each such run can cost its full limit.
   // Only in memory: after a restart, trying one that still refuses costs little.
   let refusals: ReadonlyMap<string, number> = new Map()
   const refusedAt = ({ name }: AgentTarget): number => refusals.get(name) ?? 0
   const hasRefused = (a: AgentTarget) => problems.isOpen(keyOfLogin(a.name)) || clock.now() - refusedAt(a) < LAST_FOR_MS
-  // Of those that refused, the one that did so longest ago is first, so that each gets its turn.
-  const readyFirst = (agents: readonly AgentTarget[]) =>
-    [...agents.filter((a) => !hasRefused(a)), ...agents.filter(hasRefused).toSorted((a, b) => refusedAt(a) - refusedAt(b))]
+  return {
+    hasRefused,
+    // Of those that refused, the one that did so longest ago is first, so that each gets its turn.
+    readyFirst: (agents: readonly AgentTarget[]): readonly AgentTarget[] =>
+      [...agents.filter((a) => !hasRefused(a)), ...agents.filter(hasRefused).toSorted((a, b) => refusedAt(a) - refusedAt(b))],
+    note: ({ name }: AgentTarget) => { refusals = new Map([...refusals, [name, clock.now()]]) },
+    forget: ({ name }: AgentTarget) => { refusals = new Map([...refusals].filter(([n]) => n !== name)) },
+  }
+}
+
+export const createAgentChoice = ({ journal, problems, clock, global }: ChoiceDeps): AgentChoice => {
+  const runs = createAgentRuns(journal, clock)
+  const checks = createAgentChecks({ journal, problems, clock, runs, global })
+  const waits = createWaits(journal, clock)
+  const refusals = createRefusals(problems, clock)
   const standing = () => {
     const agents = agentsInUse(global())
     const standings = standingsOf(agents.map((a) => a.name), runs.recent(), clock.now())
@@ -116,27 +126,27 @@ export const createAgentChoice = ({ journal, problems, clock, global }: ChoiceDe
       // One that only gives second opinions does not end the problem of the other jobs.
       if (allowed.some((a) => usesFor(a.use) === 'everything')) problems.isOver(NO_AGENT)
       const author = request.vendor === 'any' ? null : authorOf(journal, repo, pr, request)
-      return readyFirst(orderFor(allowed, runs.failedAt({ repo, pr, kind: request.kind, problem: request.problem }), author))
+      return refusals.readyFirst(orderFor(allowed, runs.failedAt({ repo, pr, kind: request.kind, problem: request.problem }), author))
     },
     isReady: checks.isReady,
     checkAgain: checks.checkAgain,
     toCheck: checks.toCheck,
-    hasRefused,
+    hasRefused: refusals.hasRefused,
     refused: (target, why, detail) => {
-      refusals = new Map([...refusals, [target.name, clock.now()]])
+      refusals.note(target)
       noteRefusal(journal, clock, target.name, detail)
       if (why === 'login') return checks.loggedOut(target, detail)
       problems.report(keyOfService(target.name), null, `the agent ${target.name} cannot be used now: ${detail.replace(/[.\s]+$/, '')}. It is tried again by itself`)
     },
     hasRun: runs.note,
     hasWorked: (target) => {
-      refusals = new Map([...refusals].filter(([n]) => n !== target.name))
+      refusals.forget(target)
       checks.hasWorked(target)
     },
     now: () =>
       chooseAgents(standing().map(({ target, ...a }) => {
         const found = checks.problemOf(target)
-        const isRefused = found.problem === null && hasRefused(target)
+        const isRefused = found.problem === null && refusals.hasRefused(target)
         return { ...a, ...(isRefused ? { problem: `the service of ${target.name} refused its last job`, isFromRun: true } : found) }
       })),
   }
