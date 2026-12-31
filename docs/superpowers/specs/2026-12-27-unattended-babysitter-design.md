@@ -81,11 +81,11 @@ The release has failed, even if it works technically, if:
 
 ```
 $ babysit status
-goodparts        3 open   1 working   0 need you
+goodparts     3 open   1 working   0 need you
   #812  fixing CI: snapshot test, attempt 1 of 2
   #809  green, waiting on Copilot review
   #805  waits for #812
-image-pipeline   quiet since 09:14
+photo-tools   quiet since 09:14
 Today: 4 merged, 2 hard calls decided, 0 questions
 ```
 
@@ -183,6 +183,7 @@ Rules:
 
 [Call] The second opinion comes from a different vendor when both Claude and Codex are installed,
 because two runs of one model tend to share mistakes. Otherwise it is a fresh run of the same agent.
+[Owner, 2026-12-31] The program finds out which of Claude and Codex has a login, and prefers the one that works better. Codex is no longer off by default.
 
 [Shown] The mode can be set per repo and per situation. The situations [Call]:
 
@@ -313,6 +314,7 @@ job starts.
 an agent that reports only tokens, use a price table in the config; with no price known, count the full
 per-job limit. For subscription users the number is an estimate, and `status` says so. The per-job
 limit is enforced by the agent where it supports that, otherwise by the time limit.
+[Owner, 2026-12-31] Codex gets a default model with its real price: for each tier the best one that its login offers. The owner's own models and prices win.
 
 ## Settings
 
@@ -329,7 +331,7 @@ semantic_conflict = "decide"
 [always_stop]
 irreversible_change = true
 
-[repo."image-pipeline"]
+[repo."photo-tools"]
 on_hard_call = "decide"
 merge = "admin"                      # "auto" | "admin" | "never"
 merge_when = "awake"                 # "awake" | "anytime"

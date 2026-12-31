@@ -1,0 +1,44 @@
+{
+ "data": {
+  "repository": {
+   "pullRequest": {
+    "reviewThreads": {
+     "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0xOFQxNzowMjoxNVrOxjmlkg=="
+     },
+     "nodes": [
+      {
+       "id": "PRRT_thread1",
+       "isResolved": false,
+       "path": "src/app.ts",
+       "line": null,
+       "comments": {
+        "nodes": [
+         {
+          "fullDatabaseId": "4000000005",
+          "state": "SUBMITTED"
+         }
+        ]
+       }
+      },
+      {
+       "id": "PRRT_thread2",
+       "isResolved": false,
+       "path": "src/button.ts",
+       "line": 239,
+       "comments": {
+        "nodes": [
+         {
+          "fullDatabaseId": "4000000007",
+          "state": "SUBMITTED"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,41 @@
+[
+ {
+  "id": 5000,
+  "before": "4beb9ad307884c770f47060fe235ec8a4d08332b",
+  "after": "5e203c98d1773222a2311fc2f61078f5ebc4a42d",
+  "ref": "refs/heads/olga/button",
+  "timestamp": "2026-12-18T16:00:15Z",
+  "activity_type": "push",
+  "actor": {
+   "login": "olga",
+   "id": 1001,
+   "type": "User"
+  }
+ },
+ {
+  "id": 5001,
+  "before": "73851dda97908edd4829c15678c04d7f3519c436",
+  "after": "4beb9ad307884c770f47060fe235ec8a4d08332b",
+  "ref": "refs/heads/olga/button",
+  "timestamp": "2026-12-17T21:08:00Z",
+  "activity_type": "push",
+  "actor": {
+   "login": "olga",
+   "id": 1001,
+   "type": "User"
+  }
+ },
+ {
+  "id": 5002,
+  "before": "0000000000000000000000000000000000000000",
+  "after": "378f1feb251d17066e68f73c7fa7853f8c681124",
+  "ref": "refs/heads/olga/button",
+  "timestamp": "2026-12-14T17:49:23Z",
+  "activity_type": "branch_creation",
+  "actor": {
+   "login": "olga",
+   "id": 1001,
+   "type": "User"
+  }
+ }
+]

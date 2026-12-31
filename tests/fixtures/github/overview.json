@@ -1,0 +1,250 @@
+{
+ "data": {
+  "rateLimit": {
+   "limit": 5000,
+   "remaining": 1493,
+   "resetAt": "2026-12-30T09:55:34Z"
+  },
+  "repository": {
+   "defaultBranchRef": {
+    "name": "main",
+    "target": {
+     "oid": "e6eeb34eaa99932865db8a7595d2a15af41d5741"
+    }
+   },
+   "pullRequests": {
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": "Y3Vyc29yOjM="
+    },
+    "nodes": [
+     {
+      "number": 7,
+      "title": "feat: add a button",
+      "url": "https://github.com/octo/app/pull/7",
+      "headRefOid": "5e203c98d1773222a2311fc2f61078f5ebc4a42d",
+      "headRefName": "olga/button",
+      "baseRefName": "main",
+      "isDraft": false,
+      "labels": { "pageInfo": { "hasNextPage": false }, "nodes": [{ "name": "bug" }] },
+      "isCrossRepository": false,
+      "isInMergeQueue": false,
+      "mergeable": "MERGEABLE",
+      "reviewDecision": "CHANGES_REQUESTED",
+      "updatedAt": "2026-12-22T20:26:37Z",
+      "autoMergeRequest": {
+       "enabledAt": "2026-12-14T18:40:51Z",
+       "enabledBy": {
+        "__typename": "User",
+        "login": "olga"
+       }
+      },
+      "statusCheckRollup": {
+       "contexts": {
+        "totalCount": 1,
+        "checkRunCountsByState": [
+         {
+          "state": "ACTION_REQUIRED",
+          "count": 0
+         },
+         {
+          "state": "CANCELLED",
+          "count": 0
+         },
+         {
+          "state": "COMPLETED",
+          "count": 0
+         },
+         {
+          "state": "FAILURE",
+          "count": 0
+         },
+         {
+          "state": "IN_PROGRESS",
+          "count": 0
+         },
+         {
+          "state": "NEUTRAL",
+          "count": 0
+         },
+         {
+          "state": "PENDING",
+          "count": 0
+         },
+         {
+          "state": "QUEUED",
+          "count": 0
+         },
+         {
+          "state": "SKIPPED",
+          "count": 0
+         },
+         {
+          "state": "STALE",
+          "count": 0
+         },
+         {
+          "state": "STARTUP_FAILURE",
+          "count": 0
+         },
+         {
+          "state": "SUCCESS",
+          "count": 1
+         },
+         {
+          "state": "TIMED_OUT",
+          "count": 0
+         },
+         {
+          "state": "WAITING",
+          "count": 0
+         }
+        ],
+        "statusContextCountsByState": [
+         {
+          "state": "EXPECTED",
+          "count": 0
+         },
+         {
+          "state": "ERROR",
+          "count": 0
+         },
+         {
+          "state": "FAILURE",
+          "count": 0
+         },
+         {
+          "state": "PENDING",
+          "count": 0
+         },
+         {
+          "state": "SUCCESS",
+          "count": 0
+         }
+        ]
+       }
+      }
+     },
+     {
+      "number": 8,
+      "title": "fix: sort the list",
+      "url": "https://github.com/octo/app/pull/8",
+      "headRefOid": "f6884fbdcbd4b695c40c398b397f5be5626ca9b5",
+      "headRefName": "sort-list",
+      "baseRefName": "main",
+      "isDraft": true,
+      "labels": { "pageInfo": { "hasNextPage": false }, "nodes": [{ "name": "bug" }] },
+      "isCrossRepository": true,
+      "isInMergeQueue": false,
+      "mergeable": "CONFLICTING",
+      "reviewDecision": "REVIEW_REQUIRED",
+      "updatedAt": "2025-04-09T06:26:33Z",
+      "autoMergeRequest": null,
+      "statusCheckRollup": null
+     },
+     {
+      "number": 9,
+      "title": "chore: update the docs",
+      "url": "https://github.com/octo/app/pull/9",
+      "headRefOid": "1603c713f8fe50b2afa72d4091b4975f14bc75a8",
+      "headRefName": "docs",
+      "baseRefName": "main",
+      "isDraft": false,
+      "labels": { "pageInfo": { "hasNextPage": false }, "nodes": [{ "name": "bug" }] },
+      "isCrossRepository": true,
+      "isInMergeQueue": false,
+      "mergeable": "CONFLICTING",
+      "reviewDecision": "REVIEW_REQUIRED",
+      "updatedAt": "2026-10-23T15:17:10Z",
+      "autoMergeRequest": null,
+      "statusCheckRollup": {
+       "contexts": {
+        "totalCount": 11,
+        "checkRunCountsByState": [
+         {
+          "state": "ACTION_REQUIRED",
+          "count": 0
+         },
+         {
+          "state": "CANCELLED",
+          "count": 0
+         },
+         {
+          "state": "COMPLETED",
+          "count": 0
+         },
+         {
+          "state": "FAILURE",
+          "count": 0
+         },
+         {
+          "state": "IN_PROGRESS",
+          "count": 0
+         },
+         {
+          "state": "NEUTRAL",
+          "count": 0
+         },
+         {
+          "state": "PENDING",
+          "count": 0
+         },
+         {
+          "state": "QUEUED",
+          "count": 0
+         },
+         {
+          "state": "SKIPPED",
+          "count": 0
+         },
+         {
+          "state": "STALE",
+          "count": 0
+         },
+         {
+          "state": "STARTUP_FAILURE",
+          "count": 0
+         },
+         {
+          "state": "SUCCESS",
+          "count": 11
+         },
+         {
+          "state": "TIMED_OUT",
+          "count": 0
+         },
+         {
+          "state": "WAITING",
+          "count": 0
+         }
+        ],
+        "statusContextCountsByState": [
+         {
+          "state": "EXPECTED",
+          "count": 0
+         },
+         {
+          "state": "ERROR",
+          "count": 0
+         },
+         {
+          "state": "FAILURE",
+          "count": 0
+         },
+         {
+          "state": "PENDING",
+          "count": 0
+         },
+         {
+          "state": "SUCCESS",
+          "count": 0
+         }
+        ]
+       }
+      }
+     }
+    ]
+   }
+  }
+ }
+}

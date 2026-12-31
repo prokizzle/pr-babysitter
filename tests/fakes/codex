@@ -1,0 +1,87 @@
+#!/usr/bin/env node
+// Stands in for `codex`. What it does is the word in $HOME/does; its environment has no room for more. What it was
+// given goes to $HOME/given.json. `debug models` prints $HOME/catalog, and fails without that file, as an older version
+// does. Each call of it is a line in $HOME/asked. It refuses each model that has
+// a line in $HOME/refused. Each run adds its model to $HOME/tried. The outputs are those of version 0.166.0, without the fields that nobody reads.
+import { spawn } from 'node:child_process'
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const HOME = process.env.HOME
+const args = process.argv.slice(2)
+const does = readFileSync(join(HOME, 'does'), 'utf8')
+const print = (value) => process.stdout.write(`${JSON.stringify(value)}\n`)
+const valueOf = (name) => args[args.indexOf(name) + 1]
+const REFUSED = 'unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses'
+
+const writeGiven = (pids) => {
+  const schema = JSON.parse(readFileSync(valueOf('--output-schema'), 'utf8'))
+  // In one step, so that nobody reads half of it.
+  writeFileSync(join(HOME, 'given.new'), JSON.stringify({ args, prompt: readFileSync(0, 'utf8'), schema, env: process.env, cwd: process.cwd(), pids }))
+  renameSync(join(HOME, 'given.new'), join(HOME, 'given.json'))
+}
+const answer = () => {
+  print({ type: 'item.completed', item: { id: 'item_1', type: 'agent_message', text: '{"verdict":"fine","count":2}' } })
+  writeFileSync(valueOf('-o'), '{"verdict":"fine","count":2}')
+  print({ type: 'turn.completed', usage: { input_tokens: 20, cached_input_tokens: 8, output_tokens: 10, reasoning_output_tokens: 4 } })
+}
+
+const refuse = (model) => {
+  const message = `The '${model}' model is not supported when using Codex with a ChatGPT account.`
+  print({ type: 'error', message })
+  print({ type: 'turn.failed', error: { message } })
+  process.exitCode = 1
+}
+const catalog = () => {
+  appendFileSync(join(HOME, 'asked'), `${JSON.stringify(Object.keys(process.env))}\n`)
+  if (existsSync(join(HOME, 'catalog'))) return process.stdout.write(readFileSync(join(HOME, 'catalog')))
+  process.stderr.write("error: unrecognized subcommand 'models'\n")
+  process.exitCode = 2
+}
+
+const ways = {
+  answer,
+  'answer among noise': () => {
+    process.stdout.write('Warning: something is old\n{"verdict":"no","count":0}\n')
+    print({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: '{"verdict":"no","count":0}' } })
+    print({ type: 'error', message: 'Reconnecting... 1/5 (stream disconnected)' })
+    answer()
+    process.stdout.write('{"verdict":"no","count":0}\nbye\n')
+  },
+  'have no login': () => {
+    print({ type: 'error', message: `Reconnecting... 5/5 (${REFUSED})` })
+    print({ type: 'turn.failed', error: { message: REFUSED } })
+    process.exitCode = 1
+  },
+  crash: () => {
+    process.stderr.write('fake failure\n')
+    process.exitCode = 3
+  },
+  hang: () => setTimeout(() => {}, 60_000),
+}
+
+const stubbornChild = () =>
+  new Promise((resolve) => {
+    const code = "process.on('SIGTERM', () => {}); setTimeout(() => {}, 60_000); console.log('ready')"
+    const child = spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'ignore'] })
+    child.stdout.once('data', () => resolve(child.pid))
+  })
+
+if (args[0] === 'login') {
+  const loggedIn = does !== 'have no login'
+  process.stderr.write(loggedIn ? 'Logged in using an API key - decoy***\n' : 'Not logged in\n')
+  process.exitCode = loggedIn ? 0 : 1
+} else if (args[0] === 'debug' && args[1] === 'models') {
+  catalog()
+} else {
+  process.stderr.write('Reading prompt from stdin...\n')
+  print({ type: 'thread.started', thread_id: 'fake' })
+  print({ type: 'turn.started' })
+  const model = args.includes('-m') ? valueOf('-m') : null
+  appendFileSync(join(HOME, 'tried'), `${model ?? 'none'}\n`)
+  const refused = existsSync(join(HOME, 'refused')) ? readFileSync(join(HOME, 'refused'), 'utf8').split('\n') : []
+  const isRefused = refused.includes(model)
+  writeGiven([process.pid, ...(does === 'hang' && !isRefused ? [await stubbornChild()] : [])])
+  if (isRefused) refuse(model)
+  else ways[does]()
+}

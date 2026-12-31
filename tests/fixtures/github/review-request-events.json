@@ -1,0 +1,45 @@
+{
+ "data": {
+  "repository": {
+   "pullRequest": {
+    "timelineItems": {
+     "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": "Y3Vyc29yOnYyOpPPAAABonW1cTgBqzM5MzM1OTg1Nzgz"
+     },
+     "nodes": [
+      {
+       "createdAt": "2026-12-14T17:51:37Z",
+       "requestedReviewer": {
+        "__typename": "Bot",
+        "login": "copilot-pull-request-reviewer",
+        "databaseId": 175728472
+       }
+      },
+      {
+       "createdAt": "2026-12-14T17:59:15Z",
+       "requestedReviewer": {
+        "__typename": "User",
+        "login": "rita"
+       }
+      },
+      {
+       "createdAt": "2026-12-14T17:59:15Z",
+       "requestedReviewer": {
+        "__typename": "User",
+        "login": "tomas"
+       }
+      },
+      {
+       "createdAt": "2026-12-14T17:59:15Z",
+       "requestedReviewer": {
+        "__typename": "User",
+        "login": "uma"
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}
