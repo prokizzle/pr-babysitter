@@ -9,6 +9,8 @@ import type { Ended } from '../../shared/agent-program.js'
 const NO_LOGIN = /\b401 Unauthorized\b|\bnot logged in\b|\bsign in again\b/i
 // The service takes no work now: a usage limit, too much to do, or a connection that broke.
 const NO_SERVICE = /\busage limit\b|\bquota exceeded\b|\bat capacity\b|\boverloaded\b|\bhigh demand\b|\b429 Too Many Requests\b|\bstatus:? 5\d\d\b|\bstream disconnected\b/i
+// The login does not offer the model. The service says it in more than one way.
+const NO_MODEL = /\bmodel_not_found\b|\bno such model\b|\bmodel\b.{0,200}?\b(?:not supported|not found|not available|does not exist|do not have access)\b/is
 
 type Why = Extract<AgentResult, { readonly ok: false }>['why']
 
@@ -49,14 +51,23 @@ const whyFor = (failure: string): Why => {
 const hasWorked = (events: readonly Event[]): boolean =>
   events.some((e) => e.type === 'turn.completed' || ('item' in e && e.item.type !== 'error'))
 
+// The words of the service. Empty: it named no failure.
+const failureIn = ({ code }: Ended, events: readonly Event[]): string =>
+  lastOf(events, 'turn.failed')?.error.message ?? (code === 0 ? '' : (lastOf(events, 'error')?.message ?? ''))
+
+/** Whether it ended because the model is not there, before any model answered. */
+export const saysNoModel = (ended: Ended): boolean => {
+  const events = eventsIn(ended.stdout)
+  return !ended.isLate && !hasWorked(events) && NO_MODEL.test(failureIn(ended, events))
+}
+
 export const readResult = (ended: Ended): AgentResult => {
   const events = eventsIn(ended.stdout)
   const usage = lastOf(events, 'turn.completed')?.usage
   const cost = { usd: null, tokens: usage === undefined ? null : { in: usage.input_tokens, out: usage.output_tokens } }
   const failed = (why: Why, detail: string): AgentResult => ({ ok: false, why, detail, ...cost })
-  const lastError = lastOf(events, 'error')?.message ?? ''
-  if (ended.isLate) return failed('time', ['it did not end within its time limit', shortened(lastError)].filter((part) => part !== '').join('\n'))
-  const failure = lastOf(events, 'turn.failed')?.error.message ?? (ended.code === 0 ? '' : lastError)
+  if (ended.isLate) return failed('time', ['it did not end within its time limit', shortened(lastOf(events, 'error')?.message ?? '')].filter((part) => part !== '').join('\n'))
+  const failure = failureIn(ended, events)
   if (failure !== '') {
     const failedTurn = failed(whyFor(failure), shortened(failure))
     // It refused before any model answered, so this cost nothing.

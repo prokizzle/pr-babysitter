@@ -77,7 +77,7 @@ export const agentContract = (start: (does: Does, env: Readonly<Record<string, s
       const { handle } = start('answer', {})
       await isUp(handle)
       expect(handle.hello?.kind).toBe('agent')
-      expect(await agentClient(handle).check({})).toEqual({ ok: true, problems: [] })
+      expect(await agentClient(handle).check({})).toMatchObject({ ok: true, problems: [] })
     })
     test('says how to log in when there is no login', async () => {
       const report = await agentClient(start('have no login', {}).handle).check({})

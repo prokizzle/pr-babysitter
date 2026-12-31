@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { readResult } from '../../../src/plugins/codex/result.js'
+import { readResult, saysNoModel } from '../../../src/plugins/codex/result.js'
 
 type Input = Parameters<typeof readResult>[0]
 const USAGE = { input_tokens: 20, cached_input_tokens: 8, cache_write_input_tokens: 0, output_tokens: 10, reasoning_output_tokens: 4 }
@@ -68,5 +68,28 @@ describe('a failure', () => {
       expect(detail.length).toBeLessThan(3000)
       expect(detail).toMatch(/\[redacted\]$/)
     }
+  })
+})
+
+describe('that the model is not there', () => {
+  const failing = (message: string, ...before: readonly unknown[]): Input =>
+    ({ isLate: false, code: 1, answer: null, stderr: '', stdout: lines(...before, { type: 'turn.failed', error: { message } }) })
+  const UNSUPPORTED = "The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account."
+  test.each([
+    UNSUPPORTED,
+    `{"type":"error","status":400,"error":{"type":"invalid_request_error","message":"${UNSUPPORTED}"}}`,
+    'stream disconnected before completion: The model `gpt-6.3-astra` does not exist or you do not have access to it.',
+    'unexpected status 404 Not Found: {"error":{"code":"model_not_found"}}',
+    'Model not found gpt-6.3-astra',
+  ])('is seen before anything has worked: %s', (message) => {
+    expect(saysNoModel(failing(message))).toBe(true)
+    expect(saysNoModel({ ...failing(''), stdout: lines({ type: 'error', message }) })).toBe(true)
+  })
+  test('is not seen in another failure, after work was done, or without a failure', () => {
+    for (const message of ['Selected model is at capacity. Please try a different model.', "You've hit your usage limit.", '401 Unauthorized'])
+      expect(saysNoModel(failing(message)), message).toBe(false)
+    expect(saysNoModel(failing(UNSUPPORTED, { type: 'item.completed', item: { type: 'reasoning' } }))).toBe(false)
+    expect(saysNoModel({ ...failing(UNSUPPORTED), isLate: true })).toBe(false)
+    expect(saysNoModel({ isLate: false, code: 0, answer: '{}', stderr: '', stdout: lines({ type: 'error', message: UNSUPPORTED }, DONE) })).toBe(false)
   })
 })

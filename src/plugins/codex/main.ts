@@ -1,24 +1,53 @@
 // Gives one job at a time to `codex`, with the owner's own login. The program runs this file as a process of its own.
 import { existsSync, realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { AgentRun, CheckReport } from '../../protocol/agent.js'
+import type { AgentReport, AgentResult, AgentRun } from '../../protocol/agent.js'
 import { errorOf, servePlugin } from '../../protocol/serve.js'
 import { endProgramsWithPlugin, runAgentProgram, type Ended, type RunFolders } from '../../shared/agent-program.js'
+import { pathsFor } from '../../shared/paths.js'
+import { createCatalog } from './catalog.js'
 import { buildCodexArgs } from './command-line.js'
-import { problem, readLogin } from './login.js'
-import { readResult } from './result.js'
+import { markOf, problem, readLogin } from './login.js'
+import { chooseModels, modelFor, priceOf, PRICES } from './models.js'
+import { readResult, saysNoModel } from './result.js'
 
 const VERSION = '0.1.0'
 const PROGRAM = 'codex'
+// Together less than what the program waits for a check.
 const CHECK_LIMIT_MS = 30_000
+const CATALOG_LIMIT_MS = 10_000
 const [SCHEMA, ANSWER] = ['schema.json', 'answer.json']
+const LOGIN_FILE = join(homedir(), '.codex', 'auth.json')
 
-const check = async (signal: AbortSignal): Promise<CheckReport> => {
+// Without a job. It gets the same environment as one.
+const askCodex = (args: readonly string[], limitMs: number, signal: AbortSignal): Promise<Ended> =>
+  runAgentProgram({ command: [PROGRAM, ...args], cwd: null, input: '', limitMs }, signal)
+
+// Its folder is there once babysit has run, and is closed to every job.
+const catalog = createCatalog({
+  ask: (signal) => askCodex(['debug', 'models'], CATALOG_LIMIT_MS, signal),
+  file: join(pathsFor(homedir()).state, 'codex-models.json'),
+  now: Date.now,
+})
+
+const checkLogin = async (signal: AbortSignal): Promise<AgentReport> => {
   try {
-    return readLogin(await runAgentProgram({ command: [PROGRAM, 'login', 'status'], cwd: null, input: '', limitMs: CHECK_LIMIT_MS }, signal))
+    const status = await askCodex(['login', 'status'], CHECK_LIMIT_MS, signal)
+    const report = readLogin(status)
+    catalog.loginIs(report.ok ? markOf(status, LOGIN_FILE) : null)
+    return report
   } catch (error) {
     return problem(errorOf(error).message, 'Install Codex, and check that PATH has its folder')
   }
+}
+
+const check = async (signal: AbortSignal): Promise<AgentReport> => {
+  const report = await checkLogin(signal)
+  if (report.ok) return { ...report, models: { defaults: chooseModels(await catalog.offered(signal)), prices: PRICES } }
+  // The next login can be another one.
+  catalog.forget()
+  return report
 }
 
 const start = (run: AgentRun, signal: AbortSignal): Promise<Ended> => {
@@ -29,8 +58,20 @@ const start = (run: AgentRun, signal: AbortSignal): Promise<Ended> => {
   return runAgentProgram({ command, files: { [SCHEMA]: JSON.stringify(run.schema) }, answerFile: ANSWER, cwd, input: run.prompt, limitMs: run.limitMs }, signal)
 }
 
+const runWith = async (run: AgentRun, signal: AbortSignal): Promise<AgentResult> =>
+  ({ ...readResult(await start(run, signal)), price: priceOf(run.model) })
+
+const run = async (asked: AgentRun, signal: AbortSignal): Promise<AgentResult> => {
+  if (asked.model !== null) return runWith(asked, signal)
+  const model = modelFor(asked.tier, await catalog.offered(signal))
+  if (model === null) return runWith(asked, signal)
+  const began = Date.now()
+  const ended = await start({ ...asked, model }, signal)
+  if (!saysNoModel(ended)) return { ...readResult(ended), price: priceOf(model) }
+  // The catalog was wrong, and that is no fault of the job. Nothing has run yet.
+  catalog.forget()
+  return runWith({ ...asked, limitMs: Math.max(1, asked.limitMs - (Date.now() - began)) }, signal)
+}
+
 endProgramsWithPlugin()
-servePlugin('agent', 'codex', VERSION, {
-  check: (_, signal) => check(signal),
-  run: async (run, signal) => readResult(await start(run, signal)),
-})
+servePlugin('agent', 'codex', VERSION, { check: (_, signal) => check(signal), run })

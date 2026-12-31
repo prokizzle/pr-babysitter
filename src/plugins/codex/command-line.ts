@@ -69,6 +69,6 @@ export const buildCodexArgs = (run: AgentRun, { schema, answer, temporary }: Cod
   // count is missing. No variable that Codex gets here is a secret.
   ...setting('shell_environment_policy.ignore_default_excludes', 'true'),
   ...EXTRAS_OFF.flatMap((feature) => ['--disable', feature]),
-  // The owner's plan decides which models there are, so none is named here.
+  // Without one, Codex takes its own default, and does not say which one that is.
   ...(run.model === null ? [] : ['-m', run.model]),
 ]

@@ -55,7 +55,7 @@ agentContract(world, { hasBudget: false, loginNeeds: [] })
 describe('the program', () => {
   test('runs in the worktree, and its files are gone afterwards', async () => {
     const w = world('answer')
-    expect(await agentClient(w.handle).run(aRun(w.cwd))).toEqual({ ok: true, output: { verdict: 'fine', count: 2 }, usd: null, tokens: { in: 20, out: 10 } })
+    expect(await agentClient(w.handle).run(aRun(w.cwd))).toEqual({ ok: true, output: { verdict: 'fine', count: 2 }, usd: null, tokens: { in: 20, out: 10 }, price: null })
     const { cwd = '', args = [], env: got = {} } = received() ?? {}
     expect(cwd).toBe(w.cwd)
     // What a job could write by accident is not where the answer is.
@@ -109,5 +109,83 @@ describe('the program', () => {
     writeFileSync(at('bin/codex'), `#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done; o="$2"; touch "$o"; ${change}\n`, { mode: 0o755 })
     const w = world('answer')
     expect(await agentClient(w.handle).run(aRun(w.cwd))).toMatchObject({ ok: false, why: 'bad_output' })
+  })
+})
+
+describe('the model', () => {
+  const LUNA = { in: 0.1, out: 0.5 }
+  const offers = (...slugs: readonly string[]) => writeFileSync(at('home/catalog'), JSON.stringify({ models: slugs.map((slug) => ({ slug, visibility: 'list' })) }))
+  const asked = () => (existsSync(at('home/asked')) ? readFileSync(at('home/asked'), 'utf8').trim().split('\n') : [])
+  const modelOf = () => {
+    const { args = [] } = received() ?? {}
+    return args.includes('-m') ? args[args.indexOf('-m') + 1] : null
+  }
+  const keepsState = () => mkdirSync(at('home/.local/state/babysit'), { recursive: true })
+  const job = async (over: Parameters<typeof aRun>[1] = {}) => {
+    const w = world('answer')
+    const agent = agentClient(w.handle)
+    const report = await agent.check({})
+    return { report, result: await agent.run(aRun(w.cwd, over)) }
+  }
+  test('of each tier is the best one that the login offers, and the price is that of the one that ran', async () => {
+    offers('gpt-6.2-sol', 'gpt-6-luna')
+    const { report, result } = await job({ tier: 'strong' })
+    expect(report).toMatchObject({ ok: true, models: { defaults: { strong: { model: 'gpt-6.2-sol', isSmall: false }, mid: { model: 'gpt-6.2-sol' }, cheap: { model: 'gpt-6-luna', isSmall: true } }, prices: { 'gpt-6-luna': LUNA } } })
+    expect(modelOf()).toBe('gpt-6.2-sol')
+    expect(result).toMatchObject({ ok: true, price: { in: 2, out: 10 } })
+    // The run took the answer of the check.
+    expect(asked()).toHaveLength(1)
+  })
+  test.each([['gpt-6-luna', LUNA], ['gpt-x', null]] as const)('that the owner named is used, and has the price of the table or none: %s', async (model, price) => {
+    offers('gpt-6.2-sol')
+    const w = world('answer')
+    expect(await agentClient(w.handle).run(aRun(w.cwd, { model }))).toMatchObject({ ok: true, price })
+    expect(modelOf()).toBe(model)
+    expect(asked()).toEqual([])
+  })
+  test.each([['cannot be read', null], ['has another shape', '{"models":7}'], ['has no model that is known', '{"models":[{"slug":"x","visibility":"list"}]}']])('is left to Codex, without a price, if the catalog %s', async (_, text) => {
+    if (text !== null) writeFileSync(at('home/catalog'), text)
+    const { report, result } = await job()
+    expect(report).toMatchObject({ ok: true, models: { defaults: {} } })
+    expect(modelOf()).toBeNull()
+    expect(result).toMatchObject({ ok: true, price: null })
+  })
+  test('is asked for with no more of the environment than the login', async () => {
+    offers('gpt-6-luna')
+    await agentClient(world('answer', { GH_TOKEN: 'decoy' }).handle).check({})
+    const given: readonly string[] = JSON.parse(asked()[0] ?? '[]')
+    const known = ['PATH', 'HOME', 'USER', 'LANG', 'SHELL', 'TERM', 'TMPDIR', 'ZDOTDIR', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', '__CF_USER_TEXT_ENCODING']
+    expect(given.filter((name) => !known.includes(name))).toEqual([])
+    expect(given).toContain('HOME')
+  })
+  test('is kept from one job to the next, until the login changes', async () => {
+    keepsState()
+    offers('gpt-6-luna')
+    await job()
+    await job()
+    expect(asked()).toHaveLength(1)
+    // Only that the file is another one is looked at.
+    mkdirSync(at('home/.codex'))
+    writeFileSync(at('home/.codex/auth.json'), 'decoy', { mode: 0o000 })
+    await job()
+    expect(asked()).toHaveLength(2)
+    await agentClient(world('have no login').handle).check({})
+    await job()
+    expect(asked()).toHaveLength(3)
+  })
+  test('that the login turns out not to have is no failure: the job runs without one, and the catalog is read again', async () => {
+    keepsState()
+    offers('gpt-6.3-astra')
+    writeFileSync(at('home/refused'), 'gpt-6.3-astra')
+    const { result } = await job({ tier: 'strong' })
+    expect(result).toMatchObject({ ok: true, usd: null, price: null })
+    expect(modelOf()).toBeNull()
+    offers('gpt-6-luna')
+    expect((await job({ tier: 'strong' })).result).toMatchObject({ ok: true, price: LUNA })
+  })
+  test('of the owner that the login does not have is a failure, which names it', async () => {
+    writeFileSync(at('home/refused'), 'gpt-x')
+    expect((await job({ model: 'gpt-x' })).result).toMatchObject({ ok: false, why: 'crash', detail: expect.stringContaining('gpt-x') })
+    expect(modelOf()).toBe('gpt-x')
   })
 })
