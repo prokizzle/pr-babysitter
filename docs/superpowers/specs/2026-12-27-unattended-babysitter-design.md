@@ -81,11 +81,11 @@ The release has failed, even if it works technically, if:
 
 ```
 $ babysit status
-goodparts        3 open   1 working   0 need you
+goodparts     3 open   1 working   0 need you
   #812  fixing CI: snapshot test, attempt 1 of 2
   #809  green, waiting on Copilot review
   #805  waits for #812
-image-pipeline   quiet since 09:14
+photo-tools   quiet since 09:14
 Today: 4 merged, 2 hard calls decided, 0 questions
 ```
 
@@ -330,7 +330,7 @@ semantic_conflict = "decide"
 [always_stop]
 irreversible_change = true
 
-[repo."image-pipeline"]
+[repo."photo-tools"]
 on_hard_call = "decide"
 merge = "admin"                      # "auto" | "admin" | "never"
 merge_when = "awake"                 # "awake" | "anytime"

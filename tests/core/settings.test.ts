@@ -293,8 +293,8 @@ describe('the example and the global tables', () => {
       'utf8',
     )
     const example = /```toml\n([\s\S]*?)```/.exec(design)?.[1] ?? ''
-    const config = owner(example, ['me/image-pipeline'])
-    expect(resolveSettings(config, [], null, 'me/image-pipeline').settings).toMatchObject({
+    const config = owner(example, ['me/photo-tools'])
+    expect(resolveSettings(config, [], null, 'me/photo-tools').settings).toMatchObject({
       merge: 'admin',
       checkCommand: 'bun test',
       dailyLimitUsd: 40,

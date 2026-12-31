@@ -18,13 +18,13 @@ test('is exactly the example of the design', () => {
       working: 1,
       prs: [pr(812, 'fixing CI: snapshot test, attempt 1 of 2'), pr(809, 'green, waiting on Copilot review'), pr(805, 'waits for #812')],
     }),
-    repo({ repo: 'me/image-pipeline', quietSince: at(9, 14) }),
+    repo({ repo: 'me/photo-tools', quietSince: at(9, 14) }),
   ], { today: { merged: 4, hardCalls: 2, questions: 0, usd: 0, estimated: false } })
-  expect(renderStatus(state, NOW)).toBe(`goodparts        3 open   1 working   0 need you
+  expect(renderStatus(state, NOW)).toBe(`goodparts     3 open   1 working   0 need you
   #812  fixing CI: snapshot test, attempt 1 of 2
   #809  green, waiting on Copilot review
   #805  waits for #812
-image-pipeline   quiet since 09:14
+photo-tools   quiet since 09:14
 Today: 4 merged, 2 hard calls decided, 0 questions
 `)
 })
