@@ -27,7 +27,8 @@ export const DEPENDENCY_UPDATES = ['minor', 'all', 'approve'] as const
 export type Mode = (typeof MODES)[number]
 export type Situation = (typeof SITUATIONS)[number]
 export type StopItem = (typeof STOP_ITEMS)[number]
-export type Tier = 'cheap' | 'mid' | 'strong'
+export const TIERS = ['cheap', 'mid', 'strong'] as const
+export type Tier = (typeof TIERS)[number]
 
 const text = z.string().min(1)
 const amount = z.number().nonnegative()

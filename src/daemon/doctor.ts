@@ -12,6 +12,7 @@ import type { ServiceState } from '../service/launchd.js'
 import { AGENT_PROGRAMS, isOnPath, NEEDED_PROGRAMS } from '../shared/find-program.js'
 import { NODE_MAJOR } from '../shared/node-version.js'
 import type { Paths } from '../shared/paths.js'
+import { withoutPrice } from './agent-prices.js'
 import { surveyAgents } from './agent-survey.js'
 import { startAgent, type AgentTarget } from './agents.js'
 import { startGitHub } from './built-in.js'
@@ -247,7 +248,7 @@ export const examine = async (deps: DoctorDeps): Promise<readonly Check[]> => {
   const survey = surveyAgents(agents, pathOf(service), running.agents)
   const versions = [github.asked, ...agents, ...notifiers].flatMap(({ version }) => (version === null ? [] : [version]))
   return [
-    nodeCheck(deps.nodeVersion), ...github.asked.checks, ...(config === null ? [] : survey.checks),
+    nodeCheck(deps.nodeVersion), ...github.asked.checks, ...(config === null ? [] : [...survey.checks, ...withoutPrice(survey.now, config.owner.global).map((what) => note(what))]),
     ...notifiers.flatMap((n) => n.checks), ...(versions.length === 0 ? [] : [ok(`Plugins: ${versions.join(', ')}`)]),
     ...checks, ...github.repos, ...installedChecks(service, programsFor(agents, survey.now.work)), ...nodes, ...running.checks,
     ...(config === null ? [] : agentLimits(config.owner.global).map((limit) => note(limit))),

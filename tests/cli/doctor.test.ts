@@ -117,6 +117,13 @@ describe('the agents, when the owner chose none', () => {
     expect(out).toMatch(CODEX_LIMIT)
     expect(out).toContain(TURN_OFF)
   })
+  test('Codex without prices is a note while it can be used, also if it only gives second opinions', async () => {
+    const NO_PRICE = /^note  Codex reports no dollars.*tiers cheap, mid, strong.*full job_limit_usd.*`models` and `prices`/m
+    const { out } = await (await setUp({ programs: WORKS })).doctor()
+    expect(out).toMatch(/^note  claude does the work\. codex gives the second opinions$/m)
+    expect(out).toMatch(NO_PRICE)
+    expect((await (await setUp()).doctor()).out).not.toMatch(NO_PRICE)
+  })
   test('without any, each one is a failure', async () => {
     const w = await setUp()
     w.agents.says('claude', LOGGED_OUT)

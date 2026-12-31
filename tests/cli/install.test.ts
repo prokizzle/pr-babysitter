@@ -57,6 +57,31 @@ describe('install says which agent does the work', () => {
     expect(lines.filter((l) => l.startsWith(LIMIT))).toEqual([expect.stringContaining('add an [[agent]] with name = "codex" and use = "off" to config.toml')])
     expect(w.agents.events().filter((e) => e.startsWith('stop'))).toHaveLength(2)
   })
+  describe('and that Codex has no price, in one line', () => {
+    const NO_PRICE = /^Codex reports no dollars.*/
+    const withConfig = async (text: string, ...programs: readonly string[]) => {
+      const w = world('gh', 'git', 'jq', 'claude', ...programs)
+      mkdirSync(w.paths.config, { recursive: true })
+      writeFileSync(join(w.paths.config, 'config.toml'), text)
+      return (await linesOf(w)).filter((l) => NO_PRICE.test(l))
+    }
+    const codex = (rest: string) => `[[agent]]\nname = "codex"\n${rest}\n`
+    test('also if it only gives second opinions, with what to set', async () => {
+      for (const text of ['', codex('use = "second-opinion"')]) {
+        const lines = await withConfig(text, 'codex')
+        expect(lines).toEqual([expect.stringMatching(/for the tiers cheap, mid, strong.*full job_limit_usd.*second opinions.*`models` and `prices`/)])
+      }
+    })
+    test('it names only the tiers without one', async () => {
+      expect(await withConfig(codex('prices = { cheap = { in = 1, out = 2 }, strong = { in = 1, out = 2 } }'), 'codex')).toEqual([expect.stringContaining('for the tier mid.')])
+    })
+    test('and nothing if each tier has one, if Codex is off, or if it cannot be used', async () => {
+      const price = '{ in = 1, out = 2 }'
+      expect(await withConfig(codex(`prices = { cheap = ${price}, mid = ${price}, strong = ${price} }`), 'codex')).toEqual([])
+      expect(await withConfig(codex('use = "off"'), 'codex')).toEqual([])
+      expect(await withConfig('')).toEqual([])
+    })
+  })
   test('without any, it says how to repair each, and installs all the same', async () => {
     const w = world('gh', 'git', 'jq', 'claude')
     w.agents.says('claude', LOGGED_OUT)

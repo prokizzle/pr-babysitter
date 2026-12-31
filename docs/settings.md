@@ -46,7 +46,7 @@ There are three modes:
 | `"second-opinion"` | Another agent run looks at the decision, without the reasons of the first one. If it disagrees, the first one decides again. After the retries, you are asked |
 | `"ask-me"` | babysit prepares a proposal, if possible with finished code, and waits for you |
 
-If two agents may work, the second opinion comes from the one that did not decide. Otherwise it is a new run of the same one.
+If two agents may work, the second opinion comes from the one that did not decide. Otherwise, or if that one has `use = "auto"` and failed at it, it is a new run of the same one.
 
 No mode skips the checks before a merge. Making a check easier to pass is a question to you in every mode, and no setting changes that.
 
@@ -216,6 +216,7 @@ You need no entry here. babysit finds out by itself which of Claude and Codex is
   refusal of its service during a job, such as a usage limit, is told.
 - **Both can be used:** one does the work, and the other one gives the second opinions. The other one also takes over a job for which the
   first one has no login or no service, and one at which the first one failed.
+  If an agent fails at a second opinion, a new run of the one that did the work gives it.
 - **None can be used:** the PRs that need an agent wait. You are told once, with the command for each login.
 
 **Which one does the work:** Claude, unless it fails clearly more often than Codex. babysit looks at the last 6 runs of each agent in the last 24
@@ -275,8 +276,9 @@ use = "off"
 Without a model, the agent takes its own default.
 
 Prices are for an agent that reports tokens and no dollars, such as Codex. Without a price, each of its runs counts with the full
-limit of the job. babysit then calls the sum an estimate. **So if Codex does the work, set its models and prices**, as in the example.
-Without them, about 5 runs use up the default limit of a repo and day. babysit cannot know the price by itself, because Codex
+limit of the job. babysit then calls the sum an estimate. **So if Codex is used, set its models and prices**, as in the example. That
+is also true if it only gives second opinions. Without them, about 5 runs of Codex use up the default limit of a repo and day, and then all PRs
+of the repo that need an agent wait until the next day. `babysit doctor` and `babysit install` say which prices are missing. babysit cannot know the price by itself, because Codex
 chooses its default model by your plan and does not say which one it is. The prices in the example are those of the [price page of
 OpenAI](https://developers.openai.com/api/docs/pricing) on 2026-12-31, for requests of up to 272,000 tokens. Longer ones cost more. Codex has no limit in dollars of its own, so only the time limit
 stops a run: 15 minutes for a job that reads, and 60 for one that changes code.
