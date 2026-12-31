@@ -1,13 +1,7 @@
 // What agents may cost, and how many of them may run.
-import type { AgentResult } from './ports.js'
+import type { AgentResult, Price } from './ports.js'
 import type { GlobalSettings, RepoSettings } from './settings-schema.js'
 import { localDay } from './summary.js'
-
-export interface Price {
-  // US dollars for a million tokens.
-  readonly in: number
-  readonly out: number
-}
 
 const MILLION = 1_000_000
 // Longer than any day, also one on which the clocks go back.
@@ -32,9 +26,10 @@ export const jobLimit = ({ jobLimitUsd, dailyLimitUsd }: RepoSettings, spentToda
   Math.max(0, Math.min(jobLimitUsd, dailyLimitUsd - spentToday))
 
 // What nobody knows counts as the most that it can have been, also after a login that ended: that can be in the middle of
-// a run. A plugin that knows that no model was asked reports 0 dollars.
-export const costOf = (r: AgentResult, price: Price | null, jobLimitUsd: number): { readonly usd: number; readonly estimated: boolean } => {
+// a run. A plugin that knows that no model was asked reports 0 dollars. `ownerPrice` wins over the one of the plugin.
+export const costOf = (r: AgentResult, ownerPrice: Price | null, jobLimitUsd: number): { readonly usd: number; readonly estimated: boolean } => {
   if (r.usd !== null) return { usd: r.usd, estimated: false }
+  const price = ownerPrice ?? r.price ?? null
   if (r.tokens === null || price === null) return { usd: jobLimitUsd, estimated: true }
   return { usd: (r.tokens.in * price.in + r.tokens.out * price.out) / MILLION, estimated: true }
 }

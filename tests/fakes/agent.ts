@@ -22,7 +22,7 @@ export type Answer = AgentResult | Error | ((run: AgentRun, signal: AbortSignal 
 
 type Report = CheckReport | PluginError | (() => CheckReport)
 
-export const answered = (output: unknown, over: Partial<{ usd: number | null; tokens: { in: number; out: number } | null }> = {}): AgentResult =>
+export const answered = (output: unknown, over: Partial<{ usd: number | null; tokens: { in: number; out: number } | null; price: { in: number; out: number } | null }> = {}): AgentResult =>
   ({ ok: true, output, usd: 0.5, tokens: null, ...over })
 export const failedWith = (why: Extract<AgentResult, { ok: false }>['why'], usd: number | null = 0.5): AgentResult =>
   ({ ok: false, why, detail: `it says ${why}`, usd, tokens: null })

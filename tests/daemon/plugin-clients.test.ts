@@ -95,6 +95,16 @@ describe('against a real process', () => {
     expect(await agent.run(RUN)).toEqual(result)
     expect(await agent.check({})).toEqual({ ok: true, problems: [] })
   })
+  test('the agent client, with the models and the price that the plugin knows', async () => {
+    const price = { in: 1, out: 2 }
+    const result = { ok: true, output: null, usd: null, tokens: { in: 10, out: 2 }, price }
+    const report = { ok: true, problems: [], models: { defaults: { strong: { model: 'm', isSmall: true } }, prices: { m: price } } }
+    const agent = agentClient(serving('agent', { run: result, check: report }))
+    expect(await agent.run(RUN)).toEqual(result)
+    expect(await agent.check({})).toEqual(report)
+    const wrong = agentClient(serving('agent', { run: { ...result, price: { in: -1, out: 2 } } }))
+    await expect(wrong.run(RUN)).rejects.toThrow(/run: .*price/s)
+  })
   test('the notifier client', async () => {
     const notifier = notifierClient(serving('notifier', { notify: {} }))
     expect(await notifier.notify(NOTICE)).toEqual({})

@@ -10,7 +10,7 @@ import { NOW, someSettings } from '../fakes/facts.js'
 const parsed = parseOwnerConfig('', [])
 if (!parsed.ok) throw new Error(parsed.errors.join('\n'))
 const GLOBAL: GlobalSettings = globalSettings(parsed.value)
-const result = (over: Partial<Pick<AgentResult, 'usd' | 'tokens'>>): AgentResult => ({ ok: true, output: null, usd: null, tokens: null, ...over })
+const result = (over: Partial<Pick<AgentResult, 'usd' | 'tokens' | 'price'>>): AgentResult => ({ ok: true, output: null, usd: null, tokens: null, ...over })
 
 describe('what a job cost', () => {
   const PRICE = { in: 2, out: 10 }
@@ -19,6 +19,13 @@ describe('what a job cost', () => {
     expect(costOf(result({ usd: 0.12, tokens: TOKENS }), PRICE, 5)).toEqual({ usd: 0.12, estimated: false }))
   test('tokens use the prices for a million of them', () =>
     expect(costOf(result({ tokens: TOKENS }), PRICE, 5)).toEqual({ usd: 2, estimated: true }))
+  test('without a price of the owner, the one that the agent reports for its model counts', () => {
+    const own = result({ tokens: TOKENS, price: { in: 4, out: 20 } })
+    expect(costOf(own, null, 5)).toEqual({ usd: 4, estimated: true })
+    expect(costOf(own, PRICE, 5)).toEqual({ usd: 2, estimated: true })
+    expect(costOf(result({ tokens: TOKENS, price: null }), null, 5)).toEqual({ usd: 5, estimated: true })
+    expect(costOf(result({ price: PRICE }), null, 5)).toEqual({ usd: 5, estimated: true })
+  })
   test('a plugin that knows that no model was asked says so', () =>
     expect(costOf({ ok: false, why: 'login', detail: '', usd: 0, tokens: null }, PRICE, 5)).toEqual({ usd: 0, estimated: false }))
   test.each([

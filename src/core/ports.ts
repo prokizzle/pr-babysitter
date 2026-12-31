@@ -105,9 +105,17 @@ export interface AgentRun {
   readonly limitMs: number
 }
 
+// US dollars for a million tokens.
+export interface Price {
+  readonly in: number
+  readonly out: number
+}
+
 interface AgentCost {
   readonly usd: number | null
   readonly tokens: { readonly in: number; readonly out: number } | null
+  // Of the model that ran, for an agent that reports no dollars. Without it, the plugin knows none.
+  readonly price?: Price | null | undefined
 }
 
 export type AgentResult =
@@ -119,7 +127,20 @@ export type AgentResult =
       readonly detail: string
     })
 
+// What a plugin knows of the models of its agent.
+export interface AgentModels {
+  // The model that a tier gets if the owner names none. A tier that is not here gets one that the plugin cannot name.
+  readonly defaults: Readonly<Partial<Record<AgentRun['tier'], { readonly model: string; readonly isSmall: boolean }>>>
+  // By the name of the model.
+  readonly prices: Readonly<Record<string, Price>>
+}
+
+export interface AgentReport extends CheckReport {
+  readonly models?: AgentModels | undefined
+}
+
 export interface Agent extends Checkable {
+  check(p: Nothing): Promise<AgentReport>
   run(p: AgentRun, signal?: AbortSignal): Promise<AgentResult>
 }
 

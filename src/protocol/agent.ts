@@ -3,24 +3,31 @@ import { z } from 'zod'
 import type { Agent } from '../core/ports.js'
 import { CHECK, type MethodsOf } from './messages.js'
 
-export type { Agent, AgentResult, AgentRun, Checkable, CheckReport, Nothing } from '../core/ports.js'
+export type { Agent, AgentModels, AgentReport, AgentResult, AgentRun, Checkable, CheckReport, Nothing, Price } from '../core/ports.js'
 
 const text = z.string()
 const path = z.string().min(1)
 const count = z.int().nonnegative()
+const tier = z.enum(['cheap', 'mid', 'strong'])
+const price = z.object({ in: z.number().nonnegative(), out: z.number().nonnegative() })
+const models = z.object({
+  defaults: z.partialRecord(tier, z.object({ model: z.string().min(1), isSmall: z.boolean() })),
+  prices: z.record(text, price),
+})
 const cost = {
   usd: z.number().nonnegative().nullable(),
   tokens: z.object({ in: count, out: count }).nullable(),
+  price: price.nullish(),
 }
 
 export const AGENT_METHODS: MethodsOf<Agent> = {
-  check: CHECK,
+  check: { params: CHECK.params, result: CHECK.result.extend({ models: models.optional() }) },
   run: {
     params: z.object({
       cwd: path,
       prompt: text,
       schema: z.record(text, z.unknown()),
-      tier: z.enum(['cheap', 'mid', 'strong']),
+      tier,
       model: z.string().min(1).nullable(),
       writable: z.boolean(),
       sandbox: z.boolean(),

@@ -136,6 +136,15 @@ describe('which agent runs it', () => {
     await w.run('decide')
     expect(runs(w).map((r) => r.model)).toEqual(['big', null])
   })
+  test.each([
+    ['at the price that it reports', '', 2],
+    ['at the price of the owner, if there is one', '[[agent]]\nname = "claude"\nprices = { mid = { in = 1, out = 1 } }\n', 1],
+  ])('has its tokens booked %s', async (_, config, usd) => {
+    const w = jobsWorld(config)
+    w.agents.answerNext(answered(ANSWERS.decide, { usd: null, tokens: { in: 1_000_000, out: 0 }, price: { in: 2, out: 10 } }))
+    await w.run('decide')
+    expect(w.spent()).toEqual({ usd, estimated: true })
+  })
 })
 
 describe('while no agent can be used', () => {
