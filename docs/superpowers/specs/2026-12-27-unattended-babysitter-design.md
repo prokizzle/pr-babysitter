@@ -314,6 +314,7 @@ job starts.
 an agent that reports only tokens, use a price table in the config; with no price known, count the full
 per-job limit. For subscription users the number is an estimate, and `status` says so. The per-job
 limit is enforced by the agent where it supports that, otherwise by the time limit.
+[Owner, 2026-12-31] Codex gets a default model with its real price: for each tier the best one that its login offers. The owner's own models and prices win.
 
 ## Settings
 

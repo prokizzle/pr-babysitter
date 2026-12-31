@@ -113,10 +113,14 @@ Every kind has the method `check`. Its `params` are empty. It says whether the p
 | `denyWrite` | Folders in which the job must not change anything, also if a folder above is open: the `.git` folder of the clone. A worktree has its git data there, and git runs what it says |
 | `limitUsd`, `limitMs` | What the job may cost, and how long it may take |
 
-The answer has the output, and what it cost. `usd` and `tokens` can be `null` if you do not know them:
+If `model` is `null`, the plugin chooses the model.
+
+The answer has the output, and what it cost. `usd` and `tokens` can be `null` if you do not know them. If you know tokens and no dollars,
+you can add `price`: what the model that ran costs, in US dollars for a million tokens. A price of the owner wins over it:
 
 ```json
 {"id":4,"result":{"ok":true,"output":{},"usd":0.12,"tokens":{"in":1200,"out":300}}}
+{"id":6,"result":{"ok":true,"output":{},"usd":null,"tokens":{"in":1200,"out":300},"price":{"in":2,"out":10}}}
 {"id":5,"result":{"ok":false,"why":"login","detail":"The login has expired","usd":0,"tokens":null}}
 ```
 
@@ -127,6 +131,13 @@ agent with `use = "auto"`: if it fails clearly more often than another one, the 
 
 It is the plugin that has to keep to `writable`, `sandbox`, `denyRead`, `denyWrite` and the limits. babysit cannot see whether it does. Nobody
 has tested the sandbox of an agent that you add. `doctor` says so.
+
+The answer to `check` can also have `models`: which model each tier gets if the owner names none, whether that is a small one, and the prices
+that the plugin knows. `doctor` and `install` use it only for Codex now:
+
+```json
+{"id":1,"result":{"ok":true,"problems":[],"models":{"defaults":{"cheap":{"model":"tiny","isSmall":true}},"prices":{"tiny":{"in":0.1,"out":0.5}}}}}
+```
 
 ## In TypeScript
 

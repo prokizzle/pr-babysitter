@@ -19,7 +19,9 @@ It looks at **every open PR** of a repo that you add, not only at yours. For eac
 It writes on GitHub with your login, so its comments, pushes and merges carry your name.
 
 Looking costs no money: that part is ordinary code. Agents (Claude Code and Codex, whichever has a login) work only when a
-PR needs reading, thinking or a change. By default they may cost 25 US dollars per repo and day.
+PR needs reading, thinking or a change. By default they may cost 25 US dollars per repo and day. Claude reports what a run cost. For
+Codex, babysit [estimates it](docs/settings.md#models-and-prices-of-codex) from the tokens and the list price of the model, which it chooses
+from those that your login offers.
 
 While something moves, it looks at a repo every minute. When a repo is quiet, the gaps grow to at most 15 minutes. While
 the Mac sleeps, nothing happens. It goes on when the Mac wakes up.

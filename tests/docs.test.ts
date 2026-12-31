@@ -15,6 +15,7 @@ import { nameFor } from '../src/daemon/notice-rules.js'
 import { targetsOf } from '../src/daemon/notifiers.js'
 import { worktreesFolder } from '../src/daemon/state.js'
 import { buildClaudeArgs } from '../src/plugins/claude/command-line.js'
+import { PRICES } from '../src/plugins/codex/models.js'
 import { CLOSED_IN_HOME } from '../src/sandbox/credential-paths.js'
 import { on } from './fakes/decide.js'
 import { aComment, HEAD, NOW, read, writer } from './fakes/facts.js'
@@ -40,6 +41,7 @@ const modelOf = (tier: 'cheap' | 'mid' | 'strong'): string => {
 const toml = (value: string | number | boolean): string => `\`${JSON.stringify(value)}\``
 const NONE = 'none'
 const REQUIRED = 'must be set'
+const IN_CODEX = (words: string): string => `[${words}](#models-and-prices-of-codex)`
 
 // What the table of each key has to say as its default. A new key of the schema has to get its place here.
 const DEFAULTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
@@ -59,8 +61,8 @@ const DEFAULTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   '[[agent]]': {
     name: REQUIRED,
     use: `${toml(BUILT_IN_AGENTS['claude'] ?? '')} for claude, ${toml(BUILT_IN_AGENTS['codex'] ?? '')} for codex, ${REQUIRED} for a plugin`,
-    ...Object.fromEntries((['cheap', 'mid', 'strong'] as const).map((t) => [`models.${t}`, `${toml(modelOf(t))} for claude, ${NONE} for others`])),
-    'prices.cheap': NONE, 'prices.mid': NONE, 'prices.strong': NONE,
+    ...Object.fromEntries((['cheap', 'mid', 'strong'] as const).map((t) => [`models.${t}`, `${toml(modelOf(t))} for claude, ${IN_CODEX('by login')} for codex, ${NONE} for others`])),
+    ...Object.fromEntries(['prices.cheap', 'prices.mid', 'prices.strong'].map((key) => [key, `${IN_CODEX('known for some models')} for codex, ${NONE} for others`])),
   },
   '[[notify]]': {
     plugin: `${REQUIRED}; without any \`[[notify]]\`, ${targetsOf(global).map((t) => toml(t.plugin)).join()}`,
@@ -207,4 +209,9 @@ describe('the promise not to merge while something is open', () => {
     expect(promise.replace(/\s+/g, ' ')).toContain(exception)
   })
   test('links to the setting', () => expect(promise).toContain('](docs/settings.md#defaults)'))
+})
+
+test('the models of Codex are in the settings with their prices, in the order of the program', () => {
+  const rows = [...textOf('docs/settings.md').matchAll(/^\| `(gpt-[^`]+)` \| ([\d.]+) \| ([\d.]+) \|$/gm)]
+  expect(rows.map(([, model, input, out]) => [model, { in: Number(input), out: Number(out) }])).toEqual(Object.entries(PRICES))
 })

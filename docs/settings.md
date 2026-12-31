@@ -235,8 +235,8 @@ models = { cheap = "haiku", mid = "sonnet", strong = "opus" }
 
 [[agent]]
 name = "codex"
-models = { cheap = "gpt-6-luna", mid = "gpt-6.2-sol", strong = "gpt-6.3-astra" }
-prices = { cheap = { in = 0.10, out = 0.50 }, mid = { in = 2, out = 10 }, strong = { in = 8, out = 40 } }
+models = { strong = "gpt-6.2-sol" }
+prices = { strong = { in = 2, out = 10 } }
 ```
 
 What `use` means:
@@ -266,22 +266,56 @@ use = "off"
 |---|---|---|---|
 | `name` | `"claude"`, `"codex"`, or the name of a `[[plugin]]` | must be set | Which agent this is about |
 | `use` | `"auto"`, `"off"`, `"second-opinion"` or `"everything"` | `"auto"` for claude, `"auto"` for codex, must be set for a plugin | What it may do |
-| `models.cheap` | the name of a model | `"haiku"` for claude, none for others | For reading comments, and for the first look at a log |
-| `models.mid` | the name of a model | `"sonnet"` for claude, none for others | For most changes, for the second look at a log, and for the review of a change to a test or CI file |
-| `models.strong` | the name of a model | `"opus"` for claude, none for others | For refactors, hard calls, and the second opinion on a hard call |
-| `prices.cheap` | `{ in = 1, out = 2 }` | none | US dollars for a million tokens in and out |
-| `prices.mid` | the same | none | The same |
-| `prices.strong` | the same | none | The same |
+| `models.cheap` | the name of a model | `"haiku"` for claude, [by login](#models-and-prices-of-codex) for codex, none for others | For reading comments, and for the first look at a log |
+| `models.mid` | the name of a model | `"sonnet"` for claude, [by login](#models-and-prices-of-codex) for codex, none for others | For most changes, for the second look at a log, and for the review of a change to a test or CI file |
+| `models.strong` | the name of a model | `"opus"` for claude, [by login](#models-and-prices-of-codex) for codex, none for others | For refactors, hard calls, and the second opinion on a hard call |
+| `prices.cheap` | `{ in = 1, out = 2 }` | [known for some models](#models-and-prices-of-codex) for codex, none for others | US dollars for a million tokens in and out |
+| `prices.mid` | the same | [known for some models](#models-and-prices-of-codex) for codex, none for others | The same |
+| `prices.strong` | the same | [known for some models](#models-and-prices-of-codex) for codex, none for others | The same |
 
-Without a model, the agent takes its own default.
+Without a model, an agent of a `[[plugin]]` takes its own default.
 
 Prices are for an agent that reports tokens and no dollars, such as Codex. Without a price, each of its runs counts with the full
-limit of the job. babysit then calls the sum an estimate. **So if Codex is used, set its models and prices**, as in the example. That
-is also true if it only gives second opinions. Without them, about 5 runs of Codex use up the default limit of a repo and day, and then all PRs
-of the repo that need an agent wait until the next day. `babysit doctor` and `babysit install` say which prices are missing. babysit cannot know the price by itself, because Codex
-chooses its default model by your plan and does not say which one it is. The prices in the example are those of the [price page of
-OpenAI](https://developers.openai.com/api/docs/pricing) on 2026-12-31, for requests of up to 272,000 tokens. Longer ones cost more. Codex has no limit in dollars of its own, so only the time limit
-stops a run: 15 minutes for a job that reads, and 60 for one that changes code.
+limit of the job. In both cases babysit calls the sum an estimate.
+
+Codex has no limit in dollars of its own, so only the time limit stops a run: 15 minutes for a job that reads, and 60 for one that
+changes code.
+
+### Models and prices of Codex
+
+Which models Codex has depends on your login. babysit asks Codex for the list, and takes for each tier the first of these that is on it:
+
+- `strong`: astra, sol, luna
+- `mid`: sol, luna
+- `cheap`: luna
+
+Of each of these kinds it takes the first one of this table. The prices are US dollars for a million tokens in and out:
+
+| Model | In | Out |
+|---|---|---|
+| `gpt-6.3-astra` | 8 | 40 |
+| `gpt-6.2-astra` | 8 | 40 |
+| `gpt-6-astra` | 10 | 50 |
+| `gpt-6.2-sol` | 2 | 10 |
+| `gpt-6.1-sol` | 2 | 10 |
+| `gpt-6-sol` | 2 | 10 |
+| `gpt-6-luna` | 0.1 | 0.5 |
+| `gpt-5.6-luna` | 0.2 | 1.2 |
+
+They are those of the [price page of OpenAI](https://developers.openai.com/api/docs/pricing) on 2026-12-31, for requests of up to
+272,000 tokens. Longer ones cost more, and tokens from the cache cost less. babysit looks at neither, so its sum can be too low or too
+high. With a plan of ChatGPT you do not pay these prices, but the sum still counts for the daily limit.
+
+`babysit doctor` and `babysit install` name the model of each tier. They also say if your login has only a luna model for `strong`:
+then the hard decisions and the second opinions of Codex can be weaker.
+
+Your own `models` and `prices` win. If you name a model of the table, you need no price. **If you name another model, set its price too.**
+If babysit cannot read the list, or knows no model on it, Codex takes its own default and does not say which one that is. Without a price
+of yours, each of its runs then counts with the full limit of the job. About 5 runs use up the default limit of a repo and day, and then
+all PRs of the repo that need an agent wait until the next day. `babysit doctor` and `babysit install` name the tiers without a price.
+
+babysit keeps the list for up to 6 hours in `~/.local/state/babysit`. It asks again after another login, and when Codex refuses a model
+that babysit chose. That job then runs once more with the default of Codex.
 
 Claude needs its login: `claude auth login`. Codex needs its own: `codex login`, which can also store an API key. A key in the environment
 is not passed on.
