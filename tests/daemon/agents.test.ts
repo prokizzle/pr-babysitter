@@ -14,22 +14,27 @@ const settings = (text: string) => {
 const uses = (text: string) => agentsInUse(settings(text)).map(({ name, use }) => [name, use])
 const MINE = '[[plugin]]\nname = "mine"\ncommand = ["/x/mine", "a"]\n'
 
-// Codex cannot keep a command away from the environment of the owner's other programs. Only the owner can accept that.
-test('Claude does everything, and Codex nothing until the owner has chosen', () => {
-  expect(BUILT_IN_AGENTS).toEqual({ claude: 'everything', codex: 'off' })
-  expect(uses('')).toEqual([['claude', 'everything']])
-  expect(uses('[[agent]]\nname = "codex"\nmodels = { cheap = "gpt-x" }')).toEqual([['claude', 'everything']])
+// Codex cannot keep a command away from the environment of the owner's other programs, so Claude is before it.
+test('both are automatic until the owner has chosen, and Claude is always the first', () => {
+  expect(BUILT_IN_AGENTS).toEqual({ claude: 'auto', codex: 'auto' })
+  expect(uses('')).toEqual([['claude', 'auto'], ['codex', 'auto']])
+  // An entry that only names a model changes nothing.
+  expect(uses('[[agent]]\nname = "claude"\nmodels = { cheap = "x" }')).toEqual([['claude', 'auto'], ['codex', 'auto']])
+  expect(uses('[[agent]]\nname = "codex"\nuse = "auto"\n[[agent]]\nname = "claude"\nuse = "auto"')).toEqual([['claude', 'auto'], ['codex', 'auto']])
 })
+test('a plugin can be automatic too, and is after those that come with the program', () =>
+  expect(uses(`[[agent]]\nname = "mine"\nuse = "auto"\n${MINE}`)).toEqual([['claude', 'auto'], ['codex', 'auto'], ['mine', 'auto']]))
 test('what the owner chose counts, and an agent that is not named keeps its default', () => {
-  expect(uses('[[agent]]\nname = "codex"\nuse = "second-opinion"')).toEqual([['claude', 'everything'], ['codex', 'second-opinion']])
+  expect(uses('[[agent]]\nname = "codex"\nuse = "second-opinion"')).toEqual([['claude', 'auto'], ['codex', 'second-opinion']])
   expect(uses('[[agent]]\nname = "claude"\nuse = "off"\n[[agent]]\nname = "codex"\nuse = "everything"')).toEqual([['codex', 'everything']])
-  expect(uses('[[agent]]\nname = "claude"\nuse = "off"')).toEqual([])
+  expect(uses('[[agent]]\nname = "claude"\nuse = "off"\n[[agent]]\nname = "codex"\nuse = "off"')).toEqual([])
 })
 test('an agent comes with its models, its prices and the way to start it', () => {
   const text = `[[agent]]\nname = "claude"\nmodels = { mid = "m" }\n[[agent]]\nname = "mine"\nuse = "everything"\nprices = { mid = { in = 1, out = 2 } }\n${MINE}`
   expect(agentErrors(settings(text))).toEqual([])
   expect(agentsInUse(settings(text))).toEqual([
-    { name: 'claude', use: 'everything', models: { mid: 'm' }, prices: {}, command: null },
+    { name: 'claude', use: 'auto', models: { mid: 'm' }, prices: {}, command: null },
+    { name: 'codex', use: 'auto', models: {}, prices: {}, command: null },
     { name: 'mine', use: 'everything', models: {}, prices: { mid: { in: 1, out: 2 } }, command: ['/x/mine', 'a'] },
   ])
 })

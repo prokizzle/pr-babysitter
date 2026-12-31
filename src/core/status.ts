@@ -1,5 +1,6 @@
 // What `status` shows, and the short sentence that it has for each PR.
 import type { Action } from './actions.js'
+import type { AgentsNow } from './agent-order.js'
 import type { decide } from './decide.js'
 import type { PrFacts } from './facts.js'
 
@@ -49,6 +50,8 @@ export interface OpenProblem {
 export interface StatusView {
   readonly repos: readonly RepoStatus[]
   readonly problems: readonly OpenProblem[]
+  // Which agent does the work, and why. null: the program has none.
+  readonly agents: AgentsNow | null
   readonly today: {
     readonly merged: number
     readonly hardCalls: number

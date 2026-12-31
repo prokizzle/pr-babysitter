@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, test, vi } from 'vitest'
 import type { Machine } from '../../src/cli/context.js'
 import { PluginError, type PluginHandle } from '../../src/daemon/plugin-host.js'
+import type { CheckReport } from '../../src/core/ports.js'
 import type { PluginKind } from '../../src/protocol/messages.js'
 import { aBabysit, aHome, makeClone, runWith } from '../fakes/babysit.js'
 import { fakeAgents, LOGGED_OUT } from '../fakes/agent.js'
@@ -15,6 +16,9 @@ const APP = 'a/app'
 const SECRET = ['ghp', 'a1B2'.repeat(9)].join('_')
 const HOUR = 3_600_000
 const CODEX_LIMIT = /also in a job that only reads, Codex can read the environment, and so the tokens, of your other running programs/
+
+const NO_CODEX: CheckReport = { ok: false, problems: [{ what: 'codex was not found', fix: 'Install Codex' }] }
+const OFF = '[[agent]]\nname = "codex"\nuse = "off"\n'
 
 const saysHello = (handle: PluginHandle, kind: PluginKind, name: string): PluginHandle =>
   ({ ...handle, hello: { protocol: 1, kind, name, version: '0.1.0' } })
@@ -30,10 +34,11 @@ interface Setup {
 const setUp = async ({ settings = '', programs = ['gh', 'git', 'jq', 'claude'], machine = {}, isInstalled = true }: Setup = {}) => {
   const b = await aBabysit([APP], settings)
   await b.run('add', b.clone(APP))
-  const bin = programsIn(join(b.home, 'bin'), 'gh', 'git', 'jq', 'claude', 'node', 'main.js')
+  const bin = programsIn(join(b.home, 'bin'), 'gh', 'git', 'jq', 'claude', 'codex', 'node', 'main.js')
   const launchctl = fakeLaunchctl()
   // Apart from those that the background program starts.
   const agents = fakeAgents()
+  if (!programs.includes('codex')) agents.says('codex', NO_CODEX)
   const own = aMachine({
     node: join(bin, 'node'), script: join(bin, 'main.js'), path: bin, launchctl: launchctl.run,
     starters: {
@@ -45,7 +50,7 @@ const setUp = async ({ settings = '', programs = ['gh', 'git', 'jq', 'claude'], 
   })
   const on = (...args: readonly string[]) => runWith(b.home, args, { machine: own, now: b.clock.now })
   if (isInstalled) await on('install')
-  for (const name of ['gh', 'git', 'jq', 'claude'].filter((p) => !programs.includes(p))) rmSync(join(bin, name))
+  for (const name of ['gh', 'git', 'jq', 'claude', 'codex'].filter((p) => !programs.includes(p))) rmSync(join(bin, name))
   await vi.waitFor(async () => expect(JSON.parse((await b.run('status', '--json')).out).repos[0]?.checkedAt).not.toBeNull(), 5000)
   return { ...b, bin, launchctl, agents, own, on, doctor: (...args: readonly string[]) => on('doctor', ...args) }
 }
@@ -59,7 +64,7 @@ describe('when all is well', () => {
     expect({ code, err }).toEqual({ code: 0, err: '' })
     for (const line of [
       /^ok    Node 24\.13\.0/m, /^ok    gh, git and jq work, and GitHub accepts the login$/m, /^ok    claude works, and has a login$/m,
-      /^ok    osascript runs\. Whether macOS shows its notifications can only be seen on the screen\.$/m, /^ok    Plugins: github 0\.1\.0, claude 0\.1\.0, macos 0\.1\.0$/m, /^ok    The config is valid$/m,
+      /^ok    osascript runs\. Whether macOS shows its notifications can only be seen on the screen\.$/m, /^ok    Plugins: github 0\.1\.0, claude 0\.1\.0, codex 0\.1\.0, macos 0\.1\.0$/m, /^ok    The config is valid$/m,
       /^ok    a\/app: its clone is at /m, /^ok    a\/app: \.babysit\.toml: there is none$/m, /^ok    a\/app: last checked 0 min ago$/m,
       /^ok    The service is installed and loaded$/m, /^ok    The background program answers$/m,
       /^note  Claude: .*Claude Code 2\.1\.358/m,
@@ -82,39 +87,83 @@ describe('when all is well', () => {
   test('nothing is changed, and every plugin that it started is stopped', async () => {
     const w = await setUp()
     const before = w.launchctl.changes()
+    const { length } = w.agents.events()
     await w.doctor()
     expect(w.launchctl.changes()).toEqual(before)
-    expect(w.agents.events()).toEqual(['start claude', 'stop claude'])
+    expect(w.agents.events().slice(length).toSorted()).toEqual(['start claude', 'start codex', 'stop claude', 'stop codex'])
     expect(w.fake.effects()).toEqual([])
   })
 })
 
+const WORKS = ['gh', 'git', 'jq', 'claude', 'codex']
+const TURN_OFF = 'add an [[agent]] with name = "codex" and use = "off" to config.toml'
+
+describe('the agents, when the owner chose none', () => {
+  test('one that is not there is a note and no failure, and it is said who does the work', async () => {
+    const w = await setUp()
+    const { code, out } = await w.doctor()
+    expect(code).toBe(0)
+    expect(out).toMatch(/^note  codex was not found\. That is no problem, because claude works\. To use it too: Install Codex$/m)
+    expect(out).toMatch(/^note  claude does the work\. It gives the second opinions too, because codex was not found$/m)
+    // It is said only once.
+    expect(out).not.toContain('The service cannot find')
+  })
+  test('so too for the other one, and the limit of Codex comes with a way out', async () => {
+    const w = await setUp({ programs: WORKS })
+    w.agents.says('claude', LOGGED_OUT)
+    const { code, out } = await w.doctor()
+    expect(code).toBe(0)
+    expect(out).toMatch(/^note  codex does the work, because claude: it is not logged in\./m)
+    expect(out).toMatch(CODEX_LIMIT)
+    expect(out).toContain(TURN_OFF)
+  })
+  test('without any, each one is a failure', async () => {
+    const w = await setUp()
+    w.agents.says('claude', LOGGED_OUT)
+    const { code, out } = await w.doctor()
+    expect(code).toBe(1)
+    expect(failures(out)).toEqual(['FAIL  claude: it is not logged in', 'FAIL  codex was not found'])
+    expect(out).toContain('Fix: Run: login\n')
+    expect(out).toContain('note  no agent can be used: claude: it is not logged in; codex was not found')
+  })
+  test('one that only the service cannot find does no work, and is a note', async () => {
+    const w = await setUp({ programs: WORKS })
+    rmSync(join(w.bin, 'claude'))
+    const { code, out } = await w.doctor()
+    expect(code).toBe(0)
+    expect(out).toMatch(/^note  codex does the work, because the service cannot find claude in its PATH\./m)
+  })
+  test('the last runs count, which only the background program knows', async () => {
+    const w = await setUp({ programs: WORKS })
+    const db = new DatabaseSync(join(w.paths.state, 'journal.db'))
+    const add = db.prepare("INSERT INTO events (at, repo, pr, type, action_id, reason, data) VALUES (?, '', NULL, 'agent.ran', NULL, 'r', ?)")
+    for (let n = 0; n < 4; n += 1) add.run(w.clock.now() - 1000, JSON.stringify({ agent: 'claude', why: 'crash', repo: APP, pr: 1, kind: 'decide', problem: 'p' }))
+    db.close()
+    expect((await w.doctor()).out).toMatch(/^note  codex does the work, because claude failed 4 of its last 4 runs\. claude gives the second opinions$/m)
+    const { agents } = JSON.parse((await w.run('status', '--json')).out)
+    expect(agents).toMatchObject({ work: 'codex', secondOpinions: 'claude', isUsual: false, agents: [{ name: 'claude', runs: 4, faults: 4 }, { name: 'codex' }] })
+    expect((await w.run('status')).out).toMatch(/^Agents: codex does the work, because claude failed/m)
+  })
+})
 describe('an agent', () => {
   test('that is off is not started, and the limit of Codex is named all the same', async () => {
-    const w = await setUp()
+    const w = await setUp({ settings: OFF })
     const { out } = await w.doctor()
     expect(w.agents.events().join()).not.toContain('codex')
     expect(out).toMatch(CODEX_LIMIT)
     expect(out).toContain('Codex is off')
   })
-  test('that is on is started, and its limit comes with a way out', async () => {
+  test('that the owner named fails as ever, also while another one works', async () => {
     const w = await setUp({ settings: '[[agent]]\nname = "codex"\nuse = "everything"\n' })
-    const { out } = await w.doctor()
-    expect(w.agents.events()).toContain('start codex')
-    expect(out).toMatch(CODEX_LIMIT)
-    expect(out).toContain('use = "off"')
-    // It is not where the service looks for it.
-    expect(failures(out)).toEqual([expect.stringContaining('The service cannot find codex')])
-  })
-  test('without a login fails, with the fix', async () => {
-    const w = await setUp()
-    w.agents.says('claude', LOGGED_OUT)
     const { code, out } = await w.doctor()
+    expect(w.agents.events()).toContain('start codex')
     expect(code).toBe(1)
-    expect(out).toContain('FAIL  claude: it is not logged in\n      Fix: Run: login\n')
+    expect(out).toContain('use = "off"')
+    // It is also not where the service looks for it.
+    expect(failures(out)).toEqual(['FAIL  codex was not found', expect.stringContaining('The service cannot find codex')])
   })
   test('that fails with words of its own shows none of them', async () => {
-    const w = await setUp()
+    const w = await setUp({ settings: OFF })
     w.agents.says('claude', new PluginError('failed', `claude: error: logged in as olga with ${SECRET}`))
     const { code, out } = await w.doctor()
     expect(code).toBe(1)
@@ -231,7 +280,7 @@ describe('what is wrong is named with its fix, and the code is 1:', () => {
   })
   test('a launchctl that cannot be run hides nothing that the file of the service shows', async () => {
     const launchctl: Machine['launchctl'] = async () => { throw new Error('/bin/launchctl could not be run: ENOENT') }
-    const w = await setUp({ programs: ['gh', 'git', 'jq'] })
+    const w = await setUp({ settings: OFF, programs: ['gh', 'git', 'jq'] })
     rmSync(join(w.bin, 'main.js'))
     const doctor = () => runWith(w.home, ['doctor'], { machine: { ...w.own, launchctl }, now: w.clock.now })
     const { out } = await doctor()

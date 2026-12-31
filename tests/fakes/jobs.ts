@@ -12,7 +12,11 @@ import { aComment, aKnown, aPr, NOW, read, someSettings } from './facts.js'
 import { journal, REPO } from './journal.js'
 import { aWorktree } from './worktree.js'
 
-export const CODEX = '[[agent]]\nname = "codex"\nuse = "everything"\n'
+const agent = (name: string, use: string) => `[[agent]]\nname = "${name}"\nuse = "${use}"\n`
+export const CODEX = agent('codex', 'everything')
+// The owner named them, so nothing is chosen automatically.
+export const BOTH = agent('claude', 'everything') + CODEX
+export const ONLY_CLAUDE = agent('claude', 'everything') + agent('codex', 'off')
 
 const INPUTS: Partial<Record<JobKind, unknown>> = {
   read_comments: { comments: [{ id: 'issue-1', version: 'v1' }] },
@@ -29,7 +33,7 @@ export const aRequest = (kind: JobKind, over: Partial<JobRequest> = {}): JobRequ
 
 export const LOG_TEXT = 'Error: expected 1\n'
 
-export const jobsWorld = (config = '', start?: (t: AgentTarget) => PluginHandle) => {
+export const jobsWorld = (config = ONLY_CLAUDE, start?: (t: AgentTarget) => PluginHandle) => {
   const parsed = parseOwnerConfig(config, [])
   if (!parsed.ok) throw new Error(parsed.errors.join('\n'))
   const w = aWorktree()

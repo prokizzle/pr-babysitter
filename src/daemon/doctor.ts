@@ -2,7 +2,8 @@
 // the background program, or without it, and starts plugins of its own.
 import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import type { CheckReport, Clone, Forge } from '../core/ports.js'
+import type { AgentsNow } from '../core/agent-order.js'
+import type { Clone, Forge } from '../core/ports.js'
 import { parseRepoConfig } from '../core/repo-config.js'
 import { resolveSettings } from '../core/settings.js'
 import type { RepoConfig } from '../core/settings-schema.js'
@@ -11,7 +12,8 @@ import type { ServiceState } from '../service/launchd.js'
 import { AGENT_PROGRAMS, isOnPath, NEEDED_PROGRAMS } from '../shared/find-program.js'
 import { NODE_MAJOR } from '../shared/node-version.js'
 import type { Paths } from '../shared/paths.js'
-import { agentsInUse, startAgent, type AgentTarget } from './agents.js'
+import { surveyAgents } from './agent-survey.js'
+import { startAgent, type AgentTarget } from './agents.js'
 import { startGitHub } from './built-in.js'
 import { parseConfig, readTexts, type Config } from './config-files.js'
 import { unknownEvents } from './config-store.js'
@@ -19,17 +21,13 @@ import { reasonOf } from './context.js'
 import { LOG_FILE } from './log-file.js'
 import { DESKTOP, startNotifier, targetsOf, type StartNotifier } from './notifiers.js'
 import { logSafe } from './plugin-calls.js'
-import { agentClient, forgeClient, notifierClient } from './plugin-clients.js'
-import { PluginError, type Log, type PluginHandle } from './plugin-host.js'
+import { askAgents, askPlugin, during, failed, note, ok, unheard, type Asked, type AskedAgent, type Check } from './plugin-checks.js'
+import { forgeClient, notifierClient } from './plugin-clients.js'
+import { type Log, type PluginHandle } from './plugin-host.js'
 import { REPO_FILE } from './repo-file.js'
 import { agentLimits, withoutSandbox } from './sandbox-limits.js'
 
-export interface Check {
-  // note: good to know, but nothing is broken.
-  readonly status: 'ok' | 'note' | 'failed'
-  readonly what: string
-  readonly fix: string | null
-}
+export type { Check } from './plugin-checks.js'
 
 export interface Starters {
   readonly startForge: (log: Log) => PluginHandle
@@ -60,10 +58,6 @@ const INSTALL = 'Run: babysit install'
 // An install puts a new file in the place of the old one, whoever owns that. For this it needs only the folder.
 const REPLACE = `${INSTALL}. If it cannot write the file, first run: sudo chown "$USER" ~/Library/LaunchAgents && chmod u+rwx ~/Library/LaunchAgents`
 
-const ok = (what: string): Check => ({ status: 'ok', what, fix: null })
-const note = (what: string, fix: string | null = null): Check => ({ status: 'note', what, fix })
-const failed = (what: string, fix: string): Check => ({ status: 'failed', what, fix })
-
 const isGoodNode = (version: string): boolean => version.split('.')[0] === NODE_MAJOR
 const OTHER_NODE = `Install Node ${NODE_MAJOR}. Then run with it: babysit install`
 
@@ -81,51 +75,6 @@ const nodeOfService = async ({ node, versionOf }: DoctorDeps, { installed }: Ser
     return [failed(`The service starts ${installed.node}, which does not say its version: ${reasonOf(error)}`, OTHER_NODE)]
   }
 }
-
-// What a plugin prints goes nowhere, because it can be what a login command said.
-const unheard: Log = () => {}
-
-interface Asked {
-  readonly checks: readonly Check[]
-  // null: it did not get so far.
-  readonly version: string | null
-}
-
-// The words of the host say why a plugin does not run. Those of the plugin itself can hold what a login command printed.
-const failedToAsk = (name: string, error: unknown): Check =>
-  error instanceof PluginError && (error.code === 'down' || error.code === 'refused')
-    ? failed(error.message, 'Correct its command in config.toml, or update it')
-    : failed(`${name}: its plugin could not check it`, `Try again. If that does not help, update babysit and ${name}`)
-
-const askPlugin = async (
-  { name, isGood, prefix = `${name}: ` }: { readonly name: string; readonly isGood: string; readonly prefix?: string },
-  handle: PluginHandle,
-  check: () => Promise<CheckReport>,
-): Promise<Asked> => {
-  try {
-    const report = await check()
-    const version = `${handle.hello?.name ?? name} ${handle.hello?.version ?? '(of an unknown version)'}`
-    if (report.ok) return { checks: [ok(isGood)], version }
-    const problems = report.problems.map(({ what, fix }) => failed(`${prefix}${what}`, fix))
-    return { checks: problems.length > 0 ? problems : [failed(`${name} does not work, and does not say why`, `Update ${name}`)], version }
-  } catch (error) {
-    return { checks: [failedToAsk(name, error)], version: null }
-  }
-}
-
-const during = async <T>(handle: PluginHandle, use: () => Promise<T>): Promise<T> => {
-  try {
-    return await use()
-  } finally {
-    await handle.stop()
-  }
-}
-
-const agentChecks = ({ startAgent: start }: Starters, { owner: { global } }: Config): readonly Promise<Asked>[] =>
-  agentsInUse(global).map((target) => {
-    const handle = start(target, unheard)
-    return during(handle, () => askPlugin({ name: target.name, isGood: `${target.name} works, and has a login` }, handle, () => agentClient(handle).check({})))
-  })
 
 // Its check cannot see whether macOS shows a notification.
 const DESKTOP_IS_GOOD = 'osascript runs. Whether macOS shows its notifications can only be seen on the screen.'
@@ -212,10 +161,7 @@ const installedChecks = (state: ServiceState, programs: readonly string[]): read
   return [loadedCheck(state), ...gone, ...missing]
 }
 
-const serviceChecks = async (deps: DoctorDeps, programs: readonly string[]): Promise<readonly Check[]> => {
-  const state = await deps.service()
-  return [...installedChecks(state, programs), ...(await nodeOfService(deps, state))]
-}
+const pathOf = ({ installed }: ServiceState): string | null => (typeof installed === 'string' ? null : installed.path)
 
 const repairOf = (kind: RepoProblem['kind'] | null, repo: string, { logs, state }: Paths): string => {
   const log = join(logs, LOG_FILE)
@@ -242,11 +188,18 @@ const lastCheck = ({ repo, paused, problem, problemKind, checkedAt }: RepoStatus
   return now - checkedAt > OVERDUE_MS ? failed(what, 'If the Mac did not sleep until now, run: babysit install') : ok(what)
 }
 
-const runningChecks = async ({ status, paths, now }: DoctorDeps): Promise<readonly Check[]> => {
+interface Running {
+  readonly checks: readonly Check[]
+  readonly agents: AgentsNow | null
+}
+
+const askRunning = async ({ status, paths, now }: DoctorDeps): Promise<Running> => {
   try {
-    return [ok('The background program answers'), ...(await status()).repos.map((r) => lastCheck(r, now, paths))]
+    const { repos, agents } = await status()
+    return { checks: [ok('The background program answers'), ...repos.map((r) => lastCheck(r, now, paths))], agents }
   } catch (error) {
-    return [failed(reasonOf(error), `Run: babysit install. If that does not help, look at the end of ${join(paths.logs, LOG_FILE)}. If the log says nothing, run \`babysit daemon\` in a terminal to see why it does not start`)]
+    const isDown = failed(reasonOf(error), `Run: babysit install. If that does not help, look at the end of ${join(paths.logs, LOG_FILE)}. If the log says nothing, run \`babysit daemon\` in a terminal to see why it does not start`)
+    return { checks: [isDown], agents: null }
   }
 }
 
@@ -262,30 +215,41 @@ const safe = ({ status, what, fix }: Check): Check => ({ status, what: logSafe(w
 
 const REAL: Starters = { startForge: startGitHub, startAgent, startNotifier }
 
+const forgeChecks = async (start: Starters['startForge'], config: Config | null) => {
+  const handle = start(unheard)
+  const forge = forgeClient(handle)
+  return during(handle, async () => {
+    const asked = await askPlugin({ name: 'GitHub', isGood: 'gh, git and jq work, and GitHub accepts the login', inWords: (what) => what }, handle, () => forge.check({}))
+    if (config === null) return { asked, repos: [] }
+    const isUsable = asked.checks.every((c) => c.status === 'ok')
+    return { asked, repos: isUsable ? await repoChecks(forge, config) : [note('The repos were not checked, because GitHub cannot be asked')] }
+  })
+}
+
+// An automatic agent only if nobody can do the work. Otherwise the line about who does it says enough. One that is not
+// installed has a line of its own.
+const programsFor = (agents: readonly AskedAgent[], work: string | null): readonly string[] => {
+  const needed = agents.filter((a) => a.target.use !== 'auto' || (work === null && a.checks.every((c) => c.status === 'ok')))
+  return [...NEEDED_PROGRAMS, ...AGENT_PROGRAMS.filter((name) => needed.some((a) => a.target.name === name))]
+}
+
 /** Never rejects because of something that it finds. */
 export const examine = async (deps: DoctorDeps): Promise<readonly Check[]> => {
   const starters = deps.starters ?? REAL
   const { config, checks } = readConfig(deps.paths.config)
-  const used = config === null ? [] : agentsInUse(config.owner.global).map(({ name }) => name)
-  const programs = [...NEEDED_PROGRAMS, ...AGENT_PROGRAMS.filter((name) => used.includes(name))]
-  const handle = starters.startForge(unheard)
-  const forge = forgeClient(handle)
-  const [[github, repos], others, running, service] = await Promise.all([
-    during(handle, async () => {
-      const asked = await askPlugin({ name: 'GitHub', isGood: 'gh, git and jq work, and GitHub accepts the login', prefix: '' }, handle, () => forge.check({}))
-      const isUsable = asked.checks.every((c) => c.status === 'ok')
-      if (config === null) return [asked, []] as const
-      return [asked, isUsable ? await repoChecks(forge, config) : [note('The repos were not checked, because GitHub cannot be asked')]] as const
-    }),
-    Promise.all(config === null ? [] : [...agentChecks(starters, config), ...notifierChecks(starters, config)]),
-    runningChecks(deps),
-    serviceChecks(deps, programs),
+  const [github, agents, notifiers, running, [service, nodes]] = await Promise.all([
+    forgeChecks(starters.startForge, config),
+    config === null ? [] : askAgents(starters.startAgent, config.owner.global),
+    Promise.all(config === null ? [] : notifierChecks(starters, config)),
+    askRunning(deps),
+    deps.service().then(async (state) => [state, await nodeOfService(deps, state)] as const),
   ])
-  const plugins = [github, ...others]
-  const versions = plugins.flatMap(({ version }) => (version === null ? [] : [version]))
+  const survey = surveyAgents(agents, pathOf(service), running.agents)
+  const versions = [github.asked, ...agents, ...notifiers].flatMap(({ version }) => (version === null ? [] : [version]))
   return [
-    nodeCheck(deps.nodeVersion), ...plugins.flatMap((p) => p.checks), ...(versions.length === 0 ? [] : [ok(`Plugins: ${versions.join(', ')}`)]),
-    ...checks, ...repos, ...service, ...running,
+    nodeCheck(deps.nodeVersion), ...github.asked.checks, ...(config === null ? [] : survey.checks),
+    ...notifiers.flatMap((n) => n.checks), ...(versions.length === 0 ? [] : [ok(`Plugins: ${versions.join(', ')}`)]),
+    ...checks, ...github.repos, ...installedChecks(service, programsFor(agents, survey.now.work)), ...nodes, ...running.checks,
     ...(config === null ? [] : agentLimits(config.owner.global).map((limit) => note(limit))),
   ].map(safe)
 }

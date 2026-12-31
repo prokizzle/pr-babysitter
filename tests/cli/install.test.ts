@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { pathsFor } from '../../src/shared/paths.js'
+import { fakeAgents, LOGGED_OUT } from '../fakes/agent.js'
 import { aHome, runWith } from '../fakes/babysit.js'
 import { aMachine, fakeLaunchctl, programsIn } from '../fakes/machine.js'
 import { mustHave } from '../fakes/must-have.js'
@@ -16,10 +17,12 @@ const world = (...programs: readonly string[]) => {
   const bin = programsIn(join(home, 'bin'), ...programs)
   const secret = programsIn(join(home, SECRET))
   const notifier = fakeNotifier()
+  const agents = fakeAgents()
+  for (const name of ['claude', 'codex'].filter((n) => !programs.includes(n))) agents.says(name, { ok: false, problems: [{ what: `${name} was not found`, fix: `Install ${name}` }] })
   const base = aMachine({ path: `${bin}:${secret}`, launchctl: launchctl.run })
-  const machine = { ...base, starters: { ...mustHave(base.starters, 'the fake plugins'), startNotifier: notifier.start } }
+  const machine = { ...base, starters: { ...mustHave(base.starters, 'the fake plugins'), startAgent: agents.start, startNotifier: notifier.start } }
   const plist = join(home, 'Library/LaunchAgents/dev.babysit.daemon.plist')
-  return { home, bin, launchctl, notifier, plist, paths: pathsFor(home), run: (...args: readonly string[]) => runWith(home, args, { machine }) }
+  return { home, bin, launchctl, notifier, agents, plist, paths: pathsFor(home), run: (...args: readonly string[]) => runWith(home, args, { machine }) }
 }
 
 test('install starts the service with the PATH of now, says what it did not find, and shows no secret', async () => {
@@ -27,7 +30,8 @@ test('install starts the service with the PATH of now, says what it did not find
   const { code, out, err } = await w.run('install')
   expect({ code, err }).toEqual({ code: 0, err: '' })
   expect(out).toContain('The service is installed. It starts now, and at each login.')
-  expect(out).toContain('Not found: codex.')
+  // A program that no agent needs is no news.
+  expect(out).not.toContain('Not found')
   expect(out).toContain('babysit doctor')
   const text = readFileSync(w.plist, 'utf8')
   expect(text).toContain(`<string>${w.bin}</string>`)
@@ -36,6 +40,37 @@ test('install starts the service with the PATH of now, says what it did not find
   expect(out).toContain('1 folder')
   expect((await w.run('install')).out).toContain('The service is updated.')
   expect(w.launchctl.isLoaded()).toBe(true)
+})
+
+describe('install says which agent does the work', () => {
+  const LIMIT = 'Codex can read the environment, and so the tokens, of your other running programs.'
+  const linesOf = async (w: ReturnType<typeof world>) => (await w.run('install')).out.split('\n')
+  test('with only Claude, and nothing about the environment', async () => {
+    const lines = await linesOf(world('gh', 'git', 'jq', 'claude'))
+    expect(lines).toContain('claude does the work. It gives the second opinions too, because codex was not found.')
+    expect(lines.join()).not.toContain(LIMIT)
+  })
+  test('with both, and what Codex can read, with the way to turn it off, in one line', async () => {
+    const w = world('gh', 'git', 'jq', 'claude', 'codex')
+    const lines = await linesOf(w)
+    expect(lines).toContain('claude does the work. codex gives the second opinions.')
+    expect(lines.filter((l) => l.startsWith(LIMIT))).toEqual([expect.stringContaining('add an [[agent]] with name = "codex" and use = "off" to config.toml')])
+    expect(w.agents.events().filter((e) => e.startsWith('stop'))).toHaveLength(2)
+  })
+  test('without any, it says how to repair each, and installs all the same', async () => {
+    const w = world('gh', 'git', 'jq', 'claude')
+    w.agents.says('claude', LOGGED_OUT)
+    const { code, out } = await w.run('install')
+    expect(code).toBe(0)
+    expect(out).toContain('No agent can be used yet, so PRs that need one wait. claude: it is not logged in. Run: login. codex was not found. Install codex.\n')
+  })
+  test('and nothing with a config that is wrong, which doctor names', async () => {
+    const w = world('gh', 'git', 'jq', 'claude')
+    mkdirSync(w.paths.config, { recursive: true })
+    writeFileSync(join(w.paths.config, 'config.toml'), 'nonsense = 1\n')
+    expect((await w.run('install')).out).not.toContain('does the work')
+    expect(w.agents.events()).toEqual([])
+  })
 })
 
 // macOS can hide them, and tells nobody.

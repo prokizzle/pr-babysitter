@@ -69,12 +69,15 @@ const problemLines = ({ repos, problems, problem }: StatusReply): readonly strin
 }
 
 export const renderStatus = (reply: StatusReply, now: number): string => {
-  const { repos, today, problem } = reply
+  const { repos, today, problem, agents } = reply
+  // What everybody expects is no news, and without any agent a problem says more.
+  const isNews = agents !== null && !agents.isUsual && agents.work !== null
   const names = namesOf(repos)
   const width = widest(names)
   return asText([
     ...(problem === null ? [] : [`Problem: ${safeText(problem)}`]),
     ...problemLines(reply),
+    ...(isNews ? [`Agents: ${safeText(agents.why)}`] : []),
     ...(repos.length === 0 ? ['No repo is watched. Add one with: babysit add <path>'] : []),
     ...repos.flatMap((r, i) => repoLines(r, names[i] ?? r.repo, width, now)),
     todayLine(today),

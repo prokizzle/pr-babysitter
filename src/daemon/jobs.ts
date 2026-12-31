@@ -1,5 +1,6 @@
 // Runs one agent job from start to end: whether it may start, its agent, its place, its answer, its cost, and the end
 // of all that it started. What a result leads to is decided elsewhere.
+import type { AgentsNow } from '../core/agent-order.js'
 import type { DecideInput } from '../core/decision.js'
 import type { RepoSettings } from '../core/settings-schema.js'
 import { createAgentChoice, type AgentChoice } from './agent-choice.js'
@@ -22,8 +23,10 @@ export interface Jobs {
   // For the decision about a PR. Tells the owner once a day if the limit is reached.
   mayStart(repo: string, pr: number, settings: RepoSettings): DecideInput['jobs']
   run(job: JobToRun): Promise<JobOutcome>
-  // Has each agent with a problem say again whether it can be used, which costs nothing.
+  // Has each agent with a problem, and each automatic one that nobody asked yet, say again whether it can be used, which costs nothing.
   checkAgents(): Promise<void>
+  // Which agent does the work now, which one gives the second opinions, and why.
+  agents(): AgentsNow
   // Ends what is left of jobs without a result. Call it before anything else after a start, and again from time to time.
   // `store` is called in the transaction that ends the job.
   recover(store: (lost: LostJob) => void): Promise<void>
@@ -81,6 +84,7 @@ export const createJobs = (deps: JobDeps): Jobs => {
     checkAgents: async () => {
       for (const target of choice.toCheck()) await checkAgain(deps, choice, target)
     },
+    agents: choice.now,
     recover: (store) =>
       recoverJobs({ journal, problemsOf, log, isRunning: limits.isRunning, discard: (path) => discardWorktree(path, log) }, store),
   }

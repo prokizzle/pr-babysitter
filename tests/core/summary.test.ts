@@ -13,7 +13,7 @@ const pr = (over: Partial<PrLine> = {}): PrLine => ({ pr: 7, title: 't', line: '
 const repo = (prs: readonly PrLine[], over: Partial<RepoStatus> = {}): RepoStatus =>
   ({ repo: 'a/app', mode: 'act', paused: false, quietSince: null, problem: null, problemKind: null, checkedAt: null, neverRead: false, working: 0, needYou: 0, prs, ...over })
 const status = (repos: readonly RepoStatus[] = [], today: Partial<StatusView['today']> = {}): StatusView =>
-  ({ repos, problems: [], today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false, ...today } })
+  ({ repos, problems: [], agents: null, today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false, ...today } })
 
 describe('the summary', () => {
   test('names the repos that could not be read, also when there is nothing else to report', () => {

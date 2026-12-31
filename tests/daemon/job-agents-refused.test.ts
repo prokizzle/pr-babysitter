@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { endJob } from '../../src/sandbox/end-job.js'
 import { failedWith } from '../fakes/agent.js'
 import { MINUTE, NOW } from '../fakes/facts.js'
-import { CODEX, jobsWorld, type JobsWorld } from '../fakes/jobs.js'
+import { BOTH, jobsWorld, type JobsWorld } from '../fakes/jobs.js'
 
 vi.mock(import('../../src/sandbox/end-job.js'), async (original) => ({ ...(await original()), endJob: vi.fn(async () => 0) }))
 beforeEach(() => {
@@ -16,14 +16,14 @@ const FULL = failedWith('unavailable', 0)
 
 describe('an agent whose service takes no work', () => {
   test.each(['decide', 'change'] as const)('is followed by the other one, which is told once: %s', async (kind) => {
-    const w = jobsWorld(CODEX)
+    const w = jobsWorld(BOTH)
     w.agents.answerNext(FULL)
     expect(await w.run(kind)).toMatchObject({ is: 'done', agent: 'codex' })
     expect(w.events('program.problem')).toMatchObject([{ reason: expect.stringMatching(/claude cannot be used now: it says unavailable.*tried again/) }])
     expect(w.spent().usd).toBe(0.5)
   })
   test('is tried last for an hour, and then first again, because a limit ends by itself', async () => {
-    const w = jobsWorld(CODEX)
+    const w = jobsWorld(BOTH)
     w.agents.answerNext(FULL)
     await w.run('decide')
     await w.run('decide')
@@ -47,7 +47,7 @@ describe('an agent whose service takes no work', () => {
 
 describe.each(['unavailable', 'login'] as const)('an agent that worked in the worktree before its service refused (%s)', (why) => {
   test('leaves nothing to the next one: the worktree goes, and the job is tried again with the other agent', async () => {
-    const w = jobsWorld(CODEX)
+    const w = jobsWorld(BOTH)
     w.agents.answerNext(failedWith(why, 0.2))
     expect(await w.run('change')).toMatchObject({ is: 'waits', why: 'agents', isWorktreeGone: true, retryAt: null })
     expect(used(w)).toEqual(['claude'])
@@ -57,13 +57,13 @@ describe.each(['unavailable', 'login'] as const)('an agent that worked in the wo
     expect(used(w)).toEqual(['claude', 'codex'])
   })
   test('so too if it was refused only at its second try, which cost nothing', async () => {
-    const w = jobsWorld(CODEX)
+    const w = jobsWorld(BOTH)
     w.agents.answerNext(failedWith('bad_output', 0.2), failedWith(why, 0))
     expect(await w.run('change')).toMatchObject({ is: 'waits', isWorktreeGone: true })
     expect(used(w)).toEqual(['claude', 'claude'])
   })
   test('is not followed at once by one that was refused shortly before, and the one that waited longest is first', async () => {
-    const w = jobsWorld(CODEX)
+    const w = jobsWorld(BOTH)
     w.agents.answerNext(failedWith(why, 0.2), failedWith(why, 0.2))
     await w.run('decide')
     expect(used(w)).toEqual(['claude', 'codex'])

@@ -84,6 +84,7 @@ const createRecord = ({ deps, choice }: AttemptDeps, job: JobToRun, at: Place) =
       total += usd
       journal.addSpend(job.clone.repo, localDay(clock.now(), zone), usd, estimated)
     },
+    ran: ({ name }, why) => choice.hasRun(name, why, { repo: job.clone.repo, pr: job.facts.number, kind, problem }),
     look: async (paths) => {
       if (worktree !== null) await guardWorktree(worktree, paths)
     },

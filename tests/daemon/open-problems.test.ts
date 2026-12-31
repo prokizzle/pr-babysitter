@@ -6,6 +6,7 @@ import type { Engine } from '../../src/daemon/engine.js'
 import { afterwards } from '../fakes/babysit.js'
 import { aWorld, APP, type World } from '../fakes/engine.js'
 import { MINUTE, NOW } from '../fakes/facts.js'
+import { ONLY_CLAUDE } from '../fakes/jobs.js'
 
 const DAY = 24 * 60 * MINUTE
 const wrong = (w: World, key: string, reason: string, repo = '', at = NOW) =>
@@ -15,7 +16,7 @@ const over = (w: World, key: string) =>
 const reasons = (e: Engine) => e.status().problems.map((p) => p.reason)
 
 test('the status has each one that is open, with the time at which it began', async () => {
-  const w = aWorld()
+  const w = aWorld(ONLY_CLAUDE)
   wrong(w, 'agent claude', 'the agent claude cannot be used: before', '', NOW - 5)
   over(w, 'agent claude')
   wrong(w, 'agent claude', 'the agent claude cannot be used: now', '', NOW - 3)
@@ -26,9 +27,16 @@ test('the status has each one that is open, with the time at which it began', as
   expect(e.status().problems).toEqual([])
 })
 test('an agent that the owner turned off is no problem any more', async () => {
-  const w = aWorld('[[agent]]\nname = "codex"\nuse = "off"\n')
+  const w = aWorld(ONLY_CLAUDE)
   for (const key of ['agent codex', 'login of agent codex', 'service of agent codex', 'agent claude']) wrong(w, key, key)
   expect(reasons(await w.start())).toEqual(['agent claude'])
+})
+test('what is wrong with an automatic agent is told only for all of them together', async () => {
+  const w = aWorld()
+  // From the time when the owner still named them.
+  for (const key of ['agent codex', 'login of agent claude', 'usable agent']) wrong(w, key, key)
+  // No PR waits for an agent, and nothing is known against one.
+  expect(reasons(await w.start())).toEqual([])
 })
 test('a refusal is shown for an hour after the last one, although the problem was told only at the first', async () => {
   const w = aWorld()

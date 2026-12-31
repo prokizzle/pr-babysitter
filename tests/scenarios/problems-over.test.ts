@@ -5,6 +5,7 @@ import { DOWN, failedWith, LOGGED_OUT, type Answer } from '../fakes/agent.js'
 import { afterwards } from '../fakes/babysit.js'
 import { APP } from '../fakes/engine.js'
 import { MINUTE, writer } from '../fakes/facts.js'
+import { ONLY_CLAUDE } from '../fakes/jobs.js'
 import { mustHave } from '../fakes/must-have.js'
 import { aStory, changing, type Story, type StoryOptions } from '../fakes/story.js'
 
@@ -13,9 +14,9 @@ const DAY = 24 * HOUR
 const REPORTED = ['Merged: a/app#7.', 'Spent on agents: $0.50.']
 const WELL = { ok: true, problems: [] } as const
 
-// A person wants a change, for which an agent is needed.
+// A person wants a change, for which an agent is needed. The owner named the only one.
 const wanting = async (say: (s: Story) => void, o: StoryOptions = {}, isSlow = false): Promise<Story> => {
-  const s = await aStory(o)
+  const s = await aStory({ settings: `[defaults]\nsandbox = false\n${ONLY_CLAUDE}`, ...o })
   s.says(writer('rita'), 'Please use 2.', { id: 'issue-1', means: 'change' })
   say(s)
   await s.start()

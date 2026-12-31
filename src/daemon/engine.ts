@@ -63,7 +63,7 @@ class RunningEngine implements Engine {
   #ending: ReadonlyMap<string, Promise<void>> = new Map()
   // null: there are no agents, or the engine does not run.
   #crew: Crew | null = null
-  #running: { readonly stopping: AbortController; readonly unsubscribe: () => void; readonly jumps: Promise<void> } | null = null
+  #running: { readonly stopping: AbortController; readonly unsubscribe: () => void; readonly jumps: Promise<void>; readonly firstLook: Promise<void> } | null = null
 
   constructor(deps: EngineDeps) {
     this.#deps = deps
@@ -80,6 +80,7 @@ class RunningEngine implements Engine {
       stopping,
       unsubscribe: this.#deps.config.onChange(() => this.#followSafely()),
       jumps: this.#awake.watch(stopping.signal, () => this.#checkAll()),
+      firstLook: this.#lookAtAgents(),
     }
     this.#follow()
   }
@@ -91,7 +92,7 @@ class RunningEngine implements Engine {
     running.unsubscribe()
     running.stopping.abort()
     for (const repo of this.#watching.keys()) this.#unwatch(repo)
-    await Promise.all([...this.#ending.values(), running.jumps, this.#crew?.stop()])
+    await Promise.all([...this.#ending.values(), running.jumps, running.firstLook, this.#crew?.stop()])
   }
 
   async checkNow(repo?: string): Promise<void> {
@@ -112,8 +113,12 @@ class RunningEngine implements Engine {
     })
     const { journal, config, clock } = this.#deps
     const watches = [...this.#watching.values()].map(({ watch }) => watch)
-    const needs = { isWaiting: watches.some((w) => w.waitingForAgent().length > 0), isWanted: watches.some((w) => w.wantsAgent()) }
-    return { repos, problems: problemsNow(journal, config, { at: clock.now(), ...needs }), today: todayOf(this.#deps) }
+    const agents = this.#deps.agents?.jobs.agents() ?? null
+    const needs = {
+      isWaiting: watches.some((w) => w.waitingForAgent().length > 0), isWanted: watches.some((w) => w.wantsAgent()),
+      isNoneUsable: agents !== null && agents.work === null,
+    }
+    return { repos, agents, problems: problemsNow(journal, config, { at: clock.now(), ...needs }), today: todayOf(this.#deps) }
   }
 
   wake(repo: string, prs: readonly number[] | 'all'): void {
@@ -138,6 +143,15 @@ class RunningEngine implements Engine {
 
   #checkAll(): void {
     for (const { loop } of this.#watching.values()) void loop.request()
+  }
+
+  // So that the status says who does the work before the first job. A job checks its agent itself.
+  async #lookAtAgents(): Promise<void> {
+    try {
+      await this.checkAgents()
+    } catch (error) {
+      this.#deps.log(logSafe(`The agents could not be checked: ${reasonOf(error)}`))
+    }
   }
 
   // An error here must not reach whoever changed the config.

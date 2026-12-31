@@ -10,6 +10,9 @@ export const keyOfLogin = (name: string): string => `login of agent ${name}`
 // Its service took no work, such as at a usage limit.
 export const keyOfService = (name: string): string => `service of agent ${name}`
 
+// None of those that are chosen automatically could do a job. It names each of them.
+export const NONE_USABLE = 'usable agent'
+
 type About = 'agent' | 'login' | 'service'
 const KEY = /^(?:(login|service) of )?agent (.+)$/
 // null: the problem is about something else.

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { endJob } from '../../src/sandbox/end-job.js'
 import { ANSWERS, answered, DOWN, failedWith, LOGGED_OUT } from '../fakes/agent.js'
 import { MINUTE, NOW, someSettings } from '../fakes/facts.js'
-import { aRequest, CODEX, jobsWorld, type JobsWorld } from '../fakes/jobs.js'
+import { BOTH, aRequest, CODEX, jobsWorld, type JobsWorld } from '../fakes/jobs.js'
 import { REPO } from '../fakes/journal.js'
 
 vi.mock(import('../../src/sandbox/end-job.js'), async (original) => ({ ...(await original()), endJob: vi.fn(async () => 0) }))
@@ -11,6 +11,7 @@ beforeEach(() => {
   vi.mocked(endJob).mockReset().mockResolvedValue(0)
 })
 
+const NO_AGENTS = '[[agent]]\nname = "claude"\nuse = "off"\n[[agent]]\nname = "codex"\nuse = "off"\n'
 const runs = (w: JobsWorld) => w.agents.asked().map(({ run }) => run)
 
 describe('which agent runs it', () => {
@@ -22,7 +23,7 @@ describe('which agent runs it', () => {
     expect(used(w)).toEqual(['codex', 'claude'])
   })
   test.each([['down', DOWN], ['logged out', LOGGED_OUT]] as const)('another one when the first is %s, which is told once', async (_, state) => {
-    const w = jobsWorld(CODEX)
+    const w = jobsWorld(BOTH)
     w.agents.says('claude', state)
     expect(await w.run('change')).toMatchObject({ is: 'done', agent: 'codex' })
     await w.run('change')
@@ -33,14 +34,14 @@ describe('which agent runs it', () => {
     expect(w.events('problem.over')).toHaveLength(1)
   })
   test('another one when the login ends during the run', async () => {
-    const w = jobsWorld(CODEX)
+    const w = jobsWorld(BOTH)
     w.agents.answerNext(failedWith('login', 0))
     expect(await w.run('change')).toMatchObject({ is: 'done', agent: 'codex' })
     expect(w.events('program.problem')).toHaveLength(1)
     expect(w.spent().usd).toBe(0.5)
   })
   test('one whose login ended during a run is tried last, until a run of it goes well', async () => {
-    const w = jobsWorld(CODEX)
+    const w = jobsWorld(BOTH)
     w.agents.answerNext(failedWith('login', 0))
     await w.run('decide')
     // Its check still passes.
@@ -64,7 +65,7 @@ describe('which agent runs it', () => {
     expect(used(w)).toEqual(['claude', 'codex', 'codex', 'claude', 'claude', 'claude'])
   })
   test('one whose login ended gives no second opinion while the author of the choice can', async () => {
-    const w = jobsWorld(CODEX)
+    const w = jobsWorld(BOTH)
     const other = { request: aRequest('check_decision', { vendor: 'other' }) }
     await w.run('decide')
     w.agents.answerNext(failedWith('login', 0))
@@ -83,7 +84,7 @@ describe('which agent runs it', () => {
     expect([w.events('job'), w.stored()]).toEqual([[], []])
   })
   test('with no agent for it at all, the job waits, which is told once', async () => {
-    const w = jobsWorld('[[agent]]\nname = "claude"\nuse = "off"\n')
+    const w = jobsWorld(NO_AGENTS)
     expect(await w.run('change')).toMatchObject({ is: 'waits', why: 'agents' })
     await w.run('decide')
     expect(w.events('program.problem')).toHaveLength(1)
@@ -102,7 +103,7 @@ describe('which agent runs it', () => {
     expect(w.spent()).toEqual({ usd: 5, estimated: true })
   })
   test('nobody else is asked when the first one used all the money before its login ended', async () => {
-    const w = jobsWorld(CODEX)
+    const w = jobsWorld(BOTH)
     w.agents.answerNext(failedWith('login', 5))
     // It says nothing about the job, so it is no failure. The next try has its own limit, and begins with the other one.
     expect(await w.run('decide')).toMatchObject({ is: 'waits', why: 'agents', retryAt: null })
@@ -163,7 +164,7 @@ describe('while no agent can be used', () => {
     expect(w.stored()).toMatchObject([{ retryAt: NOW + MINUTE }, { retryAt: NOW + 3 * MINUTE }])
   })
   test('and so too when no agent may do it', async () => {
-    const w = jobsWorld('[[agent]]\nname = "claude"\nuse = "off"\n')
+    const w = jobsWorld(NO_AGENTS)
     expect(await w.run('change')).toMatchObject({ is: 'waits', retryAt: NOW + MINUTE })
     expect(may(w)).toEqual({ allowed: false, retryAt: NOW + MINUTE })
   })
@@ -171,7 +172,7 @@ describe('while no agent can be used', () => {
 
 describe('the free check before a summary', () => {
   test('is run only for an agent with a problem, and starts no job', async () => {
-    const w = jobsWorld(CODEX)
+    const w = jobsWorld(BOTH)
     await w.jobs.checkAgents()
     expect(w.agents.events()).toEqual([])
     w.agents.says('claude', LOGGED_OUT)
@@ -183,7 +184,7 @@ describe('the free check before a summary', () => {
   })
   test('goes on with the next agent when one cannot be stopped', async () => {
     let isBroken = false
-    const w: JobsWorld = jobsWorld(CODEX, (target) => {
+    const w: JobsWorld = jobsWorld(BOTH, (target) => {
       const handle = w.agents.start(target)
       return isBroken && target.name === 'claude' ? { ...handle, stop: async () => { throw new Error('it hangs') } } : handle
     })

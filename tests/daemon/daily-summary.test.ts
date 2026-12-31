@@ -19,7 +19,7 @@ const world = (at: string, firstCheck = async () => {}) => {
   const config = {
     current: () => ({ repos: [{ repo: 'a/app' }], owner: { global: { summaryAt: '09:00' } } }),
   } as unknown as Parameters<typeof startSummaries>[0]['config']
-  let status: StatusView = { repos: [], problems: [], today: { merged: 9, hardCalls: 0, questions: 0, usd: 99, estimated: false } }
+  let status: StatusView = { repos: [], problems: [], agents: null, today: { merged: 9, hardCalls: 0, questions: 0, usd: 99, estimated: false } }
   const begin = () => startSummaries({
     journal: log, config, clock: time.clock, zone: LA,
     log: (line) => { logged = [...logged, line] },
@@ -45,7 +45,7 @@ const statusOf = (neverRead: boolean): StatusView => ({
     repo: 'a/app', mode: 'act', paused: false, quietSince: null, problem: null, problemKind: null, checkedAt: null, neverRead, working: 0, needYou: 0,
     prs: neverRead ? [] : [{ pr: 7, title: 't', line: 'waits for a review', stuck: 'person', neverRead: false }],
   }],
-  problems: [],
+  problems: [], agents: null,
   today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false },
 })
 

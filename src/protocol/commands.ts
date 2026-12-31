@@ -6,6 +6,8 @@ import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import type { Answer, JournalEvent, Question } from '../core/history.js'
 import type { Nothing } from '../core/ports.js'
+import type { AgentsNow } from '../core/agent-order.js'
+import { AGENT_USES } from '../core/agent-use.js'
 import { MODES, SITUATIONS, STOP_ITEMS, type Mode } from '../core/settings-schema.js'
 import { REPO_PROBLEMS, type OpenProblem, type RepoStatus, type StatusView } from '../core/status.js'
 import type { MethodsOf } from './messages.js'
@@ -122,6 +124,10 @@ const repoStatus: z.ZodType<RepoStatus> = z.object({
   checkedAt: z.number().nullable(), neverRead: z.boolean(), working: count, needYou: count, prs: z.array(line),
 })
 const openProblem: z.ZodType<OpenProblem> = z.object({ repo: z.string(), pr: z.int().nullable(), reason: z.string(), since: z.number() })
+const agentsNow: z.ZodType<AgentsNow> = z.object({
+  work: z.string().nullable(), secondOpinions: z.string().nullable(), isUsual: z.boolean(), why: z.string(),
+  agents: z.array(z.object({ name: z.string(), use: z.enum(AGENT_USES), problem: z.string().nullable(), isFromRun: z.boolean(), runs: count, faults: count, isBehind: z.boolean() })),
+})
 const event: z.ZodType<JournalEvent> = z.object({
   id: z.int(), at: z.number(), repo: z.string(), pr: z.int().nullable(), type: z.string(),
   actionId: z.string().nullable(), reason: z.string(), data: z.unknown(),
@@ -145,7 +151,7 @@ export const COMMANDS: MethodsOf<Commands> = {
   status: {
     params: nothing,
     result: z.object({
-      repos: z.array(repoStatus), problems: z.array(openProblem), problem: z.string().nullable(),
+      repos: z.array(repoStatus), problems: z.array(openProblem), problem: z.string().nullable(), agents: agentsNow.nullable(),
       today: z.object({ merged: count, hardCalls: count, questions: count, usd: z.number(), estimated: z.boolean() }),
     }),
   },

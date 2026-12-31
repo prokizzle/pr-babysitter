@@ -9,7 +9,7 @@ const repo = (over: Partial<RepoStatus> = {}): RepoStatus => ({
   repo: 'me/goodparts', mode: 'act', paused: false, quietSince: null, problem: null, problemKind: null, checkedAt: null, neverRead: false, working: 0, needYou: 0, prs: [], ...over,
 })
 const reply = (repos: readonly RepoStatus[], over: Partial<StatusReply> = {}): StatusReply =>
-  ({ repos, problem: null, problems: [], today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false }, ...over })
+  ({ repos, problem: null, problems: [], agents: null, today: { merged: 0, hardCalls: 0, questions: 0, usd: 0, estimated: false }, ...over })
 const pr = (n: number, line = 'l') => ({ pr: n, title: `title ${n}`, line, stuck: null, neverRead: false })
 
 test('is exactly the example of the design', () => {
@@ -27,6 +27,14 @@ test('is exactly the example of the design', () => {
 image-pipeline   quiet since 09:14
 Today: 4 merged, 2 hard calls decided, 0 questions
 `)
+})
+test('says who does the work only if it is not the usual one', () => {
+  const agents = { work: 'codex', secondOpinions: 'claude', isUsual: false, why: 'codex does the work, because claude failed 4 of its last 6 runs\u001b', agents: [] }
+  const first = (over: Partial<typeof agents>) => renderStatus(reply([repo()], { agents: { ...agents, ...over } }), NOW).split('\n')[0]
+  expect(first({})).toBe('Agents: codex does the work, because claude failed 4 of its last 6 runs\\u{1b}')
+  expect(first({ isUsual: true })).toMatch(/^goodparts/)
+  // The problem of it says more.
+  expect(renderStatus(reply([repo()], { agents: { ...agents, work: null } as never }), NOW)).toMatch(/^goodparts/)
 })
 test('shows the mode, a pause, a problem and what waits also in a quiet repo', () => {
   const quiet = repo({ mode: 'watch-only', paused: true, quietSince: at(9, 14, 28), problem: 'gone\u001b', needYou: 1, prs: [pr(5), pr(12)] })

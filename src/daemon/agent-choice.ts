@@ -1,19 +1,19 @@
 // Which agents may do a job, in the order in which they are tried, and what the owner hears if one cannot be used.
 import { z } from 'zod'
 import type { JobRequest } from '../core/actions.js'
-import { mayUse } from '../core/agent-use.js'
+import { chooseAgents, inOrder, standingsOf, type AgentsNow } from '../core/agent-order.js'
+import { mayUse, usesFor } from '../core/agent-use.js'
 import type { JobKind } from '../core/history.js'
 import type { AgentResult } from '../core/ports.js'
 import { retryDelay } from '../core/schedule.js'
 import type { GlobalSettings } from '../core/settings-schema.js'
 import type { Journal } from '../journal/journal.js'
-import { canCheckSee, keyOfAgent, keyOfLogin, keyOfService, LAST_FOR_MS, noteCheck, noteRefusal } from './agent-problems.js'
+import { createAgentChecks, type AgentChecks } from './agent-checks.js'
+import { keyOfLogin, keyOfService, LAST_FOR_MS, noteRefusal } from './agent-problems.js'
+import { createAgentRuns, type JobOfRun } from './agent-runs.js'
 import { agentsInUse, type AgentTarget } from './agents.js'
 import type { Clock } from './clock.js'
-import { reasonOf } from './context.js'
-import { agentClient } from './plugin-clients.js'
-import type { PluginHandle } from './plugin-host.js'
-import { keyOf, openEvents, type Problems } from './problems.js'
+import type { Problems } from './problems.js'
 
 const NO_AGENT = 'no agent'
 
@@ -36,19 +36,15 @@ const authorOf = (journal: Journal, repo: string, pr: number, { kind, problem }:
 
 export type Refusal = Extract<AgentResult, { ok: false }>['why'] & ('login' | 'unavailable')
 
-export interface AgentChoice {
+export interface AgentChoice extends Pick<AgentChecks, 'isReady' | 'toCheck' | 'checkAgain'> {
   // Only those that the owner lets do this. Empty: there is none, and the owner was told.
   candidates(repo: string, pr: number, request: JobRequest): readonly AgentTarget[]
-  // Whether it is up and logged in. The owner is told once if not, and once when it is again.
-  isReady(target: AgentTarget, handle: PluginHandle): Promise<boolean>
-  // Those in use with a problem that their free check can end.
-  toCheck(): readonly AgentTarget[]
-  // The same check, but not before a run: it also ends the problem of a login if the check had seen that too.
-  checkAgain(target: AgentTarget, handle: PluginHandle): Promise<void>
-  // A run said so, although the check before it passed. The owner is told once, until `hasWorked` or `checkAgain`.
+  // A run said so, although the check before it passed. The next ones come before it for a while.
   refused(target: AgentTarget, why: Refusal, detail: string): void
   // Whether a run said so not long ago.
   hasRefused(target: AgentTarget): boolean
+  // How any run ended. It decides who does the next jobs. `why` null: it gave an answer.
+  hasRun(agent: string, why: string | null, job: JobOfRun): void
   // A run gave an answer.
   hasWorked(target: AgentTarget): void
   // No agent could be used for a job of this PR. An agent serves all PRs, so all of them wait, each time longer.
@@ -56,6 +52,8 @@ export interface AgentChoice {
   noneFound(repo: string, pr: number): number
   // The end of that wait. In the past: agents can be tried now.
   retryAt(): number
+  // Who does the work now, and why.
+  now(): AgentsNow
 }
 
 export interface ChoiceDeps {
@@ -81,43 +79,17 @@ const createWaits = (journal: Journal, clock: Clock) => {
   }
 }
 
-const cannotBeUsed = ({ name }: AgentTarget, why: string): string => `the agent ${name} cannot be used: ${why}`
-
-// The free check of an agent, and which problems it begins and ends.
-const createChecks = ({ journal, problems, clock }: Omit<ChoiceDeps, 'global'>): Pick<AgentChoice, 'isReady' | 'checkAgain'> => {
-  // The owner knows already if a run said it before the check did.
-  const unusable = (target: AgentTarget, why: string) => {
-    if (!problems.isOpen(keyOfLogin(target.name))) problems.report(keyOfAgent(target.name), null, cannotBeUsed(target, why))
-  }
-  const openLogin = (name: string) => openEvents(journal, (repo) => repo === '').find((e) => keyOf(e) === keyOfLogin(name))
-  const seen = ({ name }: AgentTarget, ok: boolean) => {
-    const problem = problems.isOpen(keyOfLogin(name)) ? openLogin(name) : undefined
-    if (problem !== undefined) noteCheck(journal, clock, name, problem, ok)
-  }
-  const isReady = async (target: AgentTarget, handle: PluginHandle): Promise<boolean> => {
-    try {
-      const report = await agentClient(handle).check({})
-      seen(target, report.ok)
-      if (report.ok) problems.isOver(keyOfAgent(target.name))
-      else unusable(target, report.problems.map(({ what, fix }) => `${what}. ${fix}`).join(' '))
-      return report.ok
-    } catch (error) {
-      seen(target, false)
-      unusable(target, reasonOf(error))
-      return false
-    }
-  }
-  return {
-    isReady,
-    checkAgain: async (target, handle) => {
-      if (!(await isReady(target, handle))) return
-      const problem = openLogin(target.name)
-      if (problem !== undefined && canCheckSee(journal, target.name, problem)) problems.isOver(keyOfLogin(target.name))
-    },
-  }
+// The author of the work comes last, and before it those that failed at just this job. The owner's order is not changed.
+const orderFor = (allowed: readonly AgentTarget[], failed: readonly string[], author: string | null): readonly AgentTarget[] => {
+  const hasFailed = (a: AgentTarget) => a.use === 'auto' && failed.includes(a.name)
+  const others = allowed.filter((a) => a.name !== author)
+  return [...others.filter((a) => !hasFailed(a)), ...others.filter(hasFailed), ...allowed.filter((a) => a.name === author)]
 }
 
 export const createAgentChoice = ({ journal, problems, clock, global }: ChoiceDeps): AgentChoice => {
+  const runs = createAgentRuns(journal, clock)
+  const checks = createAgentChecks({ journal, problems, clock, runs, global })
+  const waits = createWaits(journal, clock)
   // A check that passes says little about a login that ended during a run, and each such run can cost its full limit.
   // Only in memory: after a restart, trying one that still refuses costs little.
   let refusals: ReadonlyMap<string, number> = new Map()
@@ -126,31 +98,46 @@ export const createAgentChoice = ({ journal, problems, clock, global }: ChoiceDe
   // Of those that refused, the one that did so longest ago is first, so that each gets its turn.
   const readyFirst = (agents: readonly AgentTarget[]) =>
     [...agents.filter((a) => !hasRefused(a)), ...agents.filter(hasRefused).toSorted((a, b) => refusedAt(a) - refusedAt(b))]
+  const standing = () => {
+    const agents = agentsInUse(global())
+    const standings = standingsOf(agents.map((a) => a.name), runs.recent(), clock.now())
+    return agents.map((target, i) => ({ target, use: target.use, ...(standings[i] ?? { name: target.name, runs: 0, faults: 0, isBehind: false }) }))
+  }
   return {
-    ...createWaits(journal, clock),
+    retryAt: waits.retryAt,
+    noneFound: (repo, pr) => {
+      checks.noneFound()
+      return waits.noneFound(repo, pr)
+    },
     candidates: (repo, pr, request) => {
-      const allowed = agentsInUse(global()).filter((a) => mayUse(a.use, request.kind))
+      const allowed = inOrder(standing()).map((a) => a.target).filter((a) => mayUse(a.use, request.kind))
       if (allowed.length === 0)
         problems.report(NO_AGENT, null, `no agent may do the job ${request.kind}. Set \`use = "everything"\` for one in config.toml`)
       // One that only gives second opinions does not end the problem of the other jobs.
-      if (allowed.some((a) => a.use === 'everything')) problems.isOver(NO_AGENT)
-      if (request.vendor === 'any') return readyFirst(allowed)
-      const author = authorOf(journal, repo, pr, request)
-      return readyFirst([...allowed.filter((a) => a.name !== author), ...allowed.filter((a) => a.name === author)])
+      if (allowed.some((a) => usesFor(a.use) === 'everything')) problems.isOver(NO_AGENT)
+      const author = request.vendor === 'any' ? null : authorOf(journal, repo, pr, request)
+      return readyFirst(orderFor(allowed, runs.failedAt({ repo, pr, kind: request.kind, problem: request.problem }), author))
     },
-    ...createChecks({ journal, problems, clock }),
-    toCheck: () => agentsInUse(global()).filter(({ name }) => problems.isOpen(keyOfAgent(name)) || problems.isOpen(keyOfLogin(name))),
+    isReady: checks.isReady,
+    checkAgain: checks.checkAgain,
+    toCheck: checks.toCheck,
     hasRefused,
     refused: (target, why, detail) => {
       refusals = new Map([...refusals, [target.name, clock.now()]])
       noteRefusal(journal, clock, target.name, detail)
-      if (why === 'login') return problems.report(keyOfLogin(target.name), null, cannotBeUsed(target, detail))
+      if (why === 'login') return checks.loggedOut(target, detail)
       problems.report(keyOfService(target.name), null, `the agent ${target.name} cannot be used now: ${detail.replace(/[.\s]+$/, '')}. It is tried again by itself`)
     },
-    hasWorked: ({ name }) => {
-      refusals = new Map([...refusals].filter(([n]) => n !== name))
-      problems.isOver(keyOfLogin(name))
-      problems.isOver(keyOfService(name))
+    hasRun: runs.note,
+    hasWorked: (target) => {
+      refusals = new Map([...refusals].filter(([n]) => n !== target.name))
+      checks.hasWorked(target)
     },
+    now: () =>
+      chooseAgents(standing().map(({ target, ...a }) => {
+        const found = checks.problemOf(target)
+        const isRefused = found.problem === null && hasRefused(target)
+        return { ...a, ...(isRefused ? { problem: `the service of ${target.name} refused its last job`, isFromRun: true } : found) }
+      })),
   }
 }

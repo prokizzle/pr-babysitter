@@ -58,6 +58,8 @@ export interface RunDeps {
   begin(): void
   // After each run, whatever came of it.
   spent(usd: number, estimated: boolean): void
+  // How each run ended. null: it gave an answer that fits. What was found in that answer or in the worktree is no fault of it.
+  ran(target: AgentTarget, why: string | null): void
   // Rejects if the worktree must not be used any more. `paths` are those that the agent named.
   look(paths: readonly string[]): Promise<void>
 }
@@ -191,6 +193,11 @@ const judge = async (w: Work, d: RunDeps, target: AgentTarget, result: AgentResu
   return failed(result.why, result.detail)
 }
 
+const endOf = (result: AgentResult, judged: Judged): string | null => {
+  if (!result.ok) return result.why
+  return judged.is === 'unfit' ? 'bad_output' : null
+}
+
 // A writer may have changed the worktree, and nothing of that may reach the next agent.
 const mustStartAnew = ({ request }: Work, hasWorked: boolean, left: number): boolean =>
   left <= 0 || (hasWorked && !onlyReads(request.kind))
@@ -203,10 +210,12 @@ export const runJob = async (w: Work, deps: RunDeps): Promise<Ran> => {
   let candidates = w.candidates
   for (let [target] = candidates; target !== undefined; [target] = candidates) {
     const tried = await runOnce(w, d, { target, limitUsd: left, isAgain })
+    if (tried.is === 'failed') deps.ran(target, tried.why)
     if (tried.is !== 'result' && tried.is !== 'unusable') return tried
     // Only with a cost of 0 it is known that no model answered.
     if (tried.is === 'result' && tried.result.usd !== 0) hasWorked = true
     const judged = tried.is === 'result' ? await judge(w, d, target, tried.result) : null
+    if (tried.is === 'result' && judged !== null) deps.ran(target, endOf(tried.result, judged))
     if (judged?.is === 'unfit') {
       if (isAgain || left <= 0) return failed('bad_output', judged.detail)
       isAgain = true

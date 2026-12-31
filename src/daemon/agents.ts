@@ -28,12 +28,13 @@ export const agentErrors = ({ agents, plugins }: GlobalSettings): readonly strin
   })
 
 // Start only these, also for a check of the login. An agent that is off is not among them. One that comes with the
-// program needs no entry, and keeps its default if its entry does not say what it is used for.
+// program needs no entry, and keeps its default if its entry does not say what it is used for. In their usual order: the
+// automatic ones that come with the program, always in the same order, and then those of the config.
 export const agentsInUse = ({ agents, plugins }: GlobalSettings): readonly AgentTarget[] => {
-  const unnamed = Object.keys(BUILT_IN_AGENTS)
-    .filter((name) => !agents.some((a) => a.name === name))
-    .map((name): AgentEntry => ({ name, use: null, models: {}, prices: {} }))
-  return [...unnamed, ...agents].flatMap((agent) => {
+  const builtIn = Object.keys(BUILT_IN_AGENTS)
+    .map((name): AgentEntry => agents.find((a) => a.name === name) ?? { name, use: null, models: {}, prices: {} })
+    .filter((a) => (a.use ?? defaultUse(a.name)) === 'auto')
+  return [...builtIn, ...agents.filter((a) => !builtIn.includes(a))].flatMap((agent) => {
     const use = agent.use ?? defaultUse(agent.name) ?? 'off'
     if (use === 'off') return []
     const command = defaultUse(agent.name) === null ? (plugins.find((p) => p.name === agent.name)?.command ?? []) : null
