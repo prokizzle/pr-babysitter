@@ -199,7 +199,7 @@ describe('answer --always', () => {
     await vi.waitFor(async () => expect((await b.run(...args)).out).toBe(
       'q1234567 was answered like this before, so nothing was changed.\nIts rule rule-q1234567 is no longer in force, and was not stored again.\n'), 10_000)
     expect(rules(b)).toBe('')
-  }, 15_000)
+  })
   describe('after the program ended between the rule and the answer', () => {
     // The rule is there, and the question is still open.
     const interrupted = async () => {

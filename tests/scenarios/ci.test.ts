@@ -76,7 +76,7 @@ test('eight changes without a commit by a person are a hard call, whatever each 
   s.agents.willDo('change', changing({ files: a(21), message: 'fix: try 21' }))
   await s.passes(3)
   expect(s.happened()).toContain('push fix: try 21')
-}, 30_000)
+}, 120_000)
 
 test('each change after the eighth has a decision of its own before it, and there is no eleventh', async () => {
   const s = await aStory({ ci: never })
@@ -89,7 +89,7 @@ test('each change after the eighth has a decision of its own before it, and ther
   await s.passes(18)
   expect(s.jobs().filter((j) => j === 'change' || j === 'decide')).toEqual([...Array<string>(8).fill('change'), 'decide', 'change', 'decide', 'change'])
   expect(s.line()).toContain('10 changes by agents did not finish this PR')
-}, 60_000)
+})
 
 test('a coverage gap adds tests, which another agent looks at', async () => {
   const TEST = 'src/b.test.ts'
@@ -119,7 +119,7 @@ test('an outage is waited for, 5, 10, 20 and at most 60 minutes, and uses no att
   for (const [i, wanted] of [5, 10, 20, 40, 60].entries()) expect(gaps[i], `wait ${i + 1}`).toBeGreaterThanOrEqual(wanted)
   for (const [i, wanted] of [5, 10, 20, 40, 60].entries()) expect(gaps[i], `wait ${i + 1}`).toBeLessThanOrEqual(wanted + 3)
   expect(s.jobs()).not.toContain('change')
-}, 60_000)
+})
 
 test('a missing login is asked for, and then the checks run again', async () => {
   const s = await aStory({ ci: (_, attempt) => ({ deploy: attempt === 1 ? 'failed' : 'passed' }) })

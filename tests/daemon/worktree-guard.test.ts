@@ -111,7 +111,7 @@ test.each([true, false])('what a check command plants is caught afterwards, with
   const command = `git init -q --template= lib && git -C lib config core.fsmonitor '${w.program}'`
   expect(await runCheck({ command, cwd: w.tree, sandbox, extraWritable: [], limitMs: 20_000 })).toMatchObject({ passed: true })
   await expectTampered(w)
-}, 30_000)
+})
 
 describe('a folder', () => {
   test('that was tampered with is deleted, and nothing outside of it', async () => {
@@ -169,4 +169,4 @@ test('the walk of a large worktree leaves the program free to do other things', 
   // A share of the whole time, so that a busy machine makes no difference.
   expect(ticks).toBeGreaterThan(10)
   expect(longest / (last - began)).toBeLessThan(0.5)
-}, 60_000)
+})

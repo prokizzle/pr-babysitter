@@ -43,7 +43,7 @@ test('one that waits with its changes changes nothing, and what was checked is c
   expect(await commitWork(w.own, [{ message: 'fix: a', paths: ['src/a.ts'] }])).toMatchObject({ status: 'done' })
   expect(w.git('show', 'HEAD:src/a.ts')).toBe('checked')
   expect(existsSync(w.mark)).toBe(false)
-}, 30_000)
+})
 
 test('one that never stops is ended before the result is there, and what it planted is found', async () => {
   const w = await checked('now')
@@ -54,4 +54,4 @@ test('one that never stops is ended before the result is there, and what it plan
   expect(isAlive(w.pid)).toBe(false)
   await expect(commitWork(w.own, [{ message: 'fix: a', paths: ['src/a.ts'] }])).rejects.toThrow(WorktreeTampered)
   expect(existsSync(w.mark)).toBe(false)
-}, 30_000)
+})

@@ -237,7 +237,7 @@ describe('starting a process outside the sandbox', () => {
     rmSync(launched, { force: true })
     runInside(command, args)
     expect(await waitFor(launched, 3_000)).toBe(false)
-  }, 60_000)
+  })
 })
 
 // The tests above pass without these two, because macOS refuses a sandboxed process

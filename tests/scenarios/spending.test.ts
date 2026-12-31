@@ -46,4 +46,4 @@ test('at the limit of the day the PR waits, the owner is told once, and the next
   expect(s.line()).toContain('waits for an agent')
   await s.passes(12 * 60)
   expect(s.happened()).toContain('push fix: it')
-}, 60_000)
+})

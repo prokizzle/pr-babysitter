@@ -70,7 +70,7 @@ test('a second one is refused, a killed one is replaced, and a stop leaves nothi
   expect(await stopped).toBe(0)
   expect(existsSync(w.paths.socket)).toBe(false)
   expect(isAlive(second.pid ?? 0)).toBe(false)
-}, 60_000)
+})
 
 test('as a service it also writes its log to a file, with why it could not start', async () => {
   const w = world()
@@ -79,7 +79,7 @@ test('as a service it also writes its log to a file, with why it could not start
   const messages = readFileSync(join(w.paths.logs, 'babysit.log'), 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l).message)
   expect(messages).toContain(`babysit is running (pid ${first.pid})`)
   expect(messages.at(-1)).toBe(`babysit ends: babysit is already running (pid ${first.pid})`)
-}, 60_000)
+})
 
 test('of several that start at the same moment one runs, and the others are refused', async () => {
   const w = world()
@@ -88,7 +88,7 @@ test('of several that start at the same moment one runs, and the others are refu
   await vi.waitFor(() => expect(refused).toHaveLength(3), 20_000)
   for (const ran of refused) expect(ran).toMatchObject({ code: 1, err: expect.stringContaining('already running') })
   await vi.waitFor(async () => expect((await w.run('status')).code).toBe(0), 15_000)
-}, 60_000)
+})
 
 test('watches a clone through the real plugin, and writes nothing to GitHub when it only watches', async () => {
   const w = world()
@@ -101,7 +101,7 @@ test('watches a clone through the real plugin, and writes nothing to GitHub when
   expect((await w.run('status')).out).toMatch(/^app .*watch-only$/m)
   expect(w.gh.writes()).toEqual([])
   expect(readFileSync(join(w.paths.config, 'repos.toml'), 'utf8')).toContain('repo = "octo/app"')
-}, 60_000)
+})
 
 test('a started program sends a notice through the real desktop plugin', async () => {
   const w = world()
@@ -109,4 +109,4 @@ test('a started program sends a notice through the real desktop plugin', async (
   writeFileSync(join(w.paths.config, 'config.toml'), 'colour = "red"')
   await w.daemon()
   await vi.waitFor(() => expect(w.notices()).toContain('babysit has a problem\nNothing is watched'), 20_000)
-}, 60_000)
+})

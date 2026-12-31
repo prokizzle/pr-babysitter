@@ -45,21 +45,21 @@ test('all processes of the job are ended, whatever group they are in, and no oth
   expect(await endJob(mine)).toBe(0)
   expect(isRunning(fifty)).toBe(false)
   expect(others.map(isRunning)).toEqual([true, true, true])
-}, 30_000)
+})
 
 test('one that becomes another process all the time is ended too', async () => {
   const mine = markJob(join(root, 'mine'))
   await start(inJob(mine.closed), HOPS)
   expect(await endJob(mine)).toBeGreaterThan(0)
   expect(await endJob(mine)).toBe(0)
-}, 30_000)
+})
 
 test('the path of the mark is enough, also when its folders were deleted', async () => {
   const child = await start(inJob(markJob(join(root, 'mine')).closed), '-e', WAITS)
   rmSync(join(root, 'mine'), { recursive: true })
   expect(await endJob(markJob(join(root, 'mine')))).toBeGreaterThanOrEqual(1)
   expect(isRunning(child)).toBe(false)
-}, 30_000)
+})
 
 // macOS says "denied" for a folder that is not there. A mistake here would end every program of the owner, so this runs
 // in a sandbox that lets no signal out.
@@ -76,4 +76,4 @@ test('the end is not claimed if the look at the processes does not work', async 
   const mine = markJob(join(root, 'mine'))
   rmSync(mine.open, { recursive: true })
   await expect(endJob(mine)).rejects.toThrow(JobNotEnded)
-}, 30_000)
+})

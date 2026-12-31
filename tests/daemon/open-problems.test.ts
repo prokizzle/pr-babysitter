@@ -61,4 +61,4 @@ test('a clone that is gone is in the summary of every day, until it is back', as
   const sent = w.journal.since(0, ['summary.ready'])
   expect(sent.length).toBeGreaterThanOrEqual(3)
   for (const { data } of sent.slice(-2)) expect(data).toMatchObject({ body: expect.stringMatching(/^babysit cannot work: a\/app: The clone .* is not there \(since 2026-12-30\)\.$/m) })
-}, 60_000)
+})

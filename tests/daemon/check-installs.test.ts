@@ -21,4 +21,4 @@ test.skipIf(!hasBun)('bun can install if its cache is there', async () => {
   const install = (extraWritable: readonly string[]) => runCheck({ command: 'bun install', cwd, sandbox: true, extraWritable, limitMs: 60_000 })
   expect(await install([])).toMatchObject({ passed: false })
   expect(await install(packageCachesIn(home, join(root, 'other')))).toMatchObject({ passed: true })
-}, 60_000)
+})

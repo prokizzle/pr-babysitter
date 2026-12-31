@@ -4,7 +4,6 @@ import { writeFileSync, mkdirSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as really } from 'node:timers/promises'
-import { vi } from 'vitest'
 import type { Actor, PrFacts } from '../../src/core/facts.js'
 import type { Answer as OwnersAnswer, JobKind, Question } from '../../src/core/history.js'
 import type { AgentRun, Forge, ForgeAction } from '../../src/core/ports.js'
@@ -19,9 +18,6 @@ import { aComment, aThread, MINUTE, read, writer } from './facts.js'
 import { mustHave } from './must-have.js'
 import { gitForge, type Ci, type Files } from './git-forge.js'
 import { aTemporaryHome } from './worktree.js'
-
-// They run git many times.
-vi.setConfig({ testTimeout: 60_000 })
 
 const GREEN: Ci = () => ({ test: 'passed' })
 

@@ -242,7 +242,7 @@ describe('status', () => {
     expect((await b.run('status')).out).toContain('babysit add <path>')
     writeFileSync(join(b.paths.config, 'config.toml'), 'colour = "red"')
     await until(b, 'config.toml', 'status')
-  }, 15_000)
+  })
 })
 
 test('a wrong command fails, and help does not', async () => {

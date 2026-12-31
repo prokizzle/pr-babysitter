@@ -4,12 +4,9 @@ import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, vi } from 'vitest'
+import { afterEach } from 'vitest'
 import type { PrFacts } from '../../src/core/facts.js'
 import { createForge } from '../../src/plugins/github/forge.js'
-
-// Each `gh` and `git` is a process, and other tests keep the machine busy.
-vi.setConfig({ testTimeout: 30_000 })
 
 const FIXTURES = join(import.meta.dirname, '../fixtures/github')
 

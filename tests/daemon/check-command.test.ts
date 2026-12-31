@@ -191,4 +191,4 @@ describe('a command that is no longer wanted', () => {
     await endLostCheck(join(w.root, 'bsc-gone'))
     expect(existsSync(w.cwd)).toBe(true)
   })
-}, 30_000)
+})

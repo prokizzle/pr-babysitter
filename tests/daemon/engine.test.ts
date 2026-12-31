@@ -106,8 +106,7 @@ describe('a merge', () => {
       w.fake.change(APP, 7, { state: 'merged' })
       await minutes(w, 16)
       expect(w.types().at(-1)).toBe('pr.merged')
-      // Three days, minute by minute. A busy Mac needs more than the usual five seconds for it.
-    }, 30_000)
+    })
   test('that waits in the merge queue for hours is no problem', async () => {
     const w = aWorld()
     w.fake.profile(APP, { mergeQueue: true })

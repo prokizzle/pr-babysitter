@@ -31,7 +31,7 @@ describe('a started program', () => {
     // Now nothing is watched, which is worse, and is told once.
     for (let i = 0; i < 2; i += 1) await (await b.start()).stop()
     expect(b.notifier.shown().slice(1)).toMatchObject([{ body: expect.stringContaining('Nothing is watched') }])
-  }, 20_000)
+  })
   test('goes on when its notifier fails', async () => {
     const b = await aBabysit([APP], '[[notify]]\nplugin = "command"\ncommand = ["x"]\nevents = ["pr.seen", "pr.merged"]\n')
     b.notifier.beforeShown(({ event }) => { if (event === 'pr.seen') throw new Error('odd') })

@@ -100,5 +100,5 @@ describe('the program', () => {
       plugin.kill('SIGKILL')
       for (const pid of received()?.pids ?? []) if (isAlive(pid)) process.kill(pid, 'SIGKILL')
     }
-  }, 30_000)
+  })
 })

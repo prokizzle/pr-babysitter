@@ -136,4 +136,4 @@ test.each<[string, Scenario, number]>([
     expect(after.worktrees(), `killed after step ${killedAfter}`).toEqual([])
     expect(after.journal.unfinished().filter((e) => e.type === 'disarm'), `killed after step ${killedAfter}`).toEqual([])
   }
-}, 60_000)
+})

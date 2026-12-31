@@ -22,7 +22,7 @@ test('one that hangs is ended with all that it started, and comes back', async (
   wake()
   await isUp(h)
   expect(await h.call('echo', 2, SOON)).toBe(2)
-}, 30_000)
+})
 test('one that is only slow in one call goes on, and is asked once, however many calls ended', async () => {
   const h = raw()
   await isUp(h)
@@ -44,4 +44,4 @@ test('one that is stopped meanwhile stays stopped', async () => {
   await h.stop()
   expect(await code(h.call('echo', 1, SOON))).toBe('stopped')
   expect(logged.join('\n')).not.toContain('started again')
-}, 30_000)
+})

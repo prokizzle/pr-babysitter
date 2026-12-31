@@ -39,4 +39,4 @@ test('it is ended before the job gives its result, so that what is committed is 
   expect(await commitWork(own, [{ message: 'fix: a', paths: ['src/a.ts'] }])).toMatchObject({ status: 'done' })
   expect(w.w.git('show', 'HEAD:src/a.ts')).toBe('by the agent')
   expect(existsSync(w.w.mark)).toBe(false)
-}, 30_000)
+})
