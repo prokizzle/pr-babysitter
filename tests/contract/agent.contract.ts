@@ -55,7 +55,7 @@ export const SCHEMA = {
 const LIMITS_MS = [1000, 4000, 16_000, 64_000]
 // Enough for all of them. No test waits for it.
 const TEST_MS = 120_000
-const ALLOWED = ['PATH', 'HOME', 'USER', 'LANG', 'SHELL', 'TERM', 'TMPDIR', 'ZDOTDIR']
+const ALLOWED = ['PATH', 'HOME', 'USER', 'LANG', 'SHELL', 'TERM', 'TMPDIR', 'ZDOTDIR', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']
 const PLANTED = { GH_TOKEN: 'decoy', SSH_AUTH_SOCK: '/decoy', DECOY_API_KEY: 'decoy', SHELL: '/bin/decoy' }
 
 export const aRun = (cwd: string, over: Partial<AgentRun> = {}): AgentRun => ({
@@ -134,6 +134,7 @@ export const agentContract = (start: (does: Does, env: Readonly<Record<string, s
       expect(others).toEqual([])
       expect(Object.values(given?.env ?? {}).filter((value) => value.includes('decoy'))).toEqual([])
       expect(given?.env).toMatchObject({ PATH: expect.any(String), HOME: expect.any(String), TMPDIR: expect.any(String), ZDOTDIR: expect.any(String) })
+      expect(given?.env).toMatchObject({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: 'false' })
     })
     test.each([
       { writable: true, sandbox: true, isSandboxed: true },

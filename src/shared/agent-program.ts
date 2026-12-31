@@ -7,6 +7,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
+import { withoutFileWatcher } from './git-config.js'
 import { endGroup } from './process-group.js'
 
 const PASSED_ON = ['PATH', 'HOME', 'USER', 'LANG'] as const
@@ -75,7 +76,7 @@ export const endProgramsWithPlugin = (): void => {
 
 // An agent starts the owner's shell, which runs the owner's startup files and exports the tokens in them. zsh can be
 // told to look for them in an empty folder. bash cannot, so it is always zsh.
-const environment = ({ temporary, zsh }: Folders): Readonly<Record<string, string>> => ({
+const environment = ({ temporary, zsh }: Folders): Readonly<Record<string, string>> => withoutFileWatcher({
   ...Object.fromEntries(PASSED_ON.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]]))),
   SHELL: '/bin/zsh',
   TERM: 'dumb',

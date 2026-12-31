@@ -12,7 +12,7 @@ const filesystemOf = (args: readonly string[]) => parse(`v = ${args.find((a) => 
 
 const FIRST = ['exec', '--json', '--ephemeral', '--ignore-user-config', '--output-schema', '/own/schema.json', '-o', '/own/answer.json', '-C', '/tree']
 const LAST = [
-  '-c', 'skills.include_instructions=false', '--disable', 'apps', '--disable', 'plugins', '--disable', 'hooks',
+  '-c', 'skills.include_instructions=false', '-c', 'shell_environment_policy.ignore_default_excludes=true', '--disable', 'apps', '--disable', 'plugins', '--disable', 'hooks',
   '--disable', 'browser_use', '--disable', 'computer_use', '--disable', 'image_generation',
 ]
 

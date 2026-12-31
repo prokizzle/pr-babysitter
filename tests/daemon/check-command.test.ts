@@ -61,7 +61,12 @@ describe.each([true, false])('with sandbox = %s', (sandbox) => {
     // Not `env`: a shell adds a few names of its own.
     const { tail } = await w.check(`'${process.execPath}' -e 'console.log(Object.keys(process.env).sort().join())'`, { sandbox })
     const names = tail.split(',').filter((n) => !['PWD', 'SHLVL', '_', 'OLDPWD', '__CF_USER_TEXT_ENCODING'].includes(n))
-    expect(names).toEqual(['HOME', 'LANG', 'PATH', 'SHELL', 'TERM', 'TMPDIR', 'USER', 'ZDOTDIR'].filter((n) => n === 'ZDOTDIR' || process.env[n] !== undefined))
+    expect(names).toEqual(['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'HOME', 'LANG', 'PATH', 'SHELL', 'TERM', 'TMPDIR', 'USER', 'ZDOTDIR'].filter((n) => /^(?:ZDOTDIR|GIT_CONFIG_.*)$/.test(n) || process.env[n] !== undefined))
+  })
+  test('git starts no file watcher, also if the owner wants one', async () => {
+    const w = world()
+    w.decoy('.gitconfig', '[core]\n\tfsmonitor = true\n')
+    expect(await w.check('git config core.fsmonitor', { sandbox })).toEqual({ passed: true, tail: 'false' })
   })
   test('zsh does not read the startup files of the owner', async () => {
     const w = world()

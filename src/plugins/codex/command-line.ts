@@ -65,6 +65,9 @@ export const buildCodexArgs = (run: AgentRun, { schema, answer, temporary }: Cod
   'exec', '--json', '--ephemeral', '--ignore-user-config', '--output-schema', schema, '-o', answer, '-C', run.cwd,
   ...limitsFor(run, temporary),
   ...setting('skills.include_instructions', 'false'),
+  // Codex can keep variables with KEY in their name from its commands, and git fails if one of `GIT_CONFIG_KEY_0` and its
+  // count is missing. No variable that Codex gets here is a secret.
+  ...setting('shell_environment_policy.ignore_default_excludes', 'true'),
   ...EXTRAS_OFF.flatMap((feature) => ['--disable', feature]),
   // The owner's plan decides which models there are, so none is named here.
   ...(run.model === null ? [] : ['-m', run.model]),

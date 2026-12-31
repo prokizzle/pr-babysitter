@@ -83,6 +83,24 @@ describe('is found', () => {
     for (const args of [['status'], ['diff'], ['log', '-1'], ['add', '--intent-to-add', '.']]) w.git(...args)
     await guardWorktree(own, [])
   })
+  // Its socket and its folder are in the git data of the worktree, and stay there while it runs.
+  test('nothing if git started its file watcher', async () => {
+    const { w, own } = resolved()
+    try {
+      w.git('-c', 'core.fsmonitor=true', 'status')
+      expect(existsSync(join(dataOf(w), 'fsmonitor--daemon.ipc'))).toBe(true)
+      expect(existsSync(join(dataOf(w), 'fsmonitor--daemon'))).toBe(true)
+      writeFileSync(join(dataOf(w), 'fsmonitor--daemon/cookies/1'), '')
+      await guardWorktree(own, [])
+    } finally {
+      w.git('fsmonitor--daemon', 'stop')
+    }
+  })
+  test.each(['fsmonitor--daemon.ipc2', 'fsmonitor--daemon2', 'fsmonitor', 'my-fsmonitor--daemon'])('a file that only has a name like the one of the file watcher: %s', async (name) => {
+    const { w, own } = resolved()
+    writeFileSync(join(dataOf(w), name), '')
+    await expect(guardWorktree(own, [])).rejects.toThrow(name)
+  })
   test('only a changed link when no state was recorded', async () => {
     const { w, own } = resolved()
     writeFileSync(join(dataOf(w), 'HEAD'), readFileSync(join(dataOf(w), 'ORIG_HEAD')))

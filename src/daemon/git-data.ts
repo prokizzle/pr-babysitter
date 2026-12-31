@@ -13,8 +13,9 @@ type Digests = ReadonlyMap<string, string>
 
 // No git command of the program changes these after the worktree was made.
 const LINK = /^(?:commondir|gitdir|config\.worktree)$/i
-// git writes them also when it only looks, and runs nothing that they say.
-const LOOSE = /^(?:index|index\.lock|sharedindex\..*|logs|ORIG_HEAD|FETCH_HEAD|COMMIT_EDITMSG)$/
+// git writes them also when it only looks, and runs nothing that they say. The last two are of its file watcher: a socket,
+// and a folder of files that it only waits for.
+const LOOSE = /^(?:index|index\.lock|sharedindex\..*|logs|ORIG_HEAD|FETCH_HEAD|COMMIT_EDITMSG|fsmonitor--daemon\.ipc|fsmonitor--daemon)$/
 
 const folderOf = (path: string, gitFile: string): string => {
   const [, folder] = /^gitdir: (.+)\n?$/.exec(gitFile) ?? []

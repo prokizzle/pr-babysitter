@@ -11,6 +11,7 @@ import { endJob, JobNotEnded, markJob, type JobMark } from '../sandbox/end-job.j
 import { seatbeltProfile } from '../sandbox/seatbelt.js'
 import { unlockFolder } from '../sandbox/unlock-folder.js'
 import { redact } from '../shared/redact.js'
+import { withoutFileWatcher } from '../shared/git-config.js'
 import { endGroup } from '../shared/process-group.js'
 
 const PASSED_ON = ['PATH', 'HOME', 'USER', 'LANG', 'SHELL', 'TERM'] as const
@@ -50,7 +51,7 @@ interface Folders {
   readonly mark: JobMark
 }
 
-const environment = ({ temporary, zsh }: Folders): Readonly<Record<string, string>> => ({
+const environment = ({ temporary, zsh }: Folders): Readonly<Record<string, string>> => withoutFileWatcher({
   ...Object.fromEntries(PASSED_ON.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]]))),
   TMPDIR: temporary,
   ZDOTDIR: zsh,
