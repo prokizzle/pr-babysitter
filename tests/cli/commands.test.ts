@@ -254,3 +254,13 @@ test('a wrong command fails, and help does not', async () => {
   expect(help.out).toContain('status')
   expect(help.out).not.toContain('daemon')
 })
+
+test('add names the limits of the sandbox too', async () => {
+  const b = await aBabysit(['a/app', 'b/lib'], '[repo."b/lib"]\nsandbox = false\n')
+  const { out } = await b.run('add', b.clone('a/app'))
+  expect(out).toMatch(/^Claude: /m)
+  expect(out).toMatch(/also in a job that only reads, Codex can read the environment, and so the tokens, of your other running programs/)
+  expect(out).toContain('can use the network')
+  expect(out).not.toContain('sandbox = false')
+  expect((await b.run('add', b.clone('b/lib'))).out).toMatch(/b\/lib has sandbox = false.*cannot be found/)
+})

@@ -66,11 +66,9 @@ describe('install says which agent does the work', () => {
       return (await linesOf(w)).filter((l) => NO_PRICE.test(l))
     }
     const codex = (rest: string) => `[[agent]]\nname = "codex"\n${rest}\n`
-    test('also if it only gives second opinions, with what to set', async () => {
-      for (const text of ['', codex('use = "second-opinion"')]) {
-        const lines = await withConfig(text, 'codex')
-        expect(lines).toEqual([expect.stringMatching(/for the tiers cheap, mid, strong.*full job_limit_usd.*second opinions.*`models` and `prices`/)])
-      }
+    test.each([['', 'cheap, mid, strong'], [codex('use = "second-opinion"'), 'mid, strong']])('for the tiers in use, with what to set: %j', async (text, tiers) => {
+      const lines = await withConfig(text, 'codex')
+      expect(lines).toEqual([expect.stringMatching(new RegExp(`for the tiers ${tiers}\\..*full job_limit_usd.*second opinions.*\`models\` and \`prices\``))])
     })
     test('it names only the tiers without one', async () => {
       expect(await withConfig(codex('prices = { cheap = { in = 1, out = 2 }, strong = { in = 1, out = 2 } }'), 'codex')).toEqual([expect.stringContaining('for the tier mid.')])
@@ -81,6 +79,15 @@ describe('install says which agent does the work', () => {
       expect(await withConfig(codex('use = "off"'), 'codex')).toEqual([])
       expect(await withConfig('')).toEqual([])
     })
+  })
+  test('and which models Codex has, also that it has only a small one for hard work', async () => {
+    const w = world('gh', 'git', 'jq', 'claude', 'codex')
+    const small = { model: 'tiny', isSmall: true }
+    w.agents.says('codex', { ok: true, problems: [], models: { defaults: { cheap: small, mid: small, strong: small }, prices: { tiny: { in: 1, out: 2 } } } })
+    const lines = await linesOf(w)
+    expect(lines.filter((l) => l.startsWith('Codex uses'))).toEqual(['Codex uses these models: tiny for cheap, tiny for mid, tiny for strong'])
+    expect(lines.filter((l) => l.includes('offers only the small model tiny'))).toHaveLength(1)
+    expect(lines.join()).not.toContain('Codex reports no dollars')
   })
   test('without any, it says how to repair each, and installs all the same', async () => {
     const w = world('gh', 'git', 'jq', 'claude')

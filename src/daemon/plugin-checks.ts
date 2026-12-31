@@ -1,5 +1,5 @@
 // Asks each plugin whether what it needs is there, for `doctor` and `install`. It starts plugins of its own.
-import type { CheckReport } from '../core/ports.js'
+import type { AgentModels, CheckReport } from '../core/ports.js'
 import type { GlobalSettings } from '../core/settings-schema.js'
 import { withName } from '../core/text.js'
 import { agentsInUse, type AgentTarget } from './agents.js'
@@ -31,19 +31,19 @@ const failedToAsk = (name: string, error: unknown): Check =>
     ? failed(error.message, 'Correct its command in config.toml, or update it')
     : failed(`${name}: its plugin could not check it`, `Try again. If that does not help, update babysit and ${name}`)
 
-export const askPlugin = async (
+export const askPlugin = async <R extends CheckReport>(
   { name, isGood, inWords = (what) => withName(name, what) }: { readonly name: string; readonly isGood: string; readonly inWords?: (what: string) => string },
   handle: PluginHandle,
-  check: () => Promise<CheckReport>,
-): Promise<Asked> => {
+  check: () => Promise<R>,
+): Promise<Asked & { readonly report: R | null }> => {
   try {
     const report = await check()
     const version = `${handle.hello?.name ?? name} ${handle.hello?.version ?? '(of an unknown version)'}`
-    if (report.ok) return { checks: [ok(isGood)], version }
+    if (report.ok) return { checks: [ok(isGood)], version, report }
     const problems = report.problems.map(({ what, fix }) => failed(inWords(what), fix))
-    return { checks: problems.length > 0 ? problems : [failed(`${name} does not work, and does not say why`, `Update ${name}`)], version }
+    return { checks: problems.length > 0 ? problems : [failed(`${name} does not work, and does not say why`, `Update ${name}`)], version, report }
   } catch (error) {
-    return { checks: [failedToAsk(name, error)], version: null }
+    return { checks: [failedToAsk(name, error)], version: null, report: null }
   }
 }
 
@@ -57,12 +57,14 @@ export const during = async <T>(handle: PluginHandle, use: () => Promise<T>): Pr
 
 export interface AskedAgent extends Asked {
   readonly target: AgentTarget
+  // Only of an agent whose plugin knows them, and that can be used.
+  readonly models: AgentModels | undefined
 }
 
 export const askAgents = (start: (target: AgentTarget, log: Log) => PluginHandle, global: GlobalSettings): Promise<readonly AskedAgent[]> =>
   Promise.all(agentsInUse(global).map(async (target) => {
     const handle = start(target, unheard)
     const { name } = target
-    const asked = await during(handle, () => askPlugin({ name, isGood: `${name} works, and has a login` }, handle, () => agentClient(handle).check({})))
-    return { ...asked, target }
+    const { checks, version, report } = await during(handle, () => askPlugin({ name, isGood: `${name} works, and has a login` }, handle, () => agentClient(handle).check({})))
+    return { checks, version, target, models: report?.models }
   }))

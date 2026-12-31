@@ -117,12 +117,15 @@ describe('the agents, when the owner chose none', () => {
     expect(out).toMatch(CODEX_LIMIT)
     expect(out).toContain(TURN_OFF)
   })
-  test('Codex without prices is a note while it can be used, also if it only gives second opinions', async () => {
-    const NO_PRICE = /^note  Codex reports no dollars.*tiers cheap, mid, strong.*full job_limit_usd.*`models` and `prices`/m
-    const { out } = await (await setUp({ programs: WORKS })).doctor()
-    expect(out).toMatch(/^note  claude does the work\. codex gives the second opinions$/m)
-    expect(out).toMatch(NO_PRICE)
-    expect((await (await setUp()).doctor()).out).not.toMatch(NO_PRICE)
+  test('the models of Codex are a note, with its prices only if it has none', async () => {
+    const w = await setUp({ programs: WORKS })
+    expect((await w.doctor()).out).toMatch(/^note  Codex reports no dollars/m)
+    const big = { model: 'big', isSmall: false }
+    w.agents.says('codex', { ok: true, problems: [], models: { defaults: { cheap: big, mid: big, strong: big }, prices: { big: { in: 1, out: 2 } } } })
+    const { out } = await w.doctor()
+    expect(out).toMatch(/^note  Codex uses these models: big for cheap, big for mid, big for strong$/m)
+    expect(out).not.toContain('Codex reports no dollars')
+    expect((await (await setUp()).doctor()).out).not.toMatch(/Codex (uses these|reports no)/)
   })
   test('without any, each one is a failure', async () => {
     const w = await setUp()
@@ -386,14 +389,4 @@ test('it works before anything is set up, and creates nothing', async () => {
   expect(out).toContain('FAIL  The service is not installed')
   expect(out).toContain('note  No repo is watched')
   expect(readdirSync(home)).toEqual([])
-})
-
-test('add names the limits of the sandbox too', async () => {
-  const b = await aBabysit([APP, 'b/lib'], '[repo."b/lib"]\nsandbox = false\n')
-  const { out } = await b.run('add', b.clone(APP))
-  expect(out).toMatch(/^Claude: /m)
-  expect(out).toMatch(CODEX_LIMIT)
-  expect(out).toContain('can use the network')
-  expect(out).not.toContain('sandbox = false')
-  expect((await b.run('add', b.clone('b/lib'))).out).toMatch(/b\/lib has sandbox = false.*cannot be found/)
 })

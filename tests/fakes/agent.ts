@@ -1,6 +1,6 @@
 // An agent that gives scripted answers, one after the other for each kind of job. It starts no program.
 import { JOB_KINDS, type JobKind } from '../../src/core/history.js'
-import type { AgentResult, AgentRun, CheckReport } from '../../src/core/ports.js'
+import type { AgentResult, AgentReport, AgentRun } from '../../src/core/ports.js'
 import { PluginError, type PluginHandle } from '../../src/daemon/plugin-host.js'
 import { jsonSchemaOf } from '../../src/daemon/job-schemas.js'
 
@@ -20,7 +20,7 @@ export const ANSWERS: Readonly<Record<JobKind, unknown>> = {
 
 export type Answer = AgentResult | Error | ((run: AgentRun, signal: AbortSignal | undefined) => Promise<AgentResult>)
 
-type Report = CheckReport | PluginError | (() => CheckReport)
+type Report = AgentReport | PluginError | (() => AgentReport)
 
 export const answered = (output: unknown, over: Partial<{ usd: number | null; tokens: { in: number; out: number } | null; price: { in: number; out: number } | null }> = {}): AgentResult =>
   ({ ok: true, output, usd: 0.5, tokens: null, ...over })
@@ -98,5 +98,5 @@ export const fakeAgents = () => {
     events: () => events,
   }
 }
-export const LOGGED_OUT: CheckReport = { ok: false, problems: [{ what: 'it is not logged in', fix: 'Run: login' }] }
+export const LOGGED_OUT: AgentReport = { ok: false, problems: [{ what: 'it is not logged in', fix: 'Run: login' }] }
 export const DOWN = new PluginError('down', 'it is down')
