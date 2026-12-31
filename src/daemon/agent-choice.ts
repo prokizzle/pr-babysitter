@@ -7,23 +7,15 @@ import type { AgentResult } from '../core/ports.js'
 import { retryDelay } from '../core/schedule.js'
 import type { GlobalSettings } from '../core/settings-schema.js'
 import type { Journal } from '../journal/journal.js'
+import { canCheckSee, keyOfAgent, keyOfLogin, keyOfService, LAST_FOR_MS, noteCheck, noteRefusal } from './agent-problems.js'
 import { agentsInUse, type AgentTarget } from './agents.js'
 import type { Clock } from './clock.js'
 import { reasonOf } from './context.js'
 import { agentClient } from './plugin-clients.js'
 import type { PluginHandle } from './plugin-host.js'
-import type { Problems } from './problems.js'
+import { keyOf, openEvents, type Problems } from './problems.js'
 
 const NO_AGENT = 'no agent'
-const keyOfAgent = (name: string): string => `agent ${name}`
-// A login that ended during a run. The check may not notice it, so only a run that goes well ends this problem.
-const keyOfLogin = (name: string): string => `login of agent ${name}`
-// Its service took no work, such as at a usage limit.
-const keyOfService = (name: string): string => `service of agent ${name}`
-// The agent that a problem is about. null: it is about something else.
-export const agentOfKey = (key: string): string | null => /^(?:(?:login|service) of )?agent (.+)$/.exec(key)?.[1] ?? null
-// How long an agent that refused comes after the others. A usage limit ends by itself, and nobody says when.
-const LAST_FOR_MS = 60 * 60 * 1000
 
 // Whose work a second opinion is about.
 const AUTHORS: Partial<Readonly<Record<JobKind, readonly JobKind[]>>> = { check_decision: ['decide'], review_change: ['change', 'refactor'] }
@@ -49,7 +41,11 @@ export interface AgentChoice {
   candidates(repo: string, pr: number, request: JobRequest): readonly AgentTarget[]
   // Whether it is up and logged in. The owner is told once if not, and once when it is again.
   isReady(target: AgentTarget, handle: PluginHandle): Promise<boolean>
-  // A run said so, although the check before it passed. The owner is told once, until `hasWorked`.
+  // Those in use with a problem that their free check can end.
+  toCheck(): readonly AgentTarget[]
+  // The same check, but not before a run: it also ends the problem of a login if the check had seen that too.
+  checkAgain(target: AgentTarget, handle: PluginHandle): Promise<void>
+  // A run said so, although the check before it passed. The owner is told once, until `hasWorked` or `checkAgain`.
   refused(target: AgentTarget, why: Refusal, detail: string): void
   // Whether a run said so not long ago.
   hasRefused(target: AgentTarget): boolean
@@ -85,12 +81,43 @@ const createWaits = (journal: Journal, clock: Clock) => {
   }
 }
 
-export const createAgentChoice = ({ journal, problems, clock, global }: ChoiceDeps): AgentChoice => {
-  const tell = (key: string, { name }: AgentTarget, why: string) => problems.report(key, null, `the agent ${name} cannot be used: ${why}`)
+const cannotBeUsed = ({ name }: AgentTarget, why: string): string => `the agent ${name} cannot be used: ${why}`
+
+// The free check of an agent, and which problems it begins and ends.
+const createChecks = ({ journal, problems, clock }: Omit<ChoiceDeps, 'global'>): Pick<AgentChoice, 'isReady' | 'checkAgain'> => {
   // The owner knows already if a run said it before the check did.
   const unusable = (target: AgentTarget, why: string) => {
-    if (!problems.isOpen(keyOfLogin(target.name))) tell(keyOfAgent(target.name), target, why)
+    if (!problems.isOpen(keyOfLogin(target.name))) problems.report(keyOfAgent(target.name), null, cannotBeUsed(target, why))
   }
+  const openLogin = (name: string) => openEvents(journal, (repo) => repo === '').find((e) => keyOf(e) === keyOfLogin(name))
+  const seen = ({ name }: AgentTarget, ok: boolean) => {
+    const problem = problems.isOpen(keyOfLogin(name)) ? openLogin(name) : undefined
+    if (problem !== undefined) noteCheck(journal, clock, name, problem, ok)
+  }
+  const isReady = async (target: AgentTarget, handle: PluginHandle): Promise<boolean> => {
+    try {
+      const report = await agentClient(handle).check({})
+      seen(target, report.ok)
+      if (report.ok) problems.isOver(keyOfAgent(target.name))
+      else unusable(target, report.problems.map(({ what, fix }) => `${what}. ${fix}`).join(' '))
+      return report.ok
+    } catch (error) {
+      seen(target, false)
+      unusable(target, reasonOf(error))
+      return false
+    }
+  }
+  return {
+    isReady,
+    checkAgain: async (target, handle) => {
+      if (!(await isReady(target, handle))) return
+      const problem = openLogin(target.name)
+      if (problem !== undefined && canCheckSee(journal, target.name, problem)) problems.isOver(keyOfLogin(target.name))
+    },
+  }
+}
+
+export const createAgentChoice = ({ journal, problems, clock, global }: ChoiceDeps): AgentChoice => {
   // A check that passes says little about a login that ended during a run, and each such run can cost its full limit.
   // Only in memory: after a restart, trying one that still refuses costs little.
   let refusals: ReadonlyMap<string, number> = new Map()
@@ -111,21 +138,13 @@ export const createAgentChoice = ({ journal, problems, clock, global }: ChoiceDe
       const author = authorOf(journal, repo, pr, request)
       return readyFirst([...allowed.filter((a) => a.name !== author), ...allowed.filter((a) => a.name === author)])
     },
-    isReady: async (target, handle) => {
-      try {
-        const report = await agentClient(handle).check({})
-        if (report.ok) problems.isOver(keyOfAgent(target.name))
-        else unusable(target, report.problems.map(({ what, fix }) => `${what}. ${fix}`).join(' '))
-        return report.ok
-      } catch (error) {
-        unusable(target, reasonOf(error))
-        return false
-      }
-    },
+    ...createChecks({ journal, problems, clock }),
+    toCheck: () => agentsInUse(global()).filter(({ name }) => problems.isOpen(keyOfAgent(name)) || problems.isOpen(keyOfLogin(name))),
     hasRefused,
     refused: (target, why, detail) => {
       refusals = new Map([...refusals, [target.name, clock.now()]])
-      if (why === 'login') return tell(keyOfLogin(target.name), target, detail)
+      noteRefusal(journal, clock, target.name, detail)
+      if (why === 'login') return problems.report(keyOfLogin(target.name), null, cannotBeUsed(target, detail))
       problems.report(keyOfService(target.name), null, `the agent ${target.name} cannot be used now: ${detail.replace(/[.\s]+$/, '')}. It is tried again by itself`)
     },
     hasWorked: ({ name }) => {

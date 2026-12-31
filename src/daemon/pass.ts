@@ -9,7 +9,7 @@ import type { Clock } from './clock.js'
 import type { Ended, RepoContext } from './context.js'
 import { execute } from './executor.js'
 import { lookAt, type Look } from './look.js'
-import { noteLostPush } from './worktree.js'
+import { noteLostPush, problemOf } from './worktree.js'
 
 const MINUTE = 60_000
 // More than any PR needs. If its state keeps changing, the next check goes on.
@@ -100,9 +100,11 @@ const endOf = (ctx: RepoContext, look: Look): Ended | null => {
 const step = async (ctx: RepoContext, look: Look, path: 'fast' | 'full'): Promise<Next> => {
   noteLostPush(ctx, look)
   if (look.facts.state !== 'open') {
+    const isLeft = hasLeftovers(ctx, look)
+    // First: once the end is noted and nothing is left, nobody comes back after a crash.
+    if (!isLeft) ctx.problems.isOver(problemOf(look))
     noteEnd(ctx, look)
-    if (!hasLeftovers(ctx, look)) return closed(look)
-    return execute(ctx, look, path)
+    return isLeft ? execute(ctx, look, path) : closed(look)
   }
   noteDecision(ctx, look)
   return endOf(ctx, look) ?? execute(ctx, look, path)

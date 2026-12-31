@@ -168,3 +168,32 @@ describe('while no agent can be used', () => {
     expect(may(w)).toEqual({ allowed: false, retryAt: NOW + MINUTE })
   })
 })
+
+describe('the free check before a summary', () => {
+  test('is run only for an agent with a problem, and starts no job', async () => {
+    const w = jobsWorld(CODEX)
+    await w.jobs.checkAgents()
+    expect(w.agents.events()).toEqual([])
+    w.agents.says('claude', LOGGED_OUT)
+    await w.run('decide')
+    const { length } = w.agents.events()
+    await w.jobs.checkAgents()
+    expect(w.agents.events().slice(length)).toEqual(['start claude', 'stop claude'])
+    expect(w.events('problem.over')).toEqual([])
+  })
+  test('goes on with the next agent when one cannot be stopped', async () => {
+    let isBroken = false
+    const w: JobsWorld = jobsWorld(CODEX, (target) => {
+      const handle = w.agents.start(target)
+      return isBroken && target.name === 'claude' ? { ...handle, stop: async () => { throw new Error('it hangs') } } : handle
+    })
+    w.agents.says('claude', LOGGED_OUT)
+    w.agents.says('codex', LOGGED_OUT)
+    await w.run('decide')
+    isBroken = true
+    w.agents.says('codex', { ok: true, problems: [] })
+    await w.jobs.checkAgents()
+    expect(w.logged().join('\n')).toContain('The agent claude could not be checked: it hangs')
+    expect(w.events('problem.over')).toMatchObject([{ data: { key: 'agent codex' } }])
+  })
+})

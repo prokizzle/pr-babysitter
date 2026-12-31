@@ -26,7 +26,7 @@ const whole = stored.extend({ title: z.string(), body: z.string() })
 export interface SummaryDeps {
   readonly journal: Journal
   readonly config: Pick<ConfigStore, 'current'>
-  readonly engine: Pick<Engine, 'status' | 'checkNow'>
+  readonly engine: Pick<Engine, 'status' | 'checkNow' | 'checkAgents'>
   readonly clock: Clock
   readonly log: Log
   readonly zone: string
@@ -107,6 +107,9 @@ const sendIfDue = async (deps: SummaryDeps, { waiting, givenUp }: Progress, sign
   await engine.checkNow()
   if (signal.aborted) return { waiting: null, givenUp }
   if (mustWait()) return { waiting: { day, looks }, givenUp }
+  // A problem that is over must not be in it.
+  await engine.checkAgents()
+  if (signal.aborted) return { waiting: null, givenUp }
   send(deps, day)
   return { waiting: null, givenUp: unread() }
 }

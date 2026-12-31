@@ -27,8 +27,21 @@ test('the status has each one that is open, with the time at which it began', as
 })
 test('an agent that the owner turned off is no problem any more', async () => {
   const w = aWorld('[[agent]]\nname = "codex"\nuse = "off"\n')
-  for (const key of ['agent codex', 'login of agent codex', 'service of agent codex', 'login of agent claude']) wrong(w, key, key)
-  expect(reasons(await w.start())).toEqual(['login of agent claude'])
+  for (const key of ['agent codex', 'login of agent codex', 'service of agent codex', 'agent claude']) wrong(w, key, key)
+  expect(reasons(await w.start())).toEqual(['agent claude'])
+})
+test('a refusal is shown for an hour after the last one, although the problem was told only at the first', async () => {
+  const w = aWorld()
+  const refused = (agent: string, at: number) =>
+    w.journal.append({ at, repo: '', pr: null, type: 'agent.refused', actionId: null, reason: 'full', data: { agent } })
+  wrong(w, 'service of agent claude', 'claude is full', '', NOW - DAY)
+  refused('claude', NOW - DAY)
+  refused('claude', NOW - 60 * MINUTE)
+  refused('codex', NOW)
+  const e = await w.start()
+  expect(reasons(e)).toEqual([])
+  refused('claude', NOW - 59 * MINUTE)
+  expect(reasons(e)).toEqual(['claude is full'])
 })
 test('a clone that is gone is in the summary of every day, until it is back', async () => {
   const w = aWorld()

@@ -2,7 +2,9 @@
 // of all that it started. What a result leads to is decided elsewhere.
 import type { DecideInput } from '../core/decision.js'
 import type { RepoSettings } from '../core/settings-schema.js'
-import { createAgentChoice } from './agent-choice.js'
+import { createAgentChoice, type AgentChoice } from './agent-choice.js'
+import { startAgent, type AgentTarget } from './agents.js'
+import { reasonOf } from './context.js'
 import { attemptJob, type AttemptDeps } from './job-attempt.js'
 import { emptyPlaceIn, makeJobFolder, removeJobFolder } from './job-folder.js'
 import { createJobLimits } from './job-limits.js'
@@ -11,6 +13,7 @@ import { unfinishedJobs } from './job-record.js'
 import { recoverJobs, type LostJob } from './job-recovery.js'
 import { discardWorktree, prepare, worktreeFor } from './job-start.js'
 import { waits, type JobDeps, type JobOutcome, type JobToRun } from './job-types.js'
+import { logSafe } from './plugin-calls.js'
 import { createProblems } from './problems.js'
 
 export type { EndedJob, JobDeps, JobOutcome, JobToRun } from './job-types.js'
@@ -19,6 +22,8 @@ export interface Jobs {
   // For the decision about a PR. Tells the owner once a day if the limit is reached.
   mayStart(repo: string, pr: number, settings: RepoSettings): DecideInput['jobs']
   run(job: JobToRun): Promise<JobOutcome>
+  // Has each agent with a problem say again whether it can be used, which costs nothing.
+  checkAgents(): Promise<void>
   // Ends what is left of jobs without a result. Call it before anything else after a start, and again from time to time.
   // `store` is called in the transaction that ends the job.
   recover(store: (lost: LostJob) => void): Promise<void>
@@ -32,6 +37,20 @@ const runIn = async (d: AttemptDeps, job: JobToRun, limitUsd: number, folder: st
   const refused = await prepare(d.deps, job, folder, worktree)
   if (refused !== null) return refused
   return attemptJob(d, job, { cwd: worktree?.path ?? (await emptyPlaceIn(folder)), candidates, limitUsd, folder, worktree })
+}
+
+// An error here must not hold back the others, or the summary that waits for this.
+const checkAgain = async ({ start = startAgent, log }: JobDeps, choice: AgentChoice, target: AgentTarget): Promise<void> => {
+  try {
+    const handle = start(target, log)
+    try {
+      await choice.checkAgain(target, handle)
+    } finally {
+      await handle.stop()
+    }
+  } catch (error) {
+    log(logSafe(`The agent ${target.name} could not be checked: ${reasonOf(error)}`))
+  }
 }
 
 export const createJobs = (deps: JobDeps): Jobs => {
@@ -58,6 +77,9 @@ export const createJobs = (deps: JobDeps): Jobs => {
         // Without a result, something of it may still run, and `recover` needs its mark.
         if (!unfinishedJobs(journal).some((u) => u.id === job.id)) await removeJobFolder(folder)
       }
+    },
+    checkAgents: async () => {
+      for (const target of choice.toCheck()) await checkAgain(deps, choice, target)
     },
     recover: (store) =>
       recoverJobs({ journal, problemsOf, log, isRunning: limits.isRunning, discard: (path) => discardWorktree(path, log) }, store),

@@ -20,6 +20,8 @@ export interface Engine {
   stop(): Promise<void>
   // Without a repo, all of them. Rejects unless the engine runs and watches the repo.
   checkNow(repo?: string): Promise<void>
+  // Has the agents with a problem looked at again.
+  checkAgents(): Promise<void>
   status(): StatusView
   // Forgets the last pass of these PRs and checks at once. For changes that the forge does not show.
   wake(repo: string, prs: readonly number[] | 'all'): void
@@ -99,12 +101,18 @@ class RunningEngine implements Engine {
     await Promise.all(chosen.map(({ loop }) => loop.request()))
   }
 
+  async checkAgents(): Promise<void> {
+    await this.#deps.agents?.jobs.checkAgents()
+  }
+
   status(): StatusView {
     const repos = this.#deps.config.current().repos.flatMap(({ repo }) => {
       const found = this.#watching.get(repo)
       return found === undefined ? [] : [found.watch.status()]
     })
-    return { repos, problems: problemsNow(this.#deps.journal, this.#deps.config), today: todayOf(this.#deps) }
+    const { journal, config, clock } = this.#deps
+    const isWaiting = [...this.#watching.values()].some(({ watch }) => watch.waitingForAgent().length > 0)
+    return { repos, problems: problemsNow(journal, config, { at: clock.now(), isWaiting }), today: todayOf(this.#deps) }
   }
 
   wake(repo: string, prs: readonly number[] | 'all'): void {

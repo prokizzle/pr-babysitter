@@ -23,7 +23,7 @@ const world = (at: string, firstCheck = async () => {}) => {
   const begin = () => startSummaries({
     journal: log, config, clock: time.clock, zone: LA,
     log: (line) => { logged = [...logged, line] },
-    engine: { status: () => status, checkNow: () => { checks += 1; return check() } },
+    engine: { status: () => status, checkNow: () => { checks += 1; return check() }, checkAgents: async () => {} },
   })
   let running = begin()
   return {
