@@ -6,7 +6,7 @@ import { pluginEnvironment } from './state.js'
 
 // The agents that come with the program, and what each is used for as long as the owner has not chosen. The first one is
 // preferred if nothing else decides: Codex lets a command read the environment of the owner's other programs, with the
-// tokens in it. The owner accepted that on 2026-12-31, and `doctor` and `install` say it.
+// tokens in it. The owner asked on 2026-12-31 for the automatic choice, and not for that: `doctor` and `install` say it.
 export const BUILT_IN_AGENTS: Readonly<Record<string, AgentUse>> = { claude: 'auto', codex: 'auto' }
 
 // The same Node with the same flags, so that it also runs from the sources.
