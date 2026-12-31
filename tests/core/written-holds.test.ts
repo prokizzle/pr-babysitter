@@ -34,12 +34,14 @@ describe('labels', () => {
 describe('a line of the description', () => {
   test.each([
     'Do not merge', 'do not merge before Friday', "Don't merge this", 'Don’t merge this', 'dont merge', 'DNM', '**Do not merge** yet', 'Do **not** merge yet',
-    '> Do not merge', '- [ ] Do not merge', '⚠️ DO NOT MERGE ⚠️', '## DO NOT MERGE', '  Do  not\tmerge',
+    '> Do not merge', '- Do not merge', '- [x] Do not merge', '* [X] DNM', '+ [x] **Do not merge**', '> - [x] Do not merge', '1. Do not merge', '12) Do not merge',
+    '1. [x] Do not merge', '⚠️ DO NOT MERGE ⚠️', '## DO NOT MERGE', '  Do  not\tmerge',
   ])('asks to wait: %s', (line) =>
     expect(describedAs(`Adds a cache.\r\n\r\n${line}\r\nMore.`)).toEqual(hold(`the description asks to wait: "${line.replace(/\s+/g, ' ').trim()}"`)))
   test.each([
     'We do not merge the lists here', 'Do not emerge', 'WIP', '<!-- Do not merge without a review -->', '<!--\nDo not merge without a review\n-->',
-    '<!-- a -->text<!--\nDNM\n-->', '', 'dnmap',
+    '<!-- a -->text<!--\nDNM\n-->', '', 'dnmap', '- [ ] Do not merge', '* [ ] DNM', '> - [ ] **Do not merge**', '1. [ ] Do not merge', '2 do not merge',
+    '- [x] Tests\n- [ ] Do not merge\n- [ ] DNM', 'x. Do not merge',
   ])('does not: %j', (body) => expect(describedAs(body)).toEqual([]))
   test('counts beside a comment and after one without an end, and is quoted only in part', () => {
     for (const body of ['<!-- a template -->\nDo not merge', '<!-- a --> Do not merge <!-- b -->', 'text <!--\nDo not merge'])
@@ -47,8 +49,18 @@ describe('a line of the description', () => {
     const [found] = describedAs(`Do not merge ${'x'.repeat(5000)}`)
     expect(found?.detail.length).toBeLessThan(300)
   })
+  test('is found below an empty box', () =>
+    expect(describedAs('- [ ] Do not merge\n- [x] DNM')).toEqual(hold('the description asks to wait: "- [x] DNM"')))
+  // It has the release notes of others.
+  test('does not count in a dependency update, where a title and a label still do', () => {
+    const update = { body: 'Do not merge', dependencyUpdate: read({ changes: [] }) }
+    expect(holdsOn(update).filter((f) => f.code === 'hold')).toEqual([])
+    const all = holdsOn({ ...update, title: 'DNM: x', labels: read(['hold']) }).filter((f) => f.code === 'hold')
+    expect(all.map((f) => f.detail)).toEqual(['the title asks to wait: "DNM: x"', 'the label "hold" asks to wait'])
+    expect(holdsOn({ ...update, dependencyUpdate: unreadable() }).filter((f) => f.code === 'hold')).toHaveLength(1)
+  })
   test('is found in no time, whatever a stranger writes', () => {
-    for (const part of ['<!--', '-->', '*', ' ', 'do not ', '\n', '<!-- -->', '🚧']) {
+    for (const part of ['<!--', '-->', '*', ' ', 'do not ', '\n', '<!-- -->', '🚧', '[', '[ ]', '[x]', '1.', '- [x] ']) {
       const started = performance.now()
       expect(describedAs(part.repeat(65_536 / part.length))).toEqual([])
       expect(performance.now() - started).toBeLessThan(500)

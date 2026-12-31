@@ -95,6 +95,8 @@ babysit finds these without an agent. They count as a person who asked to wait, 
   title "fix: do not merge empty rows" waits too, until you change it.
 - **A label** is one of [`hold_labels`](#defaults). `Do Not Merge` and `do_not_merge` are the same as `do-not-merge`.
 - **A line of the description** begins with "do not merge", "don't merge" or "DNM". What stands in an HTML comment does not count.
+  In a list of tasks, `- [x] Do not merge` asks to wait, and `- [ ] Do not merge` does not. The description of a dependency
+  update is not looked at, because it has the release notes of others. Use the title or a label there.
 
 **The rest of the description is not read.** "Merge only after the migration on Friday" stops nothing there. Say it in a comment, or
 add a label. GitHub's auto-merge is turned off for such a PR, also if somebody else turned it on.
