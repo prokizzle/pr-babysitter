@@ -218,3 +218,7 @@ Agents and your check command run code from PRs on your Mac. A sandbox limits th
 
 If GitHub's own auto-merge was turned on for a PR (`merge_when = "anytime"`), or the PR is in a merge queue,
 GitHub can still merge it after you stopped babysit.
+
+## License
+
+[MIT](LICENSE).
