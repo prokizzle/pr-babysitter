@@ -57,16 +57,25 @@ describe('a branch that stays', () => {
   })
   test.each<[string, Json]>([
     ['by its name', classic({ pattern: 'feature-1' })],
-    ['by a pattern that asks for reviews', classic({ requiredApprovingReviewCount: 1 })],
-    ['by a pattern that asks for checks', classic({ requiredStatusCheckContexts: ['test'] })],
+    ['by a narrower pattern that asks for reviews', classic({ pattern: 'feature-*', requiredApprovingReviewCount: 1 })],
+    ['by a narrower pattern that asks for checks', classic({ pattern: 'feature-*', requiredStatusCheckContexts: ['test'] })],
     ['by a ruleset that names it', rule('DELETION', ['refs/heads/feature-1'])],
-    ['by a ruleset that asks for a PR', rule('PULL_REQUEST')],
+    ['by a ruleset that names it beside all branches', rule('DELETION', ['~ALL', 'refs/heads/feature-1'])],
+    ['by a ruleset with a narrower pattern that asks for a PR', rule('PULL_REQUEST', ['refs/heads/release/*', 'refs/heads/feature-*'])],
   ])('is one that is protected %s', async (_, over) =>
     expect((await onBase(over, pr(1, 'MERGED')).facts()).basePr).toBeNull())
-  // Such rules hold for the branch of every PR.
+  // Such rules hold for the branch of every PR, or ask for nothing that a work branch cannot have.
   test.each<[string, Json]>([
     ['a pattern for all branches', classic({ requiredStatusCheckContexts: [] })],
+    ...['*', '**', '**/*'].flatMap((pattern): [string, Json][] => [
+      [`the pattern ${pattern} that asks for reviews`, classic({ pattern, requiredApprovingReviewCount: 1 })],
+      [`the pattern ${pattern} that asks for checks`, classic({ pattern, requiredStatusCheckContexts: ['test'] })],
+      [`a ruleset for ${pattern} that asks for a PR`, rule('PULL_REQUEST', [`refs/heads/${pattern}`])],
+    ]),
     ['a ruleset for all branches', rule('DELETION')],
+    ['a ruleset for all branches that asks for a PR', rule('PULL_REQUEST')],
+    ['a ruleset for all branches and some more', rule('PULL_REQUEST', ['refs/heads/release/*', '~ALL'])],
+    ['a narrower pattern that asks for nothing', classic({ pattern: 'feature-*' })],
     ['a ruleset without names', { rules: { ...rule('DELETION').rules, nodes: [{ type: 'DELETION', repositoryRuleset: { conditions: { refName: null } }, parameters: null }] } }],
     ['no rules at all', { rules: null }],
   ])('is not one because of %s', async (_, over) =>
