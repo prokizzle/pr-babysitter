@@ -1,14 +1,18 @@
 // What the owner lets an agent do.
 import type { JobKind } from './history.js'
 
-export const AGENT_USES = ['off', 'second-opinion', 'everything'] as const
+// `auto`: the program chooses, from who can be used and who does well. The others are the owner's word, and win over it.
+export const AGENT_USES = ['auto', 'off', 'second-opinion', 'everything'] as const
 export type AgentUse = (typeof AGENT_USES)[number]
+
+/** The most that it may do. */
+export const usesFor = (use: AgentUse): Exclude<AgentUse, 'auto'> => (use === 'auto' ? 'everything' : use)
 
 // They look at the work of another agent. They only read, so neither may ever be given a worktree to write in.
 const SECOND_OPINIONS: readonly JobKind[] = ['check_decision', 'review_change']
 
 export const mayUse = (use: AgentUse, kind: JobKind): boolean =>
-  use === 'everything' || (use === 'second-opinion' && SECOND_OPINIONS.includes(kind))
+  usesFor(use) === 'everything' || (use === 'second-opinion' && SECOND_OPINIONS.includes(kind))
 
 // The others change files in the PR's worktree. A new kind only reads until it is named here.
 const WRITERS: readonly JobKind[] = ['change', 'refactor']
